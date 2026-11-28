@@ -78,10 +78,18 @@ async function readBody(req: IncomingMessage, max: number): Promise<string> {
   return Buffer.concat(chunks).toString("utf8");
 }
 
-function clientIp(req: IncomingMessage): string {
-  const fwd = req.headers["x-forwarded-for"];
-  const first = (Array.isArray(fwd) ? fwd[0] : fwd)?.split(",")[0]?.trim();
-  return first || req.socket.remoteAddress || "unknown";
+// X-Forwarded-For's leftmost entry is whatever the client sent, so it is never
+// used. With TRUST_CF_CONNECTING_IP (the host is only reachable through
+// Cloudflare, which overwrites that header) the visitor's address is taken
+// from CF-Connecting-IP; otherwise the socket peer, which behind an ingress is
+// the proxy: coarser buckets, never spoofable ones.
+export function clientIp(req: IncomingMessage, trustCf: boolean): string {
+  if (trustCf) {
+    const cf = req.headers["cf-connecting-ip"];
+    const v = (Array.isArray(cf) ? cf[0] : cf)?.trim();
+    if (v) return v;
+  }
+  return req.socket.remoteAddress || "unknown";
 }
 
 export interface AppDeps {
@@ -115,9 +123,18 @@ export function createApp(deps: AppDeps) {
   });
 
   function stream(req: IncomingMessage, res: ServerResponse): void {
+    const session = sessions?.get(req) ?? null;
     if (sseCount >= MAX_SSE) return json(res, 503, { error: "too many open streams" });
     sseCount++;
-    const session = sessions?.get(req) ?? null;
+    // Release the slot on close, attached before anything else can throw.
+    let released = false;
+    const release = () => {
+      if (!released) {
+        released = true;
+        sseCount--;
+      }
+    };
+    req.on("close", release);
     const key = keyFor(session);
     res.writeHead(200, {
       "content-type": "text/event-stream; charset=utf-8",
@@ -136,7 +153,7 @@ export function createApp(deps: AppDeps) {
     const offFeed = feed.onChange((snap) => emit("a2ui", feedMessages(current.surfaceId, feedData(snap))));
     const ping = setInterval(() => res.write(": ping\n\n"), 25_000);
     req.on("close", () => {
-      sseCount--;
+      release();
       clearInterval(ping);
       offSurface();
       offFeed();
@@ -200,8 +217,8 @@ export function createApp(deps: AppDeps) {
     switch (url.pathname) {
       case "/auth/login": {
         if (!config.google) return json(res, 404, { error: "Google sign-in is off" });
-        const { state, challenge, nonce } = sessions.beginLogin(res);
-        return redirect(authorizeUrl({ ...config.google, redirectUri: `${config.publicUrl}/auth/callback` }, state, challenge, nonce));
+        const { state, challenge } = sessions.beginLogin(res);
+        return redirect(authorizeUrl({ ...config.google, redirectUri: `${config.publicUrl}/auth/callback` }, state, challenge));
       }
       case "/auth/callback": {
         if (!config.google) return json(res, 404, { error: "Google sign-in is off" });
@@ -232,7 +249,7 @@ export function createApp(deps: AppDeps) {
   }
 
   async function handleMcp(req: IncomingMessage, res: ServerResponse): Promise<void> {
-    if (!mcpPerIp.take(clientIp(req))) return json(res, 429, { error: "rate limited" });
+    if (!mcpPerIp.take(clientIp(req, config.trustCfConnectingIp))) return json(res, 429, { error: "rate limited" });
     let parsed: unknown;
     if (req.method === "POST") {
       try {
@@ -253,6 +270,10 @@ export function createApp(deps: AppDeps) {
       if (req.method === "POST" && path === "/api/edit") return await edit(req, res);
       if (req.method !== "GET" && req.method !== "HEAD") return json(res, 405, { error: "method not allowed" });
       if (path === "/" || path === "/index.html") return send(res, 200, indexHtml, "text/html; charset=utf-8", { "content-security-policy": SITE_CSP });
+      // Readiness does not depend on the feed: an unreadable feed is shown as
+      // unavailable on the page, which is the honest answer, not a reason to
+      // take the pod out of the Service.
+      if (path === "/readyz") return json(res, 200, { ok: true });
       if (path === "/healthz") {
         const s = feed.get();
         return json(res, 200, { ok: true, version: VERSION, feed: { status: s.status, fetchedAt: s.fetchedAt, lastAttemptAt: s.lastAttemptAt } });

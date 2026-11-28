@@ -1,10 +1,16 @@
 // In-memory surface store (demo: lost on restart, the page says so).
 //
 // Keys: "shared" (what anonymous visitors see), "u:<google sub>" (a signed-in
-// site user), "m:<random>" (an MCP client's surface, 24 h). Every write is
+// site user), "m:<random><mac>" (an MCP client's surface, 24 h). Every write is
 // validated; an invalid surface is refused, never stored.
+//
+// MCP ids are minted without storing anything: an id only takes memory once
+// someone edits through it, and only ids this process minted (MAC under a
+// per-process key) are accepted, so random ids cannot create entries.
+// Users and MCP dashboards are capped separately, least recently used first,
+// so anonymous MCP traffic can never evict a signed-in user's layout.
 
-import { randomBytes } from "node:crypto";
+import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { defaultSurface, validateSurface, type Surface } from "./catalog.ts";
 
 interface Entry {
@@ -15,8 +21,10 @@ interface Entry {
 }
 
 const UNDO_DEPTH = 20;
-const MAX_ENTRIES = 5000;
+const MAX_MCP = 4000;
+const MAX_USERS = 2000;
 const MCP_TTL_MS = 24 * 60 * 60 * 1000;
+const MCP_KEY = /^m:([0-9a-f]{16})([0-9a-f]{16})$/;
 
 export class SurfaceError extends Error {
   readonly problems: string[];
@@ -34,6 +42,18 @@ export class SurfaceStore {
   private shared: Surface = defaultSurface("main");
   private sharedRev = 1;
   private counter = 1;
+  private readonly macKey = randomBytes(32);
+
+  private mac(rand: string): string {
+    return createHmac("sha256", this.macKey).update(rand).digest("hex").slice(0, 16);
+  }
+
+  /** Map order is recency order: move a key to the end when it is used. */
+  private touch(key: string, e: Entry): void {
+    e.touchedAt = Date.now();
+    this.entries.delete(key);
+    this.entries.set(key, e);
+  }
 
   /** Changes whenever what `key` renders changes. */
   rev(key: string): number {
@@ -45,7 +65,7 @@ export class SurfaceStore {
     if (key === "shared") return clone(this.shared);
     const e = this.entries.get(key);
     if (e) {
-      e.touchedAt = Date.now();
+      this.touch(key, e);
       return clone(e.surface);
     }
     return clone(this.shared);
@@ -55,10 +75,19 @@ export class SurfaceStore {
     return key === "shared" || this.entries.has(key);
   }
 
+  /** A fresh MCP dashboard id. Nothing is stored until the first edit. */
   newMcpKey(): string {
-    const key = "m:" + randomBytes(12).toString("hex");
-    this.write(key, clone(this.shared), false);
-    return key;
+    const rand = randomBytes(8).toString("hex");
+    return `m:${rand}${this.mac(rand)}`;
+  }
+
+  /** True only for ids this process minted. */
+  isMcpKey(id: string): boolean {
+    const m = MCP_KEY.exec(id);
+    if (!m) return false;
+    const want = Buffer.from(this.mac(m[1]!), "hex");
+    const got = Buffer.from(m[2]!, "hex");
+    return want.length === got.length && timingSafeEqual(want, got);
   }
 
   /** Validates and stores; returns the stored copy. Throws SurfaceError on invalid input. */
@@ -82,7 +111,8 @@ export class SurfaceStore {
         undo.push(prev ? prev.surface : clone(this.shared));
         if (undo.length > UNDO_DEPTH) undo.shift();
       }
-      this.entries.set(key, { surface: stored, rev, undo, touchedAt: Date.now() });
+      const e: Entry = { surface: stored, rev, undo, touchedAt: Date.now() };
+      this.touch(key, e);
       this.evict();
     }
     this.emit(key, stored);
@@ -95,7 +125,7 @@ export class SurfaceStore {
     if (!e || !prev) return null;
     e.surface = prev;
     e.rev = ++this.counter;
-    e.touchedAt = Date.now();
+    this.touch(key, e);
     this.emit(key, prev);
     return clone(prev);
   }
@@ -108,12 +138,13 @@ export class SurfaceStore {
       if (e.undo.length > UNDO_DEPTH) e.undo.shift();
       e.surface = base;
       e.rev = ++this.counter;
-      e.touchedAt = Date.now();
+      this.touch(key, e);
     } else if (key === "shared") {
       this.shared = base;
       this.sharedRev = ++this.counter;
     } else {
-      this.entries.set(key, { surface: base, rev: ++this.counter, undo: [], touchedAt: Date.now() });
+      this.touch(key, { surface: base, rev: ++this.counter, undo: [], touchedAt: Date.now() });
+      this.evict();
     }
     this.emit(key, base);
     return clone(base);
@@ -142,13 +173,30 @@ export class SurfaceStore {
     }
   }
 
+  /** Entry counts per namespace, for tests and /healthz-style checks. */
+  counts(): { mcp: number; users: number } {
+    let mcp = 0;
+    for (const k of this.entries.keys()) if (k.startsWith("m:")) mcp++;
+    return { mcp, users: this.entries.size - mcp };
+  }
+
+  // Oldest first by Map order; each namespace is trimmed only against its own cap.
   private evict(): void {
     const now = Date.now();
+    let { mcp, users } = this.counts();
+    for (const [k, e] of this.entries) {
+      if (mcp <= MAX_MCP && users <= MAX_USERS) break;
+      const isMcp = k.startsWith("m:");
+      if (isMcp && (mcp > MAX_MCP || now - e.touchedAt > MCP_TTL_MS)) {
+        this.entries.delete(k);
+        mcp--;
+      } else if (!isMcp && users > MAX_USERS) {
+        this.entries.delete(k);
+        users--;
+      }
+    }
     for (const [k, e] of this.entries) {
       if (k.startsWith("m:") && now - e.touchedAt > MCP_TTL_MS) this.entries.delete(k);
     }
-    if (this.entries.size <= MAX_ENTRIES) return;
-    const oldest = [...this.entries.entries()].sort((a, b) => a[1].touchedAt - b[1].touchedAt);
-    for (const [k] of oldest.slice(0, this.entries.size - MAX_ENTRIES)) this.entries.delete(k);
   }
 }

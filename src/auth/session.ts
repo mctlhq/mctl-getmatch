@@ -49,7 +49,13 @@ export function readCookies(req: IncomingMessage): Record<string, string> {
   const out: Record<string, string> = {};
   for (const part of (req.headers.cookie ?? "").split(";")) {
     const i = part.indexOf("=");
-    if (i > 0) out[part.slice(0, i).trim()] = decodeURIComponent(part.slice(i + 1).trim());
+    if (i <= 0) continue;
+    try {
+      out[part.slice(0, i).trim()] = decodeURIComponent(part.slice(i + 1).trim());
+    } catch {
+      // A malformed value (e.g. a stray "%") from another app on the domain:
+      // skip the pair rather than fail the request.
+    }
   }
   return out;
 }
@@ -86,18 +92,17 @@ export class Sessions {
   }
 
   /** Begins a login: returns state + PKCE challenge, stores verifier in a short-lived signed cookie. */
-  beginLogin(res: ServerResponse): { state: string; challenge: string; nonce: string } {
+  beginLogin(res: ServerResponse): { state: string; challenge: string } {
     const state = b64u(randomBytes(24));
-    const nonce = b64u(randomBytes(24));
     const verifier = b64u(randomBytes(48));
     const challenge = createHash("sha256").update(verifier).digest("base64url");
     const exp = Math.floor(Date.now() / 1000) + LOGIN_TTL_S;
-    appendCookie(res, cookie(LOGIN_COOKIE, this.signer.sign({ state, verifier, nonce, exp }), LOGIN_TTL_S, this.secure));
-    return { state, challenge, nonce };
+    appendCookie(res, cookie(LOGIN_COOKIE, this.signer.sign({ state, verifier, exp }), LOGIN_TTL_S, this.secure));
+    return { state, challenge };
   }
 
   finishLogin(req: IncomingMessage, res: ServerResponse, state: string): { verifier: string } | null {
-    const v = this.signer.verify<{ state: string; verifier: string; nonce: string; exp: number }>(readCookies(req)[LOGIN_COOKIE]);
+    const v = this.signer.verify<{ state: string; verifier: string; exp: number }>(readCookies(req)[LOGIN_COOKIE]);
     appendCookie(res, cookie(LOGIN_COOKIE, "", 0, this.secure));
     if (!v || v.state !== state) return null;
     return { verifier: v.verifier };

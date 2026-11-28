@@ -36,6 +36,26 @@ test("pages carry their own CSP; the app document is sandboxed", async () => {
   assert.ok(!html.includes("/*INLINE:"), "all assets are inlined");
 });
 
+test("probes: /healthz reports the feed, /readyz answers without it", async () => {
+  const h = await fetch(base + "/healthz");
+  assert.equal(h.status, 200);
+  assert.ok(["loading", "ok", "stale", "unavailable"].includes(((await h.json()) as { feed: { status: string } }).feed.status));
+  const r = await fetch(base + "/readyz");
+  assert.equal(r.status, 200);
+});
+
+test("a malformed cookie does not break /api/me or /api/stream", async () => {
+  const headers = { cookie: "gm_session=%" };
+  const me = await fetch(base + "/api/me", { headers });
+  assert.equal(me.status, 200);
+  for (let i = 0; i < 3; i++) {
+    const ac = new AbortController();
+    const st = await fetch(base + "/api/stream", { headers, signal: ac.signal });
+    assert.equal(st.status, 200);
+    ac.abort();
+  }
+});
+
 test("editing needs a session and a same-origin request", async () => {
   const body = JSON.stringify({ input: "/sort salary" });
   const anon = await fetch(base + "/api/edit", { method: "POST", headers: { "content-type": "application/json", origin: base }, body });
@@ -64,7 +84,7 @@ test("MCP: tools take no peer, render the ui:// view and apply edits", async () 
 
     const shown = await client.callTool({ name: "getmatch_feed_dashboard", arguments: {} });
     const sc = shown.structuredContent as { dashboardId: string; version: string; a2ui: unknown[] };
-    assert.match(sc.dashboardId, /^m:[0-9a-f]{24}$/);
+    assert.match(sc.dashboardId, /^m:[0-9a-f]{32}$/);
     assert.equal(sc.a2ui.length, 1);
 
     const same = await client.callTool({ name: "getmatch_feed_dashboard", arguments: { dashboard_id: sc.dashboardId, since_version: sc.version } });

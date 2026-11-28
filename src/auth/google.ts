@@ -1,5 +1,5 @@
-// Google sign-in (OIDC auth-code flow with PKCE). The access token is spent once
-// on the userinfo endpoint and then dropped; only `sub` and the name survive.
+// Google sign-in: OAuth 2.0 auth-code flow with PKCE and state, no ID token
+// (so no nonce). The access token is spent once on the userinfo endpoint and then dropped; only `sub` and the name survive.
 
 const AUTHORIZE = "https://accounts.google.com/o/oauth2/v2/auth";
 const TOKEN = "https://oauth2.googleapis.com/token";
@@ -14,14 +14,13 @@ export interface GoogleConfig {
 
 export class GoogleAuthError extends Error {}
 
-export function authorizeUrl(cfg: GoogleConfig, state: string, challenge: string, nonce: string): string {
+export function authorizeUrl(cfg: GoogleConfig, state: string, challenge: string): string {
   const u = new URL(AUTHORIZE);
   u.searchParams.set("client_id", cfg.clientId);
   u.searchParams.set("redirect_uri", cfg.redirectUri);
   u.searchParams.set("response_type", "code");
   u.searchParams.set("scope", "openid profile");
   u.searchParams.set("state", state);
-  u.searchParams.set("nonce", nonce);
   u.searchParams.set("code_challenge", challenge);
   u.searchParams.set("code_challenge_method", "S256");
   u.searchParams.set("prompt", "select_account");

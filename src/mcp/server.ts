@@ -19,7 +19,6 @@ import type { FeedStore } from "../feed/store.ts";
 import { RateLimiter } from "../limits.ts";
 
 export const RESOURCE_URI = "ui://mctl-getmatch/dashboard.html";
-const DASHBOARD_ID = /^m:[0-9a-f]{24}$/;
 
 export interface McpDeps {
   feed: FeedStore;
@@ -60,7 +59,8 @@ function dashboardResult(deps: McpDeps, key: string, note?: string) {
 }
 
 function resolveKey(deps: McpDeps, id: string | undefined): { key: string; note?: string } {
-  if (id && DASHBOARD_ID.test(id) && deps.surfaces.has(id)) return { key: id };
+  // A minted id is valid even when nothing is stored yet (never edited).
+  if (id && deps.surfaces.isMcpKey(id)) return { key: id };
   const key = deps.surfaces.newMcpKey();
   return { key, note: id ? `Dashboard ${id} has expired; started a new one from the shared layout.` : undefined };
 }
@@ -109,7 +109,7 @@ export function buildMcpServer(deps: McpDeps): McpServer {
       _meta: { ui: { resourceUri: RESOURCE_URI, visibility: ["model", "app"] } },
     },
     async ({ dashboard_id, since_version }) => {
-      if (since_version && dashboard_id && DASHBOARD_ID.test(dashboard_id) && deps.surfaces.has(dashboard_id)) {
+      if (since_version && dashboard_id && deps.surfaces.isMcpKey(dashboard_id)) {
         if (versionOf(deps, dashboard_id) === since_version) {
           return { content: [{ type: "text" as const, text: "unchanged" }], structuredContent: { dashboardId: dashboard_id, unchanged: true } };
         }
@@ -141,8 +141,8 @@ export function buildMcpServer(deps: McpDeps): McpServer {
     async ({ dashboard_id, command, surface }) => {
       const fail = (text: string) => ({ content: [{ type: "text" as const, text }], isError: true });
       if ((command === undefined) === (surface === undefined)) return fail("Give exactly one of command or surface.");
-      if (!editLimiter.take(dashboard_id)) return fail("Too many edits for this dashboard; try again later.");
       const { key, note } = resolveKey(deps, dashboard_id);
+      if (!editLimiter.take(key)) return fail("Too many edits for this dashboard; try again later.");
       try {
         if (command !== undefined) {
           if (!isCommand(command)) return fail("command must start with /, see /help");

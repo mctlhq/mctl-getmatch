@@ -14,6 +14,7 @@ export interface Config {
   anthropic: { apiKey: string; model: string } | null;
   nebius: { apiKey: string; model: string; baseUrl: string } | null;
   devLogin: boolean;
+  trustCfConnectingIp: boolean;
 }
 
 const env = (k: string): string | null => {
@@ -54,5 +55,6 @@ export function loadConfig(): Config {
         }
       : null,
     devLogin,
+    trustCfConnectingIp: env("TRUST_CF_CONNECTING_IP") === "true",
   };
 }
