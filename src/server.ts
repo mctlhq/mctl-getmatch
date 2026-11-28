@@ -12,6 +12,7 @@ import { Sessions, Signer, type Session } from "./auth/session.ts";
 import { loadConfig, type Config } from "./config.ts";
 import { isCommand, runCommand } from "./edit/commands.ts";
 import { ClaudeEditor, EditError, type SurfaceEditor } from "./edit/llm.ts";
+import { NebiusEditor } from "./edit/nebius.ts";
 import { feedData } from "./feed/data.ts";
 import { FeedStore, FixtureSource } from "./feed/store.ts";
 import { FeedReadError, TgMcpClient, type TgFeedSource } from "./feed/tgclient.ts";
@@ -290,7 +291,12 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   const config = loadConfig();
   const feed = new FeedStore(feedSource(config), FEED_PEER);
   const surfaces = new SurfaceStore();
-  const editor = config.anthropic ? new ClaudeEditor(config.anthropic.apiKey, config.anthropic.model) : null;
+  // Nebius first when both are configured: the demo runs on it, Claude is the fallback option.
+  const editor: SurfaceEditor | null = config.nebius
+    ? new NebiusEditor(config.nebius)
+    : config.anthropic
+      ? new ClaudeEditor(config.anthropic.apiKey, config.anthropic.model)
+      : null;
   const server = createServer(createApp({ config, feed, surfaces, editor }));
   server.requestTimeout = 120_000;
   feed.start(config.feed.pollSeconds * 1000);

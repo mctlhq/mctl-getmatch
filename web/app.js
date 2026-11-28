@@ -103,7 +103,7 @@
     if (!input || busy) return;
     busy = true;
     $("prompt-send").disabled = true;
-    note(input.startsWith("/") ? "…" : tr("Claude is editing the layout…", "Claude правит раскладку…"));
+    note(input.startsWith("/") ? "…" : tr("The model is editing the layout…", "Модель правит раскладку…"));
     try {
       const res = await fetch("/api/edit", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ input }) });
       const body = await res.json().catch(() => ({}));

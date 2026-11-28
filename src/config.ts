@@ -12,6 +12,7 @@ export interface Config {
   sessionSecret: string | null;
   adminSub: string | null;
   anthropic: { apiKey: string; model: string } | null;
+  nebius: { apiKey: string; model: string; baseUrl: string } | null;
   devLogin: boolean;
 }
 
@@ -26,6 +27,7 @@ export function loadConfig(): Config {
   const clientId = env("GOOGLE_CLIENT_ID");
   const clientSecret = env("GOOGLE_CLIENT_SECRET");
   const apiKey = env("ANTHROPIC_API_KEY");
+  const nebiusKey = env("NEBIUS_API_KEY");
   const devLogin = !production && env("DEV_LOGIN") === "1";
   const sessionSecret = env("SESSION_SECRET");
   if (production && !publicUrl.startsWith("https://")) throw new Error("PUBLIC_URL must be https in production");
@@ -44,6 +46,13 @@ export function loadConfig(): Config {
     sessionSecret,
     adminSub: env("ADMIN_GOOGLE_SUB"),
     anthropic: apiKey ? { apiKey, model: env("CLAUDE_MODEL") ?? "claude-opus-5-5" } : null,
+    nebius: nebiusKey
+      ? {
+          apiKey: nebiusKey,
+          model: env("NEBIUS_MODEL") ?? "openai/gpt-oss-120b",
+          baseUrl: (env("NEBIUS_BASE_URL") ?? "https://api.tokenfactory.nebius.com/v1").replace(/\/+$/, ""),
+        }
+      : null,
     devLogin,
   };
 }
