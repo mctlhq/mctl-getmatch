@@ -83,6 +83,13 @@ async function readBody(req: IncomingMessage, max: number): Promise<string> {
 // Cloudflare, which overwrites that header) the visitor's address is taken
 // from CF-Connecting-IP; otherwise the socket peer, which behind an ingress is
 // the proxy: coarser buckets, never spoofable ones.
+/** A single tools/call of the read tool with since_version: the view's poll. */
+export function isViewPoll(msg: unknown): boolean {
+  if (!msg || typeof msg !== "object" || Array.isArray(msg)) return false;
+  const m = msg as { method?: unknown; params?: { name?: unknown; arguments?: { since_version?: unknown } } };
+  return m.method === "tools/call" && m.params?.name === "getmatch_feed_dashboard" && typeof m.params.arguments?.since_version === "string";
+}
+
 export function clientIp(req: IncomingMessage, trustCf: boolean): string {
   if (trustCf) {
     const cf = req.headers["cf-connecting-ip"];
@@ -108,7 +115,13 @@ export function createApp(deps: AppDeps) {
   const llmPerUser = new RateLimiter(20, 60 * 60 * 1000);
   const llmGlobal = new RateLimiter(200, 24 * 60 * 60 * 1000);
   const cmdPerUser = new RateLimiter(240, 60 * 60 * 1000);
-  const mcpPerIp = new RateLimiter(600, 60 * 60 * 1000);
+  // Two MCP budgets. A view's since_version poll (every 10 s per open view,
+  // ~360/h) is cheap and changes nothing, so it gets its own large bucket;
+  // everything else shares a stricter one. Without a trusted client IP the key
+  // is the ingress peer, i.e. effectively global, hence the generous sizes;
+  // edits are further limited per dashboard and globally in the MCP server.
+  const mcpPollPerIp = new RateLimiter(20_000, 60 * 60 * 1000);
+  const mcpPerIp = new RateLimiter(3_000, 60 * 60 * 1000);
   const appHtml = buildAppHtml();
   const indexHtml = readWeb("index.html");
   const mcp = mcpNodeHandler({ feed, surfaces, appHtml: () => appHtml, publicUrl: config.publicUrl, version: VERSION });
@@ -249,15 +262,18 @@ export function createApp(deps: AppDeps) {
   }
 
   async function handleMcp(req: IncomingMessage, res: ServerResponse): Promise<void> {
-    if (!mcpPerIp.take(clientIp(req, config.trustCfConnectingIp))) return json(res, 429, { error: "rate limited" });
+    const ip = clientIp(req, config.trustCfConnectingIp);
     let parsed: unknown;
     if (req.method === "POST") {
       try {
         parsed = JSON.parse(await readBody(req, 512 * 1024));
       } catch {
+        if (!mcpPerIp.take(ip)) return json(res, 429, { error: "rate limited" });
         return json(res, 400, { jsonrpc: "2.0", id: null, error: { code: -32700, message: "Parse error" } });
       }
     }
+    const limiter = isViewPoll(parsed) ? mcpPollPerIp : mcpPerIp;
+    if (!limiter.take(ip)) return json(res, 429, { error: "rate limited" });
     await mcp(req, res, parsed);
   }
 

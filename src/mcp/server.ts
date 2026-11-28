@@ -29,6 +29,8 @@ export interface McpDeps {
 }
 
 const editLimiter = new RateLimiter(120, 60 * 60 * 1000);
+// All MCP edits together: bounds churn of new dashboards whatever the caller IP.
+const editGlobal = new RateLimiter(3_000, 60 * 60 * 1000);
 
 function versionOf(deps: McpDeps, key: string): string {
   return `${deps.surfaces.rev(key)}:${deps.feed.get().fetchedAt ?? "none"}`;
@@ -59,8 +61,10 @@ function dashboardResult(deps: McpDeps, key: string, note?: string) {
 }
 
 function resolveKey(deps: McpDeps, id: string | undefined): { key: string; note?: string } {
-  // A minted id is valid even when nothing is stored yet (never edited).
-  if (id && deps.surfaces.isMcpKey(id)) return { key: id };
+  // A minted id is valid even when nothing is stored yet (never edited),
+  // unless its edits were evicted: then say so instead of silently showing the
+  // shared layout under the same id.
+  if (id && deps.surfaces.isMcpKey(id) && !deps.surfaces.wasEvicted(id)) return { key: id };
   const key = deps.surfaces.newMcpKey();
   return { key, note: id ? `Dashboard ${id} has expired; started a new one from the shared layout.` : undefined };
 }
@@ -109,7 +113,7 @@ export function buildMcpServer(deps: McpDeps): McpServer {
       _meta: { ui: { resourceUri: RESOURCE_URI, visibility: ["model", "app"] } },
     },
     async ({ dashboard_id, since_version }) => {
-      if (since_version && dashboard_id && deps.surfaces.isMcpKey(dashboard_id)) {
+      if (since_version && dashboard_id && deps.surfaces.isMcpKey(dashboard_id) && !deps.surfaces.wasEvicted(dashboard_id)) {
         if (versionOf(deps, dashboard_id) === since_version) {
           return { content: [{ type: "text" as const, text: "unchanged" }], structuredContent: { dashboardId: dashboard_id, unchanged: true } };
         }
@@ -142,7 +146,7 @@ export function buildMcpServer(deps: McpDeps): McpServer {
       const fail = (text: string) => ({ content: [{ type: "text" as const, text }], isError: true });
       if ((command === undefined) === (surface === undefined)) return fail("Give exactly one of command or surface.");
       const { key, note } = resolveKey(deps, dashboard_id);
-      if (!editLimiter.take(key)) return fail("Too many edits for this dashboard; try again later.");
+      if (!editLimiter.take(key) || !editGlobal.take("all")) return fail("Too many edits; try again later.");
       try {
         if (command !== undefined) {
           if (!isCommand(command)) return fail("command must start with /, see /help");

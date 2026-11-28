@@ -56,6 +56,19 @@ test("a malformed cookie does not break /api/me or /api/stream", async () => {
   }
 });
 
+test("an open view's polls do not lock /mcp out for other callers", async () => {
+  const poll = JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "getmatch_feed_dashboard", arguments: { since_version: "1" } } });
+  const headers = { "content-type": "application/json", accept: "application/json, text/event-stream" };
+  for (let i = 0; i < 700; i++) {
+    const r = await fetch(base + "/mcp", { method: "POST", headers, body: poll });
+    assert.notEqual(r.status, 429, `poll ${i} was rate limited`);
+    await r.body?.cancel();
+  }
+  const other = await fetch(base + "/mcp", { method: "POST", headers, body: JSON.stringify({ jsonrpc: "2.0", id: 2, method: "tools/list" }) });
+  assert.notEqual(other.status, 429);
+  await other.body?.cancel();
+});
+
 test("editing needs a session and a same-origin request", async () => {
   const body = JSON.stringify({ input: "/sort salary" });
   const anon = await fetch(base + "/api/edit", { method: "POST", headers: { "content-type": "application/json", origin: base }, body });

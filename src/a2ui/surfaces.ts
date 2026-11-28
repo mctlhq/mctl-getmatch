@@ -24,6 +24,7 @@ const UNDO_DEPTH = 20;
 const MAX_MCP = 4000;
 const MAX_USERS = 2000;
 const MCP_TTL_MS = 24 * 60 * 60 * 1000;
+const MAX_TOMBSTONES = 20_000;
 const MCP_KEY = /^m:([0-9a-f]{16})([0-9a-f]{16})$/;
 
 export class SurfaceError extends Error {
@@ -43,6 +44,20 @@ export class SurfaceStore {
   private sharedRev = 1;
   private counter = 1;
   private readonly macKey = randomBytes(32);
+  // Ids whose edits were evicted, so a returning client is told, not silently
+  // reset. Bounded: oldest tombstones go first (ids are ~34 bytes).
+  private readonly tombstones = new Set<string>();
+
+  private bury(key: string): void {
+    this.entries.delete(key);
+    if (!key.startsWith("m:")) return;
+    this.tombstones.add(key);
+    if (this.tombstones.size > MAX_TOMBSTONES) this.tombstones.delete(this.tombstones.values().next().value!);
+  }
+
+  wasEvicted(id: string): boolean {
+    return this.tombstones.has(id);
+  }
 
   private mac(rand: string): string {
     return createHmac("sha256", this.macKey).update(rand).digest("hex").slice(0, 16);
@@ -188,15 +203,15 @@ export class SurfaceStore {
       if (mcp <= MAX_MCP && users <= MAX_USERS) break;
       const isMcp = k.startsWith("m:");
       if (isMcp && (mcp > MAX_MCP || now - e.touchedAt > MCP_TTL_MS)) {
-        this.entries.delete(k);
+        this.bury(k);
         mcp--;
       } else if (!isMcp && users > MAX_USERS) {
-        this.entries.delete(k);
+        this.bury(k);
         users--;
       }
     }
     for (const [k, e] of this.entries) {
-      if (k.startsWith("m:") && now - e.touchedAt > MCP_TTL_MS) this.entries.delete(k);
+      if (k.startsWith("m:") && now - e.touchedAt > MCP_TTL_MS) this.bury(k);
     }
   }
 }
