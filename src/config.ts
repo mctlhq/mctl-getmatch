@@ -1,0 +1,49 @@
+// Environment configuration. Optional integrations switch features off
+// instead of failing the process: no Google client means read-only, no
+// Anthropic key means slash commands only, no worker token means the feed
+// reports "unavailable" (or serves FEED_FIXTURE in development).
+
+export interface Config {
+  port: number;
+  publicUrl: string;
+  production: boolean;
+  feed: { mcpUrl: string; token: string | null; fixture: string | null; pollSeconds: number };
+  google: { clientId: string; clientSecret: string } | null;
+  sessionSecret: string | null;
+  adminSub: string | null;
+  anthropic: { apiKey: string; model: string } | null;
+  devLogin: boolean;
+}
+
+const env = (k: string): string | null => {
+  const v = process.env[k]?.trim();
+  return v ? v : null;
+};
+
+export function loadConfig(): Config {
+  const production = process.env.NODE_ENV === "production";
+  const publicUrl = (env("PUBLIC_URL") ?? "http://localhost:8080").replace(/\/+$/, "");
+  const clientId = env("GOOGLE_CLIENT_ID");
+  const clientSecret = env("GOOGLE_CLIENT_SECRET");
+  const apiKey = env("ANTHROPIC_API_KEY");
+  const devLogin = !production && env("DEV_LOGIN") === "1";
+  const sessionSecret = env("SESSION_SECRET");
+  if (production && !publicUrl.startsWith("https://")) throw new Error("PUBLIC_URL must be https in production");
+  if ((clientId || devLogin) && !sessionSecret) throw new Error("SESSION_SECRET is required when sign-in is enabled");
+  return {
+    port: Number(env("PORT") ?? 8080),
+    publicUrl,
+    production,
+    feed: {
+      mcpUrl: env("TG_MCP_URL") ?? "https://tg.mctl.ai/mcp",
+      token: env("TG_WORKER_TOKEN"),
+      fixture: production ? null : env("FEED_FIXTURE"),
+      pollSeconds: Math.max(30, Number(env("POLL_INTERVAL_S") ?? 60)),
+    },
+    google: clientId && clientSecret ? { clientId, clientSecret } : null,
+    sessionSecret,
+    adminSub: env("ADMIN_GOOGLE_SUB"),
+    anthropic: apiKey ? { apiKey, model: env("CLAUDE_MODEL") ?? "claude-opus-5-5" } : null,
+    devLogin,
+  };
+}

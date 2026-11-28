@@ -1,0 +1,549 @@
+// A2UI v1.0 renderer for the getmatch dashboard catalog.
+// Shared by the site and the MCP App view. No dependencies, no network access.
+// Every value from the data model is set with textContent; nothing becomes markup.
+(function () {
+  "use strict";
+
+  const CATALOG_ID = "https://getmatch.mctl.ai/a2ui/v1/catalog.json";
+  const SERIES = 3; // categorical slots that validate all-pairs in both schemes
+
+  const I18N = {
+    en: {
+      loading: "Loading the feed…",
+      unavailable: "The feed could not be read yet. No data is shown; this is not the same as zero vacancies.",
+      stale: "The last refresh failed. Showing data from",
+      all: "all", clear: "Clear filters", none: "No vacancies match these filters.",
+      other: "Other", unknown: "n/a", relocation: "relocation", reposts: "reposted",
+      fields: { salary: "Salary", location: "Location", format: "Format", stack: "Stack", english: "English", tasks: "Tasks",
+        about: "About", date: "Posted", relocation: "Relocation", company: "Company", currency: "Currency" },
+      formats: { office: "office", hybrid: "hybrid", remote: "remote", unknown: "n/a" },
+      from: "from", upTo: "up to", perMonth: "/mo", vacancies: "vacancies", yes: "yes", no: "no",
+      ago: { m: "min ago", h: "h ago", d: "d ago" }, salaryAxis: "€/month, approx.",
+    },
+    ru: {
+      loading: "Загружаю ленту…",
+      unavailable: "Ленту пока не удалось прочитать. Данных нет; это не то же самое, что ноль вакансий.",
+      stale: "Последнее обновление не удалось. Данные на",
+      all: "все", clear: "Сбросить фильтры", none: "Нет вакансий под эти фильтры.",
+      other: "Другое", unknown: "н/д", relocation: "релокация", reposts: "повторов",
+      fields: { salary: "Зарплата", location: "Локация", format: "Формат", stack: "Стек", english: "Английский", tasks: "Задачи",
+        about: "О компании", date: "Опубликовано", relocation: "Релокация", company: "Компания", currency: "Валюта" },
+      formats: { office: "офис", hybrid: "гибрид", remote: "удалёнка", unknown: "н/д" },
+      from: "от", upTo: "до", perMonth: "/мес", vacancies: "вакансий", yes: "да", no: "нет",
+      ago: { m: "мин назад", h: "ч назад", d: "дн назад" }, salaryAxis: "€/мес, примерно",
+    },
+  };
+  const SYM = { RUB: "₽", EUR: "€", USD: "$" };
+
+  // ---- small DOM helpers -----------------------------------------------------
+  function el(tag, cls, text) {
+    const n = document.createElement(tag);
+    if (cls) n.className = cls;
+    if (text !== undefined && text !== null) n.textContent = String(text);
+    return n;
+  }
+  const str = (v) => (typeof v === "string" ? v : "");
+  const arr = (v) => (Array.isArray(v) ? v : []);
+
+  // ---- JSON pointer ----------------------------------------------------------
+  function ptrParts(path) {
+    if (path === "" || path === "/") return [];
+    return path.replace(/^\//, "").split("/").map((p) => p.replace(/~1/g, "/").replace(/~0/g, "~"));
+  }
+  function ptrGet(obj, path) {
+    let cur = obj;
+    for (const p of ptrParts(path)) {
+      if (cur === null || typeof cur !== "object" || !Object.prototype.hasOwnProperty.call(cur, p)) return undefined;
+      cur = cur[p];
+    }
+    return cur;
+  }
+  function ptrSet(obj, path, value) {
+    const parts = ptrParts(path);
+    if (!parts.length) return value && typeof value === "object" ? value : {};
+    let cur = obj;
+    for (let i = 0; i < parts.length - 1; i++) {
+      const p = parts[i];
+      if (p === "__proto__" || p === "constructor" || p === "prototype") return obj;
+      if (!cur[p] || typeof cur[p] !== "object") cur[p] = {};
+      cur = cur[p];
+    }
+    const last = parts[parts.length - 1];
+    if (last === "__proto__" || last === "constructor" || last === "prototype") return obj;
+    if (value === undefined) delete cur[last];
+    else cur[last] = value;
+    return obj;
+  }
+
+  // ---- feed analytics ----------------------------------------------------------
+  function salaryNative(v) {
+    const lo = typeof v.salaryMin === "number" ? v.salaryMin : null;
+    const hi = typeof v.salaryMax === "number" ? v.salaryMax : null;
+    if (lo === null && hi === null) return null;
+    return ((lo ?? hi) + (hi ?? lo)) / 2;
+  }
+  function salaryEUR(v, fx) {
+    const n = salaryNative(v);
+    const rate = fx && typeof fx[v.currency] === "number" ? fx[v.currency] : null;
+    return n === null || rate === null ? null : n * rate;
+  }
+  function seniority(title) {
+    const t = str(title).toLowerCase();
+    if (/\b(head|lead|principal|staff|architect|cto|director|vp)\b|руководител|лид/.test(t)) return "Lead+";
+    if (/\b(senior|sr\.?)\b|старш|сеньор/.test(t)) return "Senior";
+    if (/\b(middle|mid)\b|мидл/.test(t)) return "Middle";
+    if (/\b(junior|jr\.?|intern)\b|джун|стаж/.test(t)) return "Junior";
+    return null;
+  }
+  function median(xs) {
+    if (!xs.length) return null;
+    const s = [...xs].sort((a, b) => a - b);
+    const m = Math.floor(s.length / 2);
+    return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
+  }
+  const ci = (a, b) => str(a).toLowerCase().includes(str(b).toLowerCase());
+
+  function applyFilters(vacancies, f, fx) {
+    return vacancies.filter((v) => {
+      if (f.stack && f.stack.length) {
+        const have = arr(v.stack).map((s) => str(s).toLowerCase());
+        if (!f.stack.every((s) => have.includes(str(s).toLowerCase()))) return false;
+      }
+      if (f.location && !ci(v.location, f.location)) return false;
+      if (f.company && !ci(v.company, f.company)) return false;
+      if (f.format && v.format !== f.format) return false;
+      if (f.currency && v.currency !== f.currency) return false;
+      if (f.relocation === true && !v.relocation) return false;
+      if (f.relocation === false && v.relocation) return false;
+      if (typeof f.minSalaryEUR === "number") {
+        const e = salaryEUR(v, fx);
+        if (e === null || e < f.minSalaryEUR) return false;
+      }
+      if (f.query && !(ci(v.title, f.query) || ci(v.tasks, f.query) || ci(v.about, f.query))) return false;
+      return true;
+    });
+  }
+
+  function groupCounts(vacancies, dataset, lang) {
+    const t = I18N[lang];
+    const m = new Map();
+    const add = (k) => m.set(k, (m.get(k) || 0) + 1);
+    for (const v of vacancies) {
+      switch (dataset) {
+        case "byStack": for (const s of arr(v.stack)) add(str(s)); break;
+        case "byLocation": add(str(v.location).split(/[,;]/)[0].trim() || t.unknown); break;
+        case "byCompany": add(str(v.company) || t.unknown); break;
+        case "byFormat": add(t.formats[v.format] || t.unknown); break;
+        case "byCurrency": add(v.currency || t.unknown); break;
+        case "byMonth": add(str(v.date).slice(0, 7) || t.unknown); break;
+        case "byEnglish": add(str(v.english) || t.unknown); break;
+        case "bySeniority": add(seniority(v.title) || t.unknown); break;
+      }
+    }
+    const rows = [...m.entries()];
+    if (dataset === "byMonth") rows.sort((a, b) => (a[0] < b[0] ? -1 : 1));
+    else rows.sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1));
+    return rows;
+  }
+
+  function metric(name, vac, data, lang) {
+    const t = I18N[lang];
+    const fx = data.fx || {};
+    const fmtN = (n) => new Intl.NumberFormat(lang === "ru" ? "ru-RU" : "en-GB", { maximumFractionDigits: 0 }).format(n);
+    const pct = (k) => (vac.length ? Math.round((100 * k) / vac.length) + "%" : "—");
+    switch (name) {
+      case "count": return fmtN(vac.length);
+      case "companies": return fmtN(new Set(vac.map((v) => v.company)).size);
+      case "medianSalaryEUR": { const m = median(vac.map((v) => salaryEUR(v, fx)).filter((x) => x !== null)); return m === null ? "—" : "€" + fmtN(m); }
+      case "medianSalaryRUB": { const m = median(vac.filter((v) => v.currency === "RUB").map(salaryNative).filter((x) => x !== null)); return m === null ? "—" : fmtN(m) + " ₽"; }
+      case "maxSalaryEUR": { const xs = vac.map((v) => salaryEUR(v, fx)).filter((x) => x !== null); return xs.length ? "€" + fmtN(Math.max(...xs)) : "—"; }
+      case "relocationShare": return pct(vac.filter((v) => v.relocation).length);
+      case "remoteShare": return pct(vac.filter((v) => v.format === "remote").length);
+      case "topStack": { const r = groupCounts(vac, "byStack", lang)[0]; return r ? r[0] : "—"; }
+      case "topLocation": { const r = groupCounts(vac, "byLocation", lang)[0]; return r ? r[0] : "—"; }
+      case "otherPosts": { const o = (data.feed && data.feed.otherPosts) || {}; return fmtN(Object.values(o).reduce((a, b) => a + (Number(b) || 0), 0)); }
+      case "lastPostAge": {
+        const d = vac.map((v) => Date.parse(v.date)).filter((x) => !Number.isNaN(x));
+        if (!d.length) return "—";
+        const min = Math.max(0, (Date.now() - Math.max(...d)) / 60000);
+        return min < 60 ? Math.round(min) + " " + t.ago.m : min < 2880 ? Math.round(min / 60) + " " + t.ago.h : Math.round(min / 1440) + " " + t.ago.d;
+      }
+    }
+    return "—";
+  }
+
+  function salaryText(v, lang) {
+    const t = I18N[lang];
+    const f = (n) => new Intl.NumberFormat(lang === "ru" ? "ru-RU" : "en-GB", { maximumFractionDigits: 0 }).format(n);
+    const sym = SYM[v.currency] || "";
+    const lo = typeof v.salaryMin === "number" ? v.salaryMin : null;
+    const hi = typeof v.salaryMax === "number" ? v.salaryMax : null;
+    if (lo !== null && hi !== null && lo !== hi) return `${f(lo)}–${f(hi)} ${sym}`;
+    if (lo !== null) return `${t.from} ${f(lo)} ${sym}`;
+    if (hi !== null) return `${t.upTo} ${f(hi)} ${sym}`;
+    return t.unknown;
+  }
+
+  // ---- renderer ------------------------------------------------------------------
+  function create(host, opts) {
+    const options = opts || {};
+    const surfaces = new Map(); // surfaceId -> {components: Map, data: {}}
+    let lang = options.lang === "ru" ? "ru" : "en";
+    let local = {}; // viewer-local filters from FilterBar chips (not saved)
+    let tip = null;
+
+    function error(code, message, surfaceId) {
+      if (options.onError) options.onError({ code, message, surfaceId });
+      else console.warn("[a2ui]", code, message);
+    }
+
+    function process(messages) {
+      for (const m of arr(messages)) {
+        if (!m || m.version !== "1.0") { error("VALIDATION_FAILED", "unsupported A2UI version"); continue; }
+        if (m.createSurface) {
+          const c = m.createSurface;
+          if (surfaces.has(c.surfaceId)) { error("INTEGRITY_ERROR", "surface exists", c.surfaceId); continue; }
+          if (c.catalogId !== CATALOG_ID) { error("CATALOG_ERROR", "unknown catalog " + c.catalogId, c.surfaceId); continue; }
+          const s = { components: new Map(), data: c.dataModel && typeof c.dataModel === "object" ? c.dataModel : {} };
+          for (const comp of arr(c.components)) if (comp && typeof comp.id === "string") s.components.set(comp.id, comp);
+          surfaces.set(c.surfaceId, s);
+        } else if (m.updateComponents) {
+          const s = surfaces.get(m.updateComponents.surfaceId);
+          if (!s) { error("INTEGRITY_ERROR", "no such surface", m.updateComponents.surfaceId); continue; }
+          for (const comp of arr(m.updateComponents.components)) if (comp && typeof comp.id === "string") s.components.set(comp.id, comp);
+        } else if (m.updateDataModel) {
+          const u = m.updateDataModel;
+          const s = surfaces.get(u.surfaceId);
+          if (!s) { error("INTEGRITY_ERROR", "no such surface", u.surfaceId); continue; }
+          s.data = ptrSet(s.data, typeof u.path === "string" ? u.path : "/", u.value);
+        } else if (m.deleteSurface) {
+          surfaces.delete(m.deleteSurface.surfaceId);
+        }
+      }
+      render();
+    }
+
+    function reset() { surfaces.clear(); local = {}; render(); }
+    function setLang(l) { lang = l === "ru" ? "ru" : "en"; render(); }
+
+    function text(v, data) {
+      if (typeof v === "string") return v;
+      if (v && typeof v === "object") {
+        if (typeof v["@path"] === "string") { const x = ptrGet(data, v["@path"]); return x === null || x === undefined ? "" : String(x); }
+        if (v["@call"] === "localize" && v.args) return str(v.args[lang]) || str(v.args.en);
+      }
+      return "";
+    }
+
+    function attachTip(node, label) {
+      node.setAttribute("aria-label", label);
+      node.addEventListener("pointerenter", (e) => showTip(label, e));
+      node.addEventListener("pointermove", (e) => moveTip(e));
+      node.addEventListener("pointerleave", hideTip);
+    }
+    function showTip(label, e) {
+      if (!tip) { tip = el("div", "gm-tip"); tip.setAttribute("role", "tooltip"); document.body.appendChild(tip); }
+      tip.textContent = label; tip.hidden = false; moveTip(e);
+    }
+    function moveTip(e) {
+      if (!tip) return;
+      const x = Math.min(e.clientX + 12, window.innerWidth - tip.offsetWidth - 8);
+      tip.style.left = Math.max(8, x) + "px"; tip.style.top = e.clientY + 14 + "px";
+    }
+    function hideTip() { if (tip) tip.hidden = true; }
+
+    function render() {
+      hideTip();
+      host.replaceChildren();
+      const s = surfaces.values().next().value;
+      if (!s) return;
+      const data = s.data || {};
+      const ui = data.ui || {};
+      const style = ui.style || {};
+      host.dataset.scheme = ["light", "dark"].includes(style.scheme) ? style.scheme : "auto";
+      host.dataset.accent = str(style.accent) || "indigo";
+      host.dataset.density = style.density === "compact" ? "compact" : "comfortable";
+      const t = I18N[lang];
+      const feed = data.feed || {};
+      const status = str(feed.status) || "loading";
+      if (status !== "ok") {
+        const msg = status === "stale" ? `${t.stale} ${new Date(feed.fetchedAt).toLocaleString(lang === "ru" ? "ru-RU" : "en-GB")}.` : status === "unavailable" ? t.unavailable : t.loading;
+        const b = el("div", "gm-status gm-status-" + status, msg);
+        b.setAttribute("role", "status");
+        host.appendChild(b);
+      }
+      const known = status === "ok" || status === "stale";
+      const filters = Object.assign({}, ui.filters || {}, local);
+      const all = arr(data.vacancies).filter((v) => v && typeof v === "object");
+      const vac = applyFilters(all, filters, data.fx || {});
+      if (ui.sort === "salary") vac.sort((a, b) => (salaryEUR(b, data.fx) ?? -1) - (salaryEUR(a, data.fx) ?? -1));
+      else vac.sort((a, b) => (str(a.date) < str(b.date) ? 1 : -1));
+      const ctx = { s, data, vac, all, known, seen: new Set() };
+      const root = s.components.get("root");
+      if (root) host.appendChild(node(root, ctx));
+    }
+
+    function node(c, ctx) {
+      if (ctx.seen.has(c.id)) return el("div"); // guard against cycles
+      ctx.seen.add(c.id);
+      const n = build(c, ctx);
+      if (typeof c.weight === "number") n.style.flexGrow = String(Math.max(1, Math.min(4, c.weight)));
+      n.dataset.a2uiId = c.id;
+      return n;
+    }
+    function child(id, ctx) {
+      const c = ctx.s.components.get(id);
+      return c ? node(c, ctx) : el("div", "gm-placeholder");
+    }
+
+    function build(c, ctx) {
+      const t = I18N[lang];
+      const { data, vac, known } = ctx;
+      switch (c.component) {
+        case "Column":
+        case "Row": {
+          const n = el("div", (c.component === "Row" ? "gm-row" : "gm-col") + " gap-" + (c.gap || "m"));
+          for (const id of arr(c.children)) n.appendChild(child(id, ctx));
+          return n;
+        }
+        case "Card": {
+          const n = el("section", "gm-card");
+          const title = text(c.title, data);
+          if (title) n.appendChild(el("h3", "gm-card-title", title));
+          n.appendChild(child(c.child, ctx));
+          return n;
+        }
+        case "Text": {
+          const v = ["h1", "h2", "h3"].includes(c.variant) ? c.variant : c.variant === "caption" ? "small" : "p";
+          return el(v, "gm-text gm-" + (c.variant || "body"), text(c.text, data));
+        }
+        case "Divider": return el("hr", "gm-divider");
+        case "Callout": return el("div", "gm-callout tone-" + (c.tone || "info"), text(c.text, data));
+        case "KpiTile": {
+          const n = el("div", "gm-kpi");
+          n.appendChild(el("div", "gm-kpi-value", known ? metric(c.metric, vac, data, lang) : "—"));
+          n.appendChild(el("div", "gm-kpi-label", text(c.label, data) || c.metric));
+          return n;
+        }
+        case "BarChart": return bars(c, ctx);
+        case "Histogram": return histogram(c, ctx);
+        case "TagCloud": {
+          const n = el("div", "gm-tags");
+          const rows = groupCounts(vac, c.dataset, lang).slice(0, c.limit || 20);
+          const max = rows.length ? rows[0][1] : 1;
+          const title = text(c.title, data);
+          if (title) n.appendChild(el("h4", "gm-chart-title", title));
+          for (const [k, v] of rows) {
+            const tag = el("span", "gm-tag", k);
+            tag.style.fontSize = (0.8 + (v / max) * 0.9).toFixed(2) + "em";
+            attachTip(tag, `${k}: ${v}`);
+            n.appendChild(tag);
+          }
+          return n;
+        }
+        case "VacancyList": return list(c, ctx);
+        case "FilterBar": return filterBar(c, ctx);
+      }
+      return el("div", "gm-placeholder");
+    }
+
+    function bars(c, ctx) {
+      const { data, vac, known } = ctx;
+      const vertical = c.orientation === "vertical";
+      const n = el("figure", "gm-bars " + (vertical ? "vertical" : "horizontal") + " size-" + (c.size || "m"));
+      const title = text(c.title, data);
+      if (title) n.appendChild(el("figcaption", "gm-chart-title", title));
+      if (!known) { n.appendChild(el("div", "gm-empty", "—")); return n; }
+      const rows = groupCounts(vac, c.dataset, lang).slice(0, c.limit || 10);
+      const max = rows.reduce((m, r) => Math.max(m, r[1]), 0) || 1;
+      const plot = el("div", "gm-bars-plot");
+      for (const [k, v] of rows) {
+        const row = el("div", "gm-bar-row");
+        const label = el("span", "gm-bar-label", k);
+        const track = el("span", "gm-bar-track");
+        const bar = el("span", "gm-bar");
+        bar.style[vertical ? "height" : "width"] = Math.max(2, (100 * v) / max) + "%";
+        track.appendChild(bar);
+        row.append(label, track, el("span", "gm-bar-value", v));
+        attachTip(row, `${k}: ${v}`);
+        plot.appendChild(row);
+      }
+      if (!rows.length) plot.appendChild(el("div", "gm-empty", I18N[lang].none));
+      n.appendChild(plot);
+      return n;
+    }
+
+    function histogram(c, ctx) {
+      const t = I18N[lang];
+      const { data, vac, known } = ctx;
+      const n = el("figure", "gm-hist size-" + (c.size || "m"));
+      const title = text(c.title, data);
+      if (title) n.appendChild(el("figcaption", "gm-chart-title", title));
+      if (!known) { n.appendChild(el("div", "gm-empty", "—")); return n; }
+      const fx = data.fx || {};
+      const pts = vac.map((v) => ({ v, e: salaryEUR(v, fx) })).filter((p) => p.e !== null && p.e > 0);
+      if (!pts.length) { n.appendChild(el("div", "gm-empty", t.none)); return n; }
+      const by = c.groupBy === "currency" ? (v) => v.currency || "other" : c.groupBy === "format" ? (v) => v.format || "unknown" : () => "all";
+      const counts = new Map();
+      for (const p of pts) counts.set(by(p.v), (counts.get(by(p.v)) || 0) + 1);
+      // Fixed slot order by size, then everything past slot 3 folds into "other".
+      const order = [...counts.keys()].filter((k) => k !== "other" && k !== "unknown").sort((a, b) => counts.get(b) - counts.get(a) || (a < b ? -1 : 1));
+      const groups = order.slice(0, SERIES);
+      const slot = (k) => { const i = groups.indexOf(k); return i >= 0 ? i + 1 : 0; };
+      const sorted = pts.map((p) => p.e).sort((a, b) => a - b);
+      const top = sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * 0.95))];
+      const bins = c.bins || 8;
+      const step = Math.max(250, Math.ceil(top / bins / 250) * 250);
+      const cells = Array.from({ length: bins }, () => new Map());
+      for (const p of pts) {
+        const i = Math.min(bins - 1, Math.floor(p.e / step));
+        const g = slot(by(p.v));
+        cells[i].set(g, (cells[i].get(g) || 0) + 1);
+      }
+      const max = Math.max(1, ...cells.map((m) => [...m.values()].reduce((a, b) => a + b, 0)));
+      if (c.groupBy && c.groupBy !== "none") {
+        const legend = el("div", "gm-legend");
+        const labelOf = (k) => (c.groupBy === "format" ? t.formats[k] || k : k);
+        groups.forEach((k, i) => { const it = el("span", "gm-legend-item"); it.appendChild(el("i", "sw s" + (i + 1))); it.appendChild(document.createTextNode(labelOf(k))); legend.appendChild(it); });
+        if (order.length > SERIES || counts.has("other") || counts.has("unknown")) { const it = el("span", "gm-legend-item"); it.appendChild(el("i", "sw s0")); it.appendChild(document.createTextNode(t.other)); legend.appendChild(it); }
+        n.appendChild(legend);
+      }
+      const plot = el("div", "gm-hist-plot");
+      cells.forEach((m, i) => {
+        const col = el("div", "gm-hist-col");
+        const stack = el("div", "gm-hist-stack");
+        const total = [...m.values()].reduce((a, b) => a + b, 0);
+        stack.style.height = (100 * total) / max + "%";
+        for (const g of [0, 3, 2, 1]) {
+          const k = m.get(g);
+          if (!k) continue;
+          const seg = el("div", "gm-seg s" + (c.groupBy && c.groupBy !== "none" ? g : 1));
+          seg.style.flexGrow = String(k);
+          stack.appendChild(seg);
+        }
+        const lo = i * step, hi = (i + 1) * step;
+        const range = i === bins - 1 ? `€${(lo / 1000).toFixed(1)}k+` : `€${(lo / 1000).toFixed(1)}–${(hi / 1000).toFixed(1)}k`;
+        attachTip(col, `${range}: ${total} ${t.vacancies}`);
+        col.append(el("span", "gm-hist-n", total || ""), stack, el("span", "gm-hist-x", i % 2 === 0 ? `${(lo / 1000).toFixed(0)}k` : ""));
+        plot.appendChild(col);
+      });
+      n.appendChild(plot);
+      n.appendChild(el("div", "gm-axis-note", t.salaryAxis));
+      return n;
+    }
+
+    function field(v, f) {
+      const t = I18N[lang];
+      switch (f) {
+        case "salary": return salaryText(v, lang);
+        case "location": return str(v.location) || t.unknown;
+        case "format": return t.formats[v.format] || t.unknown;
+        case "stack": return arr(v.stack).join(", ") || t.unknown;
+        case "english": return str(v.english) || t.unknown;
+        case "tasks": return str(v.tasks);
+        case "about": return str(v.about);
+        case "date": return str(v.date).slice(0, 10);
+        case "relocation": return v.relocation ? t.yes : t.no;
+        case "company": return str(v.company);
+      }
+      return "";
+    }
+
+    function list(c, ctx) {
+      const t = I18N[lang];
+      const { data, vac, known } = ctx;
+      const layout = ["cards", "table", "compact"].includes(c.layout) ? c.layout : "cards";
+      const fields = arr(c.fields).length ? arr(c.fields) : ["company", "salary", "location", "stack"];
+      const n = el("section", "gm-list layout-" + layout);
+      const title = text(c.title, data);
+      if (title) { const h = el("h3", "gm-card-title", title); h.appendChild(el("span", "gm-count", known ? ` ${vac.length}` : "")); n.appendChild(h); }
+      if (!known) { n.appendChild(el("div", "gm-empty", "—")); return n; }
+      const shown = vac.slice(0, c.limit || 24);
+      if (!shown.length) { n.appendChild(el("div", "gm-empty", t.none)); return n; }
+      if (layout === "table") {
+        const wrap = el("div", "gm-table-wrap");
+        const table = el("table", "gm-table");
+        const head = el("tr");
+        head.appendChild(el("th", "", lang === "ru" ? "Вакансия" : "Role"));
+        for (const f of fields.filter((f) => f !== "tasks" && f !== "about")) head.appendChild(el("th", "", t.fields[f]));
+        const thead = el("thead"); thead.appendChild(head); table.appendChild(thead);
+        const tbody = el("tbody");
+        for (const v of shown) {
+          const tr = el("tr");
+          tr.appendChild(el("td", "gm-role", v.title));
+          for (const f of fields.filter((f) => f !== "tasks" && f !== "about")) tr.appendChild(el("td", "", field(v, f)));
+          tbody.appendChild(tr);
+        }
+        table.appendChild(tbody); wrap.appendChild(table); n.appendChild(wrap);
+        return n;
+      }
+      const grid = el("div", "gm-vac-grid");
+      for (const v of shown) {
+        const card = el("article", "gm-vac");
+        card.appendChild(el("h4", "gm-vac-title", v.title));
+        const meta = el("div", "gm-vac-meta");
+        for (const f of fields) {
+          if (layout === "compact" && (f === "tasks" || f === "about")) continue;
+          const val = field(v, f);
+          if (!val || (f === "english" && !v.english)) continue;
+          if (f === "tasks" || f === "about") { card.appendChild(el("p", "gm-vac-text", val)); continue; }
+          if (f === "stack") { const chips = el("div", "gm-chips"); for (const s of arr(v.stack).slice(0, 8)) chips.appendChild(el("span", "gm-chip", s)); card.appendChild(chips); continue; }
+          const item = el("span", "gm-meta gm-meta-" + f, val);
+          item.title = t.fields[f];
+          meta.appendChild(item);
+        }
+        if (v.relocation && !fields.includes("relocation")) meta.appendChild(el("span", "gm-meta gm-badge", t.relocation));
+        if (v.reposts > 0) meta.appendChild(el("span", "gm-meta gm-muted", `${t.reposts} ×${v.reposts}`));
+        card.insertBefore(meta, card.children[1] || null);
+        grid.appendChild(card);
+      }
+      n.appendChild(grid);
+      return n;
+    }
+
+    function filterBar(c, ctx) {
+      const t = I18N[lang];
+      const n = el("div", "gm-filterbar");
+      n.setAttribute("role", "group");
+      const fields = arr(c.fields).length ? arr(c.fields) : ["stack", "location", "format"];
+      const ds = { stack: "byStack", location: "byLocation", format: "byFormat", company: "byCompany", currency: "byCurrency" };
+      for (const f of fields) {
+        const row = el("div", "gm-filter-row");
+        row.appendChild(el("span", "gm-filter-label", t.fields[f]));
+        const current = f === "stack" ? (local.stack || [])[0] : local[f];
+        const chip = (label, value) => {
+          const b = el("button", "gm-fchip" + (current === value || (value === undefined && current === undefined) ? " on" : ""), label);
+          b.type = "button";
+          b.setAttribute("aria-pressed", String(current === value));
+          b.addEventListener("click", () => {
+            const next = Object.assign({}, local);
+            if (value === undefined || current === value) delete next[f];
+            else next[f] = f === "stack" ? [value] : value;
+            local = next;
+            render();
+          });
+          return b;
+        };
+        row.appendChild(chip(t.all, undefined));
+        for (const [k] of groupCounts(ctx.all, ds[f], lang).slice(0, 8)) {
+          let value = k;
+          if (f === "format") value = Object.keys(t.formats).find((x) => t.formats[x] === k) || k;
+          if (value === t.unknown || value === "unknown") continue;
+          row.appendChild(chip(k, value));
+        }
+        n.appendChild(row);
+      }
+      if (Object.keys(local).length) {
+        const clear = el("button", "gm-fclear", t.clear);
+        clear.type = "button";
+        clear.addEventListener("click", () => { local = {}; render(); });
+        n.appendChild(clear);
+      }
+      return n;
+    }
+
+    return { process, reset, setLang, render, state: () => surfaces };
+  }
+
+  globalThis.GmA2UI = { create, CATALOG_ID, _test: { applyFilters, groupCounts, metric, salaryEUR, ptrSet, ptrGet } };
+})();

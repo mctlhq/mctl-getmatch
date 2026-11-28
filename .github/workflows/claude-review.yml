@@ -1,0 +1,37 @@
+name: Claude PR review
+
+on:
+  pull_request:
+    types: [opened, reopened, synchronize, ready_for_review]
+  issue_comment:
+    types: [created]
+
+permissions: {}
+
+jobs:
+  claude-review:
+    uses: mctlhq/.github/.github/workflows/claude-review.yml@648bf5eb714a4b90898e02ce762e193da80a4890
+    permissions:
+      contents: read
+      pull-requests: write
+      issues: write
+      id-token: write
+      actions: read
+    with:
+      allowed-bots: "mctl-claude-remote,github-actions,dependabot"
+      sensitive-paths: '^(src/(auth|feed|mcp|edit)/|src/server\.ts|web/(renderer|mcp-app|host-shim)\.js)'
+      conventions: |
+        mctl-getmatch is a public demo page plus a public, unauthenticated MCP endpoint.
+        - Feed privacy: only parsed vacancy fields may leave src/feed/parse.ts; the text of
+          any other Telegram post must never reach the page, the MCP view, logs or the LLM.
+          The upstream token reads one allowlisted peer only; no tool input may name a peer.
+        - "Could not observe" is never "observed absent": a failed or malformed feed read is
+          an error or a stale/unavailable status, never zero vacancies.
+        - Rendering: values from the feed or from an LLM-produced surface are set with
+          textContent only; every surface is validated against the A2UI v1.0 catalog first.
+        - Auth: Google OIDC with PKCE/state/nonce, signed cookies, Origin checks on writes,
+          rate limits on LLM edits; dev login must be impossible in production.
+        - CSP: the site CSP stays strict; the MCP App document stays sandboxed and offline.
+    secrets:
+      CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+      CLAUDE_CODE_OAUTH_TOKEN_2: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN_2 }}

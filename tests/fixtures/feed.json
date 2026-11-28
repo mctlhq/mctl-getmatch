@@ -1,0 +1,239 @@
+{
+ "messages": [
+  {
+   "id": 1000,
+   "date": "2026-11-28T18:00:00.000Z",
+   "text": "<telegram-content>Senior Go developer [relocation] @ Northwind Labs\nот 3 000 €\n📍 Москва\n🏢 Гибрид\nСтек: Go, PostgreSQL, Kafka, Kubernetes\nУровень английского: минимум B2\nЧто делать: build and run the Go services behind a fictional product (fixture text).\nО компании: Northwind Labs is a made-up company used only in test fixtures.</telegram-content>"
+  },
+  {
+   "id": 1001,
+   "date": "2026-11-28T12:30:00.000Z",
+   "text": "<telegram-content>Backend developer (Python) @ Riverbank AI\n217 000 — 337 000 ₽\n📍 Лиссабон\n🏢 Hybrid\nСтек: Python, FastAPI, PostgreSQL, Redis\nЧто делать: build and run the Python services behind a fictional product (fixture text).\nО компании: Riverbank AI is a made-up company used only in test fixtures.</telegram-content>"
+  },
+  {
+   "id": 1002,
+   "date": "2026-11-28T07:00:00.000Z",
+   "text": "<telegram-content>Lead frontend engineer @ Orbit Logistics\n254 000 — 434 000 ₽\n📍 Ереван\n🏢 Офис\nСтек: TypeScript, React, Next.js\nЧто делать: build and run the TypeScript services behind a fictional product (fixture text).\nО компании: Orbit Logistics is a made-up company used only in test fixtures.</telegram-content>"
+  },
+  {
+   "id": 1003,
+   "date": "2026-11-28T01:30:00.000Z",
+   "text": "<telegram-content>Middle Java developer @ Acme Cloud\n291 000 — 531 000 ₽\n📍 Белград\n🏢 Office\nСтек: Java, Spring, Kafka\nУровень английского: минимум B2\nЧто делать: build and run the Java services behind a fictional product (fixture text).\nО компании: Acme Cloud is a made-up company used only in test fixtures.</telegram-content>"
+  },
+  {
+   "id": 1004,
+   "date": "2026-11-27T20:00:00.000Z",
+   "text": "<telegram-content>Data engineer [relocation] @ Saffron Retail\n328 000 — 388 000 ₽\n📍 Берлин\n🏢 Hybrid\nСтек: Python, SQL, Airflow, Spark\nЧто делать: build and run the Python services behind a fictional product (fixture text).\nО компании: Saffron Retail is a made-up company used only in test fixtures.</telegram-content>"
+  },
+  {
+   "id": 1005,
+   "date": "2026-11-27T14:30:00.000Z",
+   "text": "<telegram-content>Head of engineering @ Pinecone Health\n4 000 — 7 000 €\n📍 Remote, Europe\n🏢 Remote\nСтек: Go, Kubernetes, AWS\nЧто делать: build and run the Go services behind a fictional product (fixture text).\nО компании: Pinecone Health is a made-up company used only in test fixtures.</telegram-content>"
+  },
+  {
+   "id": 1006,
+   "date": "2026-11-27T09:00:00.000Z",
+   "text": "<telegram-content>ML engineer @ Bluefin Data\nот 402 000 ₽\n📍 Алматы\n🏢 Удалёнка\nСтек: Python, PyTorch, SQL\nУровень английского: минимум B2\nЧто делать: build and run the Python services behind a fictional product (fixture text).\nО компании: Bluefin Data is a made-up company used only in test fixtures.</telegram-content>"
+  },
+  {
+   "id": 1007,
+   "date": "2026-11-27T03:30:00.000Z",
+   "text": "<telegram-content>DevOps engineer @ Tundra Security\n8 000 — 10 000 $\n📍 Москва\n🏢 Гибрид\nСтек: Kubernetes, Terraform, CI/CD, GitLab\nЧто делать: build and run the Kubernetes services behind a fictional product (fixture text).\nО компании: Tundra Security is a made-up company used only in test fixtures.</telegram-content>"
+  },
+  {
+   "id": 1008,
+   "date": "2026-11-26T22:00:00.000Z",
+   "text": "<telegram-content>Senior QA automation engineer [relocation] @ Quartz Games\n476 000 — 536 000 ₽\n📍 Лиссабон\n🏢 Hybrid\nСтек: Python, Playwright, CI/CD\nЧто делать: build and run the Python services behind a fictional product (fixture text).\nО компании: Quartz Games is a made-up company used only in test fixtures.</telegram-content>"
+  },
+  {
+   "id": 1009,
+   "date": "2026-11-26T16:30:00.000Z",
+   "text": "<telegram-content>iOS developer @ Kettle Pay\n193 000 — 313 000 ₽\n📍 Ереван\n🏢 Офис\nСтек: Swift, SwiftUI\nУровень английского: минимум B2\nЧто делать: build and run the Swift services behind a fictional product (fixture text).\nО компании: Kettle Pay is a made-up company used only in test fixtures.</telegram-content>"
+  },
+  {
+   "id": 1010,
+   "date": "2026-11-26T11:00:00.000Z",
+   "text": "<telegram-content>Senior Node.js developer @ Northwind Labs\n5 000 — 7 000 €\n📍 Белград\n🏢 Office\nСтек: TypeScript, Node.js, PostgreSQL\nЧто делать: build and run the TypeScript services behind a fictional product (fixture text).\nО компании: Northwind Labs is a made-up company used only in test fixtures.</telegram-content>"
+  },
+  {
+   "id": 1011,
+   "date": "2026-11-26T05:30:00.000Z",
+   "text": "<telegram-content>Junior data analyst @ Riverbank AI\n267 000 — 507 000 ₽\n📍 Берлин\n🏢 Hybrid\nСтек: SQL, Python, Tableau\nЧто делать: build and run the SQL services behind a fictional product (fixture text).\nО компании: Riverbank AI is a made-up company used only in test fixtures.</telegram-content>"
+  },
+  {
+   "id": 1012,
+   "date": "2026-11-26T00:00:00.000Z",
+   "text": "<telegram-content>Senior Go developer [relocation] @ Orbit Logistics\nот 304 000 ₽\n📍 Remote, Europe\n🏢 Remote\nСтек: Go, PostgreSQL, Kafka, Kubernetes\nУровень английского: минимум B2\nЧто делать: build and run the Go services behind a fictional product (fixture text).\nО компании: Orbit Logistics is a made-up company used only in test fixtures.</telegram-content>"
+  },
+  {
+   "id": 1013,
+   "date": "2026-11-25T18:30:00.000Z",
+   "text": "<telegram-content>Backend developer (Python) @ Acme Cloud\n341 000 — 461 000 ₽\n📍 Алматы\n🏢 Удалёнка\nСтек: Python, FastAPI, PostgreSQL, Redis\nЧто делать: build and run the Python services behind a fictional product (fixture text).\nО компании: Acme Cloud is a made-up company used only in test fixtures.</telegram-content>"
+  },
+  {
+   "id": 1014,
+   "date": "2026-11-25T13:00:00.000Z",
+   "text": "<telegram-content>Lead frontend engineer @ Saffron Retail\n7 000 — 10 000 $\n📍 Москва\n🏢 Гибрид\nСтек: TypeScript, React, Next.js\nЧто делать: build and run the TypeScript services behind a fictional product (fixture text).\nО компании: Saffron Retail is a made-up company used only in test fixtures.</telegram-content>"
+  },
+  {
+   "id": 1015,
+   "date": "2026-11-25T07:30:00.000Z",
+   "text": "<telegram-content>Middle Java developer @ Pinecone Health\n6 000 — 7 000 €\n📍 Лиссабон\n🏢 Hybrid\nСтек: Java, Spring, Kafka\nУровень английского: минимум B2\nЧто делать: build and run the Java services behind a fictional product (fixture text).\nО компании: Pinecone Health is a made-up company used only in test fixtures.</telegram-content>"
+  },
+  {
+   "id": 1016,
+   "date": "2026-11-25T02:00:00.000Z",
+   "text": "<telegram-content>Data engineer [relocation] @ Bluefin Data\n452 000 — 512 000 ₽\n📍 Ереван\n🏢 Офис\nСтек: Python, SQL, Airflow, Spark\nЧто делать: build and run the Python services behind a fictional product (fixture text).\nО компании: Bluefin Data is a made-up company used only in test fixtures.</telegram-content>"
+  },
+  {
+   "id": 1017,
+   "date": "2026-11-24T20:30:00.000Z",
+   "text": "<telegram-content>Head of engineering @ Tundra Security\n489 000 — 609 000 ₽\n📍 Белград\n🏢 Office\nСтек: Go, Kubernetes, AWS\nЧто делать: build and run the Go services behind a fictional product (fixture text).\nО компании: Tundra Security is a made-up company used only in test fixtures.</telegram-content>"
+  },
+  {
+   "id": 1018,
+   "date": "2026-11-24T15:00:00.000Z",
+   "text": "<telegram-content>ML engineer @ Quartz Games\nот 206 000 ₽\n📍 Берлин\n🏢 Hybrid\nСтек: Python, PyTorch, SQL\nУровень английского: минимум B2\nЧто делать: build and run the Python services behind a fictional product (fixture text).\nО компании: Quartz Games is a made-up company used only in test fixtures.</telegram-content>"
+  },
+  {
+   "id": 1019,
+   "date": "2026-11-24T09:30:00.000Z",
+   "text": "<telegram-content>DevOps engineer @ Kettle Pay\n243 000 — 483 000 ₽\n📍 Remote, Europe\n🏢 Remote\nСтек: Kubernetes, Terraform, CI/CD, GitLab\nЧто делать: build and run the Kubernetes services behind a fictional product (fixture text).\nО компании: Kettle Pay is a made-up company used only in test fixtures.</telegram-content>"
+  },
+  {
+   "id": 1020,
+   "date": "2026-11-24T04:00:00.000Z",
+   "text": "<telegram-content>Senior QA automation engineer [relocation] @ Northwind Labs\n7 000 — 10 000 €\n📍 Алматы\n🏢 Удалёнка\nСтек: Python, Playwright, CI/CD\nЧто делать: build and run the Python services behind a fictional product (fixture text).\nО компании: Northwind Labs is a made-up company used only in test fixtures.</telegram-content>"
+  },
+  {
+   "id": 1021,
+   "date": "2026-11-23T22:30:00.000Z",
+   "text": "<telegram-content>iOS developer @ Riverbank AI\n6 000 — 7 000 $\n📍 Москва\n🏢 Гибрид\nСтек: Swift, SwiftUI\nУровень английского: минимум B2\nЧто делать: build and run the Swift services behind a fictional product (fixture text).\nО компании: Riverbank AI is a made-up company used only in test fixtures.</telegram-content>"
+  },
+  {
+   "id": 1022,
+   "date": "2026-11-23T17:00:00.000Z",
+   "text": "<telegram-content>Senior Node.js developer @ Orbit Logistics\n354 000 — 534 000 ₽\n📍 Лиссабон\n🏢 Hybrid\nСтек: TypeScript, Node.js, PostgreSQL\nЧто делать: build and run the TypeScript services behind a fictional product (fixture text).\nО компании: Orbit Logistics is a made-up company used only in test fixtures.</telegram-content>"
+  },
+  {
+   "id": 1023,
+   "date": "2026-11-23T11:30:00.000Z",
+   "text": "<telegram-content>Junior data analyst @ Acme Cloud\n391 000 — 631 000 ₽\n📍 Ереван\n🏢 Офис\nСтек: SQL, Python, Tableau\nЧто делать: build and run the SQL services behind a fictional product (fixture text).\nО компании: Acme Cloud is a made-up company used only in test fixtures.</telegram-content>"
+  },
+  {
+   "id": 1024,
+   "date": "2026-11-23T06:00:00.000Z",
+   "text": "<telegram-content>Senior Go developer [relocation] @ Saffron Retail\nот 428 000 ₽\n📍 Белград\n🏢 Office\nСтек: Go, PostgreSQL, Kafka, Kubernetes\nУровень английского: минимум B2\nЧто делать: build and run the Go services behind a fictional product (fixture text).\nО компании: Saffron Retail is a made-up company used only in test fixtures.</telegram-content>"
+  },
+  {
+   "id": 1025,
+   "date": "2026-11-23T00:30:00.000Z",
+   "text": "<telegram-content>Backend developer (Python) @ Pinecone Health\n8 000 — 10 000 €\n📍 Берлин\n🏢 Hybrid\nСтек: Python, FastAPI, PostgreSQL, Redis\nЧто делать: build and run the Python services behind a fictional product (fixture text).\nО компании: Pinecone Health is a made-up company used only in test fixtures.</telegram-content>"
+  },
+  {
+   "id": 1026,
+   "date": "2026-11-22T19:00:00.000Z",
+   "text": "<telegram-content>Lead frontend engineer @ Bluefin Data\n182 000 — 362 000 ₽\n📍 Remote, Europe\n🏢 Remote\nСтек: TypeScript, React, Next.js\nЧто делать: build and run the TypeScript services behind a fictional product (fixture text).\nО компании: Bluefin Data is a made-up company used only in test fixtures.</telegram-content>"
+  },
+  {
+   "id": 1027,
+   "date": "2026-11-22T13:30:00.000Z",
+   "text": "<telegram-content>Middle Java developer @ Tundra Security\n219 000 — 459 000 ₽\n📍 Алматы\n🏢 Удалёнка\nСтек: Java, Spring, Kafka\nУровень английского: минимум B2\nЧто делать: build and run the Java services behind a fictional product (fixture text).\nО компании: Tundra Security is a made-up company used only in test fixtures.</telegram-content>"
+  },
+  {
+   "id": 1028,
+   "date": "2026-11-22T08:00:00.000Z",
+   "text": "<telegram-content>Data engineer [relocation] @ Quartz Games\n5 000 — 7 000 $\n📍 Москва\n🏢 Гибрид\nСтек: Python, SQL, Airflow, Spark\nЧто делать: build and run the Python services behind a fictional product (fixture text).\nО компании: Quartz Games is a made-up company used only in test fixtures.</telegram-content>"
+  },
+  {
+   "id": 1029,
+   "date": "2026-11-22T02:30:00.000Z",
+   "text": "<telegram-content>Head of engineering @ Kettle Pay\n293 000 — 413 000 ₽\n📍 Лиссабон\n🏢 Hybrid\nСтек: Go, Kubernetes, AWS\nЧто делать: build and run the Go services behind a fictional product (fixture text).\nО компании: Kettle Pay is a made-up company used only in test fixtures.</telegram-content>"
+  },
+  {
+   "id": 1030,
+   "date": "2026-11-21T21:00:00.000Z",
+   "text": "<telegram-content>ML engineer @ Northwind Labs\nот 3 000 €\n📍 Ереван\n🏢 Офис\nСтек: Python, PyTorch, SQL\nУровень английского: минимум B2\nЧто делать: build and run the Python services behind a fictional product (fixture text).\nО компании: Northwind Labs is a made-up company used only in test fixtures.</telegram-content>"
+  },
+  {
+   "id": 1031,
+   "date": "2026-11-21T15:30:00.000Z",
+   "text": "<telegram-content>DevOps engineer @ Riverbank AI\n367 000 — 607 000 ₽\n📍 Белград\n🏢 Office\nСтек: Kubernetes, Terraform, CI/CD, GitLab\nЧто делать: build and run the Kubernetes services behind a fictional product (fixture text).\nО компании: Riverbank AI is a made-up company used only in test fixtures.</telegram-content>"
+  },
+  {
+   "id": 1032,
+   "date": "2026-11-21T10:00:00.000Z",
+   "text": "<telegram-content>Senior QA automation engineer [relocation] @ Orbit Logistics\n404 000 — 464 000 ₽\n📍 Берлин\n🏢 Hybrid\nСтек: Python, Playwright, CI/CD\nЧто делать: build and run the Python services behind a fictional product (fixture text).\nО компании: Orbit Logistics is a made-up company used only in test fixtures.</telegram-content>"
+  },
+  {
+   "id": 1033,
+   "date": "2026-11-21T04:30:00.000Z",
+   "text": "<telegram-content>iOS developer @ Acme Cloud\n441 000 — 561 000 ₽\n📍 Remote, Europe\n🏢 Remote\nСтек: Swift, SwiftUI\nУровень английского: минимум B2\nЧто делать: build and run the Swift services behind a fictional product (fixture text).\nО компании: Acme Cloud is a made-up company used only in test fixtures.</telegram-content>"
+  },
+  {
+   "id": 1034,
+   "date": "2026-11-20T23:00:00.000Z",
+   "text": "<telegram-content>Senior Node.js developer @ Saffron Retail\n478 000 — 658 000 ₽\n📍 Алматы\n🏢 Удалёнка\nСтек: TypeScript, Node.js, PostgreSQL\nЧто делать: build and run the TypeScript services behind a fictional product (fixture text).\nО компании: Saffron Retail is a made-up company used only in test fixtures.</telegram-content>"
+  },
+  {
+   "id": 1035,
+   "date": "2026-11-20T17:30:00.000Z",
+   "text": "<telegram-content>Junior data analyst @ Pinecone Health\n4 000 — 7 000 €\n📍 Москва\n🏢 Гибрид\nСтек: SQL, Python, Tableau\nЧто делать: build and run the SQL services behind a fictional product (fixture text).\nО компании: Pinecone Health is a made-up company used only in test fixtures.</telegram-content>"
+  },
+  {
+   "id": 1036,
+   "date": "2026-11-20T12:00:00.000Z",
+   "text": "<telegram-content>Senior Go developer [relocation] @ Bluefin Data\nот 232 000 ₽\n📍 Лиссабон\n🏢 Hybrid\nСтек: Go, PostgreSQL, Kafka, Kubernetes\nУровень английского: минимум B2\nЧто делать: build and run the Go services behind a fictional product (fixture text).\nО компании: Bluefin Data is a made-up company used only in test fixtures.</telegram-content>"
+  },
+  {
+   "id": 1037,
+   "date": "2026-11-20T06:30:00.000Z",
+   "text": "<telegram-content>Backend developer (Python) @ Tundra Security\n269 000 — 389 000 ₽\n📍 Ереван\n🏢 Офис\nСтек: Python, FastAPI, PostgreSQL, Redis\nЧто делать: build and run the Python services behind a fictional product (fixture text).\nО компании: Tundra Security is a made-up company used only in test fixtures.</telegram-content>"
+  },
+  {
+   "id": 1038,
+   "date": "2026-11-20T01:00:00.000Z",
+   "text": "<telegram-content>Lead frontend engineer @ Quartz Games\n306 000 — 486 000 ₽\n📍 Белград\n🏢 Office\nСтек: TypeScript, React, Next.js\nЧто делать: build and run the TypeScript services behind a fictional product (fixture text).\nО компании: Quartz Games is a made-up company used only in test fixtures.</telegram-content>"
+  },
+  {
+   "id": 1039,
+   "date": "2026-11-19T19:30:00.000Z",
+   "text": "<telegram-content>Middle Java developer @ Kettle Pay\n343 000 — 583 000 ₽\n📍 Берлин\n🏢 Hybrid\nСтек: Java, Spring, Kafka\nУровень английского: минимум B2\nЧто делать: build and run the Java services behind a fictional product (fixture text).\nО компании: Kettle Pay is a made-up company used only in test fixtures.</telegram-content>"
+  },
+  {
+   "id": 1040,
+   "date": "2026-11-19T14:00:00.000Z",
+   "text": "<telegram-content>Data engineer [relocation] @ Northwind Labs\n5 000 — 7 000 €\n📍 Remote, Europe\n🏢 Remote\nСтек: Python, SQL, Airflow, Spark\nЧто делать: build and run the Python services behind a fictional product (fixture text).\nО компании: Northwind Labs is a made-up company used only in test fixtures.</telegram-content>"
+  },
+  {
+   "id": 1041,
+   "date": "2026-11-19T08:30:00.000Z",
+   "text": "<telegram-content>Head of engineering @ Riverbank AI\n417 000 — 537 000 ₽\n📍 Алматы\n🏢 Удалёнка\nСтек: Go, Kubernetes, AWS\nЧто делать: build and run the Go services behind a fictional product (fixture text).\nО компании: Riverbank AI is a made-up company used only in test fixtures.</telegram-content>"
+  },
+  {
+   "id": 1042,
+   "date": "2026-11-20T10:00:00.000Z",
+   "text": "<telegram-content>Middle Java developer @ Acme Cloud\n291 000 — 531 000 ₽\n📍 Белград\n🏢 Office\nСтек: Java, Spring, Kafka\nУровень английского: минимум B2\nЧто делать: build and run the Java services behind a fictional product (fixture text).\nО компании: Acme Cloud is a made-up company used only in test fixtures.</telegram-content>"
+  },
+  {
+   "id": 1043,
+   "date": "2026-11-28T17:10:00.000Z",
+   "text": "<telegram-content>Пройдите короткий опрос о найме — 3 минуты</telegram-content>"
+  },
+  {
+   "id": 1044,
+   "date": "2026-11-28T16:53:20.000Z",
+   "text": "<telegram-content>Мы ищем партнёров: подавайте заявку на бета-доступ</telegram-content>"
+  },
+  {
+   "id": 1045,
+   "date": "2026-11-28T16:36:40.000Z",
+   "text": "<telegram-content>FIXTURE-PERSONAL-SENTINEL Привет, Тестовый Пользователь! Оцените нас от 0 до 10</telegram-content>"
+  },
+  {
+   "id": 1046,
+   "date": "2026-11-28T16:20:00.000Z",
+   "text": "<telegram-content>Новая функция в боте: подписки по стеку</telegram-content>"
+  }
+ ]
+}
