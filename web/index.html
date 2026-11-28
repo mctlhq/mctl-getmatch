@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>A Telegram job feed as a live dashboard: A2UI v1.0 + MCP Apps</title>
+<meta name="description" content="Concept demo: the @g_jobbot Telegram vacancy feed rendered as a live, prompt-editable dashboard. One A2UI v1.0 description, shown on the web and as an MCP App inside Claude or ChatGPT.">
+<meta name="robots" content="noindex">
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body class="gm-theme">
+<div class="page">
+  <header class="top">
+    <div class="brand">Job feed → dashboard <small class="l en">A2UI v1.0 · MCP Apps · live</small><small class="l ru">A2UI v1.0 · MCP Apps · живые данные</small></div>
+    <button class="btn" id="lang-toggle" type="button" aria-label="Switch language / Сменить язык">RU</button>
+    <span id="who" class="mono"></span>
+    <a class="btn primary" id="signin" href="/auth/login" hidden><span class="l en">Sign in with Google</span><span class="l ru">Войти через Google</span></a>
+    <a class="btn" id="devlogin" href="/auth/dev-login" hidden>Dev login</a>
+    <button class="btn" id="signout" type="button" hidden><span class="l en">Sign out</span><span class="l ru">Выйти</span></button>
+  </header>
+  <p class="lead">
+    <span class="l en">The getmatch vacancy bot in Telegram, read live through an MCP connector and turned from a chat into a dashboard. The layout is an A2UI v1.0 description: sign in and reshape it with a prompt or a slash command, and every open tab follows.</span>
+    <span class="l ru">Бот вакансий getmatch в Telegram: лента читается вживую через MCP-коннектор и превращается из чата в дашборд. Раскладка описана в A2UI v1.0. Войдите и перестройте её промптом или слэш-командой, все открытые вкладки обновятся сразу.</span>
+  </p>
+
+  <nav class="tabs" role="tablist" aria-label="Views">
+    <button class="tab" role="tab" id="tab-dash" aria-controls="panel-dash" aria-selected="true"><span class="l en">Dashboard</span><span class="l ru">Дашборд</span></button>
+    <button class="tab" role="tab" id="tab-mcp" aria-controls="panel-mcp" aria-selected="false"><span class="l en">Inside an MCP client</span><span class="l ru">Внутри MCP-клиента</span></button>
+    <button class="tab" role="tab" id="tab-how" aria-controls="panel-how" aria-selected="false"><span class="l en">How it works</span><span class="l ru">Как это устроено</span></button>
+  </nav>
+
+  <section class="panel" id="panel-dash" role="tabpanel" aria-labelledby="tab-dash">
+    <div class="signin-box" id="signin-box">
+      <span class="l en">Anyone can watch the dashboard. Sign in with Google to change it; your layout is yours and lives in memory until the server restarts.</span>
+      <span class="l ru">Смотреть дашборд может любой. Чтобы менять его, войдите через Google. Ваша раскладка видна только вам и хранится в памяти до перезапуска сервера.</span>
+    </div>
+    <form class="prompt" id="prompt" autocomplete="off">
+      <input id="prompt-input" maxlength="500" disabled aria-label="Prompt or slash command" placeholder="Make the salary chart bigger and group it by currency · /filter stack:Go · /help">
+      <button class="btn primary" id="prompt-send" type="submit" disabled><span class="l en">Apply</span><span class="l ru">Применить</span></button>
+    </form>
+    <div class="examples" id="examples">
+      <button type="button" data-text="/filter stack:Go">/filter stack:Go</button>
+      <button type="button" data-text="/sort salary">/sort salary</button>
+      <button type="button" data-text="/theme dark">/theme dark</button>
+      <button type="button" data-text="/layout table">/layout table</button>
+      <button type="button" data-text="Make the salary histogram large and group it by currency">group salaries by currency</button>
+      <button type="button" data-text="Put the vacancy list first and show only remote jobs with relocation">remote + relocation first</button>
+      <button type="button" data-text="/undo">/undo</button>
+    </div>
+    <div class="prompt-note" id="prompt-note" role="status" aria-live="polite"></div>
+    <div class="gm-root" id="surface" aria-live="off">
+      <noscript><p class="l en">The dashboard needs JavaScript. The MCP endpoint and catalog work without it.</p><p class="l ru">Дашборду нужен JavaScript. MCP-эндпоинт и каталог работают и без него.</p></noscript>
+    </div>
+  </section>
+
+  <section class="panel" id="panel-mcp" role="tabpanel" aria-labelledby="tab-mcp" hidden>
+    <h2><span class="l en">The same dashboard as an MCP App</span><span class="l ru">Тот же дашборд как MCP App</span></h2>
+    <p class="lead">
+      <span class="l en">Below, this page acts as a tiny MCP Apps host: it loads the <code>ui://mctl-getmatch/dashboard.html</code> view in a sandboxed iframe and forwards its <code>tools/call</code> requests to <code>/mcp</code>, just as Claude or ChatGPT would. Slash commands typed in the view go through <code>getmatch_edit_dashboard</code>. In a real chat, free text goes to the host model, which edits the dashboard itself.</span>
+      <span class="l ru">Ниже эта страница работает как маленький MCP Apps-хост: загружает view <code>ui://mctl-getmatch/dashboard.html</code> в изолированный iframe и пересылает его запросы <code>tools/call</code> на <code>/mcp</code>, как сделали бы Claude или ChatGPT. Слэш-команды из view идут через <code>getmatch_edit_dashboard</code>. В настоящем чате свободный текст получает модель хоста и сама правит дашборд.</span>
+    </p>
+    <div class="box box-gap">
+      <h3><span class="l en">Use it in Claude or ChatGPT</span><span class="l ru">Подключить в Claude или ChatGPT</span></h3>
+      <p><span class="l en">Add a custom connector with this URL (no sign-in needed), then ask: “show the getmatch job feed dashboard”, and after that “group salaries by currency”.</span><span class="l ru">Добавьте кастомный коннектор с этим URL (вход не нужен) и попросите: «show the getmatch job feed dashboard», а затем «group salaries by currency».</span></p>
+      <div class="copy"><code id="mcp-url">https://getmatch.mctl.ai/mcp</code><button class="btn" id="copy-mcp" type="button"><span class="l en">Copy</span><span class="l ru">Копировать</span></button></div>
+    </div>
+    <div class="shim-bar"><span class="l en">Host shim · protocol 2026-01-26</span><span class="l ru">Хост-шим · протокол 2026-01-26</span><span id="shim-note"></span></div>
+    <div id="shim"></div>
+    <details><summary><span class="l en">JSON-RPC between host and view</span><span class="l ru">JSON-RPC между хостом и view</span></summary><div class="log" id="shim-log"></div></details>
+  </section>
+
+  <section class="panel" id="panel-how" role="tabpanel" aria-labelledby="tab-how" hidden>
+    <h2><span class="l en">One UI description, three places to render it</span><span class="l ru">Одно описание UI, три места отрисовки</span></h2>
+    <div class="flow">
+      <div class="node"><b>Telegram</b><span class="l en">@g_jobbot posts</span><span class="l ru">посты @g_jobbot</span></div>
+      <div class="node"><b>tg.mctl.ai/mcp</b><span class="l en">read-only worker token, one allowlisted peer</span><span class="l ru">read-only токен воркера, один разрешённый чат</span></div>
+      <div class="node hl"><b>getmatch server</b><span class="l en">parses vacancies, drops every other post's text, keeps the A2UI surface</span><span class="l ru">разбирает вакансии, выбрасывает текст остальных постов, хранит A2UI-поверхность</span></div>
+      <div class="node"><b>A2UI v1.0</b><span class="l en">createSurface / updateComponents / updateDataModel over SSE</span><span class="l ru">createSurface / updateComponents / updateDataModel по SSE</span></div>
+      <div class="node"><b><span class="l en">Renderers</span><span class="l ru">Рендереры</span></b><span class="l en">this page · MCP App in Claude / ChatGPT</span><span class="l ru">эта страница · MCP App в Claude / ChatGPT</span></div>
+    </div>
+    <div class="cols">
+      <div class="box">
+        <h3><span class="l en">Editing by prompt</span><span class="l ru">Правка промптом</span></h3>
+        <p><span class="l en">Slash commands are parsed in code, with no model involved. Free text goes to an LLM (gpt-oss-120b on Nebius Token Factory) with one tool, <code>apply_surface</code>, whose input is the whole new surface. The model sees the catalog, the data-model schema and your current layout, never a word of the Telegram feed, so posts cannot instruct it. Every result is validated against the catalog before anyone sees it.</span><span class="l ru">Слэш-команды разбирает код, модель в этом не участвует. Свободный текст уходит в LLM (gpt-oss-120b на Nebius Token Factory) с одним инструментом <code>apply_surface</code>, вход которого — вся новая поверхность. Модель видит каталог, схему модели данных и вашу текущую раскладку, но ни слова из ленты Telegram, поэтому посты не могут ей ничего приказать. Каждый результат проверяется по каталогу, прежде чем его кто-то увидит.</span></p>
+      </div>
+      <div class="box">
+        <h3><span class="l en">Inside a chat</span><span class="l ru">Внутри чата</span></h3>
+        <p><span class="l en">In Claude or ChatGPT the host model is the editor: it reads the catalog from <code>getmatch_edit_dashboard</code>'s description and sends a command or a surface. No API key on our side, no sign-in. The view polls <code>getmatch_feed_dashboard</code> with <code>since_version</code> to pick up those edits.</span><span class="l ru">В Claude или ChatGPT редактор — модель хоста: она читает каталог из описания <code>getmatch_edit_dashboard</code> и присылает команду или поверхность. Ни нашего API-ключа, ни входа. View опрашивает <code>getmatch_feed_dashboard</code> с <code>since_version</code> и подхватывает эти правки.</span></p>
+      </div>
+      <div class="box">
+        <h3><span class="l en">Honest about missing data</span><span class="l ru">Честно о пропусках</span></h3>
+        <p><span class="l en">If the feed cannot be read, the dashboard says so and shows dashes, not zeros. A failed refresh keeps the last good data and labels it stale. Not knowing is not the same as nothing there.</span><span class="l ru">Если ленту прочитать не удалось, дашборд так и пишет и показывает прочерки, а не нули. После неудачного обновления остаются последние хорошие данные с пометкой «устарели». «Не знаем» не значит «ничего нет».</span></p>
+      </div>
+    </div>
+    <h3><span class="l en">Live A2UI messages</span><span class="l ru">A2UI-сообщения вживую</span></h3>
+    <p class="lead"><span class="l en">The last messages this page received, newest first. Catalog: </span><span class="l ru">Последние сообщения, полученные этой страницей, новые сверху. Каталог: </span><a href="/a2ui/v1/catalog.json"><code>/a2ui/v1/catalog.json</code></a></p>
+    <div class="inspector" id="inspector">—</div>
+  </section>
+
+  <footer>
+    <span class="l en">Concept demo by MCTL. Not affiliated with or endorsed by getmatch. Only vacancy posts are shown; the text of every other post in the feed is dropped. Salaries in euros use fixed approximate exchange rates.</span>
+    <span class="l ru">Концепт-демо от MCTL. Не связано с getmatch и не одобрено им. Показываются только посты-вакансии; текст остальных постов ленты отбрасывается. Зарплаты в евро пересчитаны по фиксированным примерным курсам.</span>
+  </footer>
+</div>
+<script src="/static/renderer.js"></script>
+<script src="/static/host-shim.js"></script>
+<script src="/static/app.js"></script>
+</body>
+</html>

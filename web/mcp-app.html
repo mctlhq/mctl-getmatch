@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>getmatch feed dashboard</title>
+<style>/*INLINE:style.css*/
+:root { color-scheme: light dark; }
+:root[data-host-theme="dark"] { color-scheme: dark; }
+:root[data-host-theme="light"] { color-scheme: light; }
+body.gm-theme { margin: 0; background: var(--bg); color: var(--text); }
+.app { padding: 12px; }
+.app-bar { display: flex; gap: 8px; align-items: center; margin-bottom: 10px; }
+.app-bar input { flex: 1; min-width: 0; font: 14px/1.4 var(--font); padding: 7px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--text); }
+.app-bar button { font: 13px var(--font); border: 1px solid var(--border); background: var(--surface); color: var(--text-2); border-radius: 8px; padding: 6px 10px; cursor: pointer; }
+.app-note { font: 12px/1.4 var(--font); color: var(--text-2); min-height: 16px; margin: -4px 0 8px; }
+.app-note.err { color: var(--danger-ink); }
+</style>
+</head>
+<body class="gm-theme">
+<div class="app">
+  <form class="app-bar" id="bar" autocomplete="off">
+    <input id="cmd" maxlength="200" placeholder="/filter stack:Go, /sort salary, /theme dark, /help ... or ask in words" aria-label="Change the dashboard">
+    <button type="button" id="lang" aria-label="Switch language">RU</button>
+  </form>
+  <div class="app-note" id="note" role="status"></div>
+  <div class="gm-root" id="surface"></div>
+</div>
+<script>/*INLINE:renderer.js*/</script>
+<script>/*INLINE:mcp-app.js*/</script>
+</body>
+</html>

@@ -1,0 +1,350 @@
+// getmatch.mctl.ai: one process serves the site, its SSE stream, the edit API,
+// Google sign-in and the public MCP endpoint.
+
+import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { dirname, join } from "node:path";
+import { catalogDocument, createSurfaceMessage, feedMessages, transitionMessages, type Surface } from "./a2ui/catalog.ts";
+import { SurfaceError, SurfaceStore } from "./a2ui/surfaces.ts";
+import { authorizeUrl, exchangeCode, GoogleAuthError } from "./auth/google.ts";
+import { Sessions, Signer, type Session } from "./auth/session.ts";
+import { loadConfig, type Config } from "./config.ts";
+import { isCommand, runCommand } from "./edit/commands.ts";
+import { ClaudeEditor, EditError, type SurfaceEditor } from "./edit/llm.ts";
+import { NebiusEditor } from "./edit/nebius.ts";
+import { feedData } from "./feed/data.ts";
+import { FeedStore, FixtureSource } from "./feed/store.ts";
+import { FeedReadError, TgMcpClient, type TgFeedSource } from "./feed/tgclient.ts";
+import { RateLimiter } from "./limits.ts";
+import { mcpNodeHandler } from "./mcp/server.ts";
+
+const here = dirname(fileURLToPath(import.meta.url));
+const WEB = join(here, "..", "web");
+const VERSION = JSON.parse(readFileSync(join(here, "..", "package.json"), "utf8")).version as string;
+const FEED_PEER = "@g_jobbot";
+const MAX_PROMPT = 500;
+const MAX_SSE = 500;
+
+const STATIC: Record<string, string> = {
+  "/static/style.css": "text/css; charset=utf-8",
+  "/static/renderer.js": "text/javascript; charset=utf-8",
+  "/static/app.js": "text/javascript; charset=utf-8",
+  "/static/host-shim.js": "text/javascript; charset=utf-8",
+};
+
+const SITE_CSP =
+  "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; " +
+  "frame-src 'self'; form-action 'self' https://accounts.google.com; base-uri 'none'; frame-ancestors 'none'";
+// The MCP App document: everything inline, nothing external, always sandboxed.
+const APP_CSP =
+  "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; " +
+  "frame-ancestors 'self'; sandbox allow-scripts";
+
+function readWeb(name: string): string {
+  return readFileSync(join(WEB, name), "utf8");
+}
+
+/** The MCP App view: one self-contained HTML document (empty CSP lists in MCP hosts). */
+export function buildAppHtml(): string {
+  const inline = (s: string) => s.replace(/<\/(script|style)/gi, "<\\/$1");
+  return readWeb("mcp-app.html")
+    .replace("/*INLINE:style.css*/", () => inline(readWeb("style.css")))
+    .replace("/*INLINE:renderer.js*/", () => inline(readWeb("renderer.js")))
+    .replace("/*INLINE:mcp-app.js*/", () => inline(readWeb("mcp-app.js")));
+}
+
+function send(res: ServerResponse, status: number, body: string | Buffer, type: string, extra: Record<string, string> = {}): void {
+  res.writeHead(status, {
+    "content-type": type,
+    "x-content-type-options": "nosniff",
+    "referrer-policy": "no-referrer",
+    "cache-control": "no-store",
+    ...extra,
+  });
+  res.end(body);
+}
+
+const json = (res: ServerResponse, status: number, v: unknown) => send(res, status, JSON.stringify(v), "application/json; charset=utf-8");
+
+async function readBody(req: IncomingMessage, max: number): Promise<string> {
+  const chunks: Buffer[] = [];
+  let size = 0;
+  for await (const c of req) {
+    size += (c as Buffer).length;
+    if (size > max) throw new Error("body too large");
+    chunks.push(c as Buffer);
+  }
+  return Buffer.concat(chunks).toString("utf8");
+}
+
+// X-Forwarded-For's leftmost entry is whatever the client sent, so it is never
+// used. With TRUST_CF_CONNECTING_IP (the host is only reachable through
+// Cloudflare, which overwrites that header) the visitor's address is taken
+// from CF-Connecting-IP; otherwise the socket peer, which behind an ingress is
+// the proxy: coarser buckets, never spoofable ones.
+/** A single tools/call of the read tool with since_version: the view's poll. */
+export function isViewPoll(msg: unknown): boolean {
+  if (!msg || typeof msg !== "object" || Array.isArray(msg)) return false;
+  const m = msg as { method?: unknown; params?: { name?: unknown; arguments?: { since_version?: unknown } } };
+  return m.method === "tools/call" && m.params?.name === "getmatch_feed_dashboard" && typeof m.params.arguments?.since_version === "string";
+}
+
+export function clientIp(req: IncomingMessage, trustCf: boolean): string {
+  if (trustCf) {
+    const cf = req.headers["cf-connecting-ip"];
+    const v = (Array.isArray(cf) ? cf[0] : cf)?.trim();
+    if (v) return v;
+  }
+  return req.socket.remoteAddress || "unknown";
+}
+
+export interface AppDeps {
+  config: Config;
+  feed: FeedStore;
+  surfaces: SurfaceStore;
+  editor: SurfaceEditor | null;
+}
+
+export function createApp(deps: AppDeps) {
+  const { config, feed, surfaces, editor } = deps;
+  const publicOrigin = new URL(config.publicUrl).origin;
+  const secure = config.publicUrl.startsWith("https://");
+  const sessions = config.sessionSecret ? new Sessions(new Signer(config.sessionSecret), secure) : null;
+  const loginEnabled = !!sessions && (!!config.google || config.devLogin);
+  const llmPerUser = new RateLimiter(20, 60 * 60 * 1000);
+  const llmGlobal = new RateLimiter(200, 24 * 60 * 60 * 1000);
+  const cmdPerUser = new RateLimiter(240, 60 * 60 * 1000);
+  // Two MCP budgets. A view's since_version poll (every 10 s per open view,
+  // ~360/h) is cheap and changes nothing, so it gets its own large bucket;
+  // everything else shares a stricter one. Without a trusted client IP the key
+  // is the ingress peer, i.e. effectively global, hence the generous sizes;
+  // edits are further limited per dashboard and globally in the MCP server.
+  const mcpPollPerIp = new RateLimiter(20_000, 60 * 60 * 1000);
+  const mcpPerIp = new RateLimiter(3_000, 60 * 60 * 1000);
+  const appHtml = buildAppHtml();
+  const indexHtml = readWeb("index.html");
+  const mcp = mcpNodeHandler({ feed, surfaces, appHtml: () => appHtml, publicUrl: config.publicUrl, version: VERSION });
+  let sseCount = 0;
+
+  const isAdmin = (s: Session | null) => !!s && !!config.adminSub && s.sub === config.adminSub;
+  const keyFor = (s: Session | null) => (s ? `u:${s.sub}` : "shared");
+  const me = (s: Session | null) => ({
+    user: s ? { name: s.name, admin: isAdmin(s) } : null,
+    features: { login: loginEnabled, google: !!config.google, devLogin: config.devLogin, llm: !!editor },
+    feed: { source: FEED_PEER },
+  });
+
+  function stream(req: IncomingMessage, res: ServerResponse): void {
+    const session = sessions?.get(req) ?? null;
+    if (sseCount >= MAX_SSE) return json(res, 503, { error: "too many open streams" });
+    sseCount++;
+    // Release the slot on close, attached before anything else can throw.
+    let released = false;
+    const release = () => {
+      if (!released) {
+        released = true;
+        sseCount--;
+      }
+    };
+    req.on("close", release);
+    const key = keyFor(session);
+    res.writeHead(200, {
+      "content-type": "text/event-stream; charset=utf-8",
+      "cache-control": "no-store",
+      "x-accel-buffering": "no",
+      "x-content-type-options": "nosniff",
+    });
+    const emit = (event: string, data: unknown) => res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+    let current: Surface = surfaces.get(key);
+    emit("hello", me(session));
+    emit("a2ui", [createSurfaceMessage(current, feedData(feed.get()))]);
+    const offSurface = surfaces.subscribe(key, (next) => {
+      emit("a2ui", transitionMessages(current, next, feedData(feed.get())));
+      current = next;
+    });
+    const offFeed = feed.onChange((snap) => emit("a2ui", feedMessages(current.surfaceId, feedData(snap))));
+    const ping = setInterval(() => res.write(": ping\n\n"), 25_000);
+    req.on("close", () => {
+      release();
+      clearInterval(ping);
+      offSurface();
+      offFeed();
+    });
+  }
+
+  async function edit(req: IncomingMessage, res: ServerResponse): Promise<void> {
+    if (req.headers.origin !== publicOrigin) return json(res, 403, { error: "bad origin" });
+    if (!String(req.headers["content-type"] ?? "").startsWith("application/json")) return json(res, 415, { error: "json only" });
+    const session = sessions?.get(req) ?? null;
+    if (!session) return json(res, 401, { error: "sign in to edit" });
+    let input: string;
+    try {
+      const body = JSON.parse(await readBody(req, 4096)) as { input?: unknown };
+      if (typeof body.input !== "string") throw new Error("input missing");
+      input = body.input.trim();
+    } catch {
+      return json(res, 400, { error: "send {input: string}" });
+    }
+    if (!input || input.length > MAX_PROMPT) return json(res, 400, { error: `1..${MAX_PROMPT} characters` });
+    const key = keyFor(session);
+    try {
+      if (isCommand(input)) {
+        if (!cmdPerUser.take(session.sub)) return json(res, 429, { error: "too many commands, slow down" });
+        const r = runCommand(input, surfaces.get(key), { isAdmin: isAdmin(session) });
+        switch (r.kind) {
+          case "help":
+            return json(res, 200, { ok: true, message: r.message });
+          case "error":
+            return json(res, 400, { error: r.message });
+          case "undo":
+            return surfaces.undo(key) ? json(res, 200, { ok: true, message: "undone" }) : json(res, 400, { error: "nothing to undo" });
+          case "reset":
+            surfaces.reset(key);
+            return json(res, 200, { ok: true, message: "reset to the default layout" });
+          case "share":
+            surfaces.set("shared", surfaces.get(key));
+            return json(res, 200, { ok: true, message: "your layout is now what everyone sees" });
+          case "surface":
+            surfaces.set(key, r.surface);
+            return json(res, 200, { ok: true, message: r.message });
+        }
+      }
+      if (!editor) return json(res, 503, { error: "free-text edits are off on this deployment; use /help" });
+      if (!llmPerUser.take(session.sub)) return json(res, 429, { error: "20 prompt edits per hour; slash commands still work" });
+      if (!llmGlobal.take("all")) return json(res, 429, { error: "the demo's daily prompt budget is used up; slash commands still work" });
+      const result = await editor.edit(surfaces.get(key), input);
+      surfaces.set(key, result.surface);
+      return json(res, 200, { ok: true, message: result.reply });
+    } catch (err) {
+      if (err instanceof SurfaceError) return json(res, 422, { error: "invalid layout, nothing changed", problems: err.problems.slice(0, 10) });
+      if (err instanceof EditError) return json(res, 422, { error: err.message });
+      console.error(JSON.stringify({ level: "error", msg: "edit failed", error: (err as Error).message }));
+      return json(res, 502, { error: "the edit failed; nothing changed" });
+    }
+  }
+
+  async function auth(req: IncomingMessage, res: ServerResponse, url: URL): Promise<void> {
+    if (!sessions) return json(res, 404, { error: "sign-in is off" });
+    const redirect = (to: string) => send(res, 302, "", "text/plain", { location: to });
+    switch (url.pathname) {
+      case "/auth/login": {
+        if (!config.google) return json(res, 404, { error: "Google sign-in is off" });
+        const { state, challenge } = sessions.beginLogin(res);
+        return redirect(authorizeUrl({ ...config.google, redirectUri: `${config.publicUrl}/auth/callback` }, state, challenge));
+      }
+      case "/auth/callback": {
+        if (!config.google) return json(res, 404, { error: "Google sign-in is off" });
+        const code = url.searchParams.get("code");
+        const state = url.searchParams.get("state") ?? "";
+        const login = sessions.finishLogin(req, res, state);
+        if (!code || !login) return redirect("/?login=failed");
+        try {
+          const who = await exchangeCode({ ...config.google, redirectUri: `${config.publicUrl}/auth/callback` }, code, login.verifier);
+          sessions.start(res, who.sub, who.name);
+          return redirect("/");
+        } catch (err) {
+          if (!(err instanceof GoogleAuthError)) console.error(JSON.stringify({ level: "error", msg: "login failed", error: (err as Error).message }));
+          return redirect("/?login=failed");
+        }
+      }
+      case "/auth/dev-login":
+        if (!config.devLogin) return json(res, 404, { error: "not found" });
+        sessions.start(res, "dev", "Developer");
+        return redirect("/");
+      case "/auth/logout":
+        if (req.method !== "POST" || req.headers.origin !== publicOrigin) return json(res, 403, { error: "bad request" });
+        sessions.end(res);
+        return json(res, 200, { ok: true });
+      default:
+        return json(res, 404, { error: "not found" });
+    }
+  }
+
+  async function handleMcp(req: IncomingMessage, res: ServerResponse): Promise<void> {
+    const ip = clientIp(req, config.trustCfConnectingIp);
+    let parsed: unknown;
+    if (req.method === "POST") {
+      try {
+        parsed = JSON.parse(await readBody(req, 512 * 1024));
+      } catch {
+        if (!mcpPerIp.take(ip)) return json(res, 429, { error: "rate limited" });
+        return json(res, 400, { jsonrpc: "2.0", id: null, error: { code: -32700, message: "Parse error" } });
+      }
+    }
+    const limiter = isViewPoll(parsed) ? mcpPollPerIp : mcpPerIp;
+    if (!limiter.take(ip)) return json(res, 429, { error: "rate limited" });
+    await mcp(req, res, parsed);
+  }
+
+  return async function handler(req: IncomingMessage, res: ServerResponse): Promise<void> {
+    const url = new URL(req.url ?? "/", "http://localhost");
+    const path = url.pathname;
+    try {
+      if (path === "/mcp") return await handleMcp(req, res);
+      if (path.startsWith("/auth/")) return await auth(req, res, url);
+      if (req.method === "POST" && path === "/api/edit") return await edit(req, res);
+      if (req.method !== "GET" && req.method !== "HEAD") return json(res, 405, { error: "method not allowed" });
+      if (path === "/" || path === "/index.html") return send(res, 200, indexHtml, "text/html; charset=utf-8", { "content-security-policy": SITE_CSP });
+      // Readiness does not depend on the feed: an unreadable feed is shown as
+      // unavailable on the page, which is the honest answer, not a reason to
+      // take the pod out of the Service.
+      if (path === "/readyz") return json(res, 200, { ok: true });
+      if (path === "/healthz") {
+        const s = feed.get();
+        return json(res, 200, { ok: true, version: VERSION, feed: { status: s.status, fetchedAt: s.fetchedAt, lastAttemptAt: s.lastAttemptAt } });
+      }
+      if (path === "/api/stream") return stream(req, res);
+      if (path === "/api/me") return json(res, 200, me(sessions?.get(req) ?? null));
+      if (path === "/mcp-app.html") return send(res, 200, appHtml, "text/html; charset=utf-8", { "content-security-policy": APP_CSP });
+      if (path === "/a2ui/v1/catalog.json") {
+        return send(res, 200, JSON.stringify(catalogDocument(), null, 2), "application/json; charset=utf-8", { "access-control-allow-origin": "*" });
+      }
+      const type = STATIC[path];
+      if (type) return send(res, 200, readWeb(path.slice("/static/".length)), type);
+      return json(res, 404, { error: "not found" });
+    } catch (err) {
+      console.error(JSON.stringify({ level: "error", msg: "request failed", path, error: (err as Error).message }));
+      if (!res.headersSent) json(res, 500, { error: "internal error" });
+      else res.end();
+    }
+  };
+}
+
+function feedSource(config: Config): TgFeedSource {
+  if (config.feed.token) {
+    const token = config.feed.token;
+    return new TgMcpClient(config.feed.mcpUrl, () => token);
+  }
+  if (config.feed.fixture) return new FixtureSource(config.feed.fixture);
+  return {
+    getMessages: async () => {
+      throw new FeedReadError("TG_WORKER_TOKEN is not configured");
+    },
+  };
+}
+
+if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
+  const config = loadConfig();
+  const feed = new FeedStore(feedSource(config), FEED_PEER);
+  const surfaces = new SurfaceStore();
+  // Nebius first when both are configured: the demo runs on it, Claude is the fallback option.
+  const editor: SurfaceEditor | null = config.nebius
+    ? new NebiusEditor(config.nebius)
+    : config.anthropic
+      ? new ClaudeEditor(config.anthropic.apiKey, config.anthropic.model)
+      : null;
+  const server = createServer(createApp({ config, feed, surfaces, editor }));
+  server.requestTimeout = 120_000;
+  feed.start(config.feed.pollSeconds * 1000);
+  server.listen(config.port, () => {
+    console.log(JSON.stringify({ level: "info", msg: "listening", port: config.port, version: VERSION, llm: !!editor, google: !!config.google }));
+  });
+  const stop = () => {
+    feed.stop();
+    server.close(() => process.exit(0));
+    setTimeout(() => process.exit(0), 5000).unref();
+  };
+  process.on("SIGTERM", stop);
+  process.on("SIGINT", stop);
+}

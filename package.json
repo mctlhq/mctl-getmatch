@@ -1,0 +1,32 @@
+{
+  "name": "mctl-getmatch",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Concept demo: a Telegram job feed rendered as an A2UI dashboard on the web and as an MCP App, editable by prompt.",
+  "license": "Apache-2.0",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "start": "node dist/server.js",
+    "dev": "node --watch src/server.ts",
+    "type-check": "tsc -p tsconfig.json --noEmit",
+    "test": "node --test tests/"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.14.0",
+    "@modelcontextprotocol/client": "^2.4.0",
+    "@modelcontextprotocol/core": "^2.4.0",
+    "@modelcontextprotocol/ext-apps": "^2.1.0",
+    "@modelcontextprotocol/node": "^2.1.2",
+    "@modelcontextprotocol/server": "^2.4.0",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@a2ui/web_core": "^0.16.1",
+    "@types/node": "^26.6.11",
+    "typescript": "^7.0.2"
+  }
+}

@@ -1,0 +1,117 @@
+import { test, before, after } from "node:test";
+import assert from "node:assert/strict";
+import { createServer, type Server } from "node:http";
+import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
+import { SurfaceStore } from "../src/a2ui/surfaces.ts";
+import { loadConfig } from "../src/config.ts";
+import { FeedStore } from "../src/feed/store.ts";
+import { createApp } from "../src/server.ts";
+import { fixturePosts, ScriptedSource } from "./helpers.ts";
+
+let server: Server;
+let base = "";
+
+before(async () => {
+  process.env.SESSION_SECRET = "test-secret-test-secret-test-secret-00";
+  process.env.DEV_LOGIN = "1";
+  const feed = new FeedStore(new ScriptedSource([fixturePosts()]), "@g_jobbot", 1);
+  await feed.refresh();
+  server = createServer();
+  await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+  const port = (server.address() as { port: number }).port;
+  base = `http://127.0.0.1:${port}`;
+  process.env.PUBLIC_URL = base;
+  server.on("request", createApp({ config: loadConfig(), feed, surfaces: new SurfaceStore(), editor: null }));
+});
+after(() => new Promise<void>((r) => server.close(() => r())));
+
+test("pages carry their own CSP; the app document is sandboxed", async () => {
+  const page = await fetch(base + "/");
+  assert.match(page.headers.get("content-security-policy") ?? "", /script-src 'self'/);
+  const app = await fetch(base + "/mcp-app.html");
+  const csp = app.headers.get("content-security-policy") ?? "";
+  assert.match(csp, /sandbox allow-scripts/);
+  assert.match(csp, /default-src 'none'/);
+  const html = await app.text();
+  assert.ok(!html.includes("/*INLINE:"), "all assets are inlined");
+});
+
+test("probes: /healthz reports the feed, /readyz answers without it", async () => {
+  const h = await fetch(base + "/healthz");
+  assert.equal(h.status, 200);
+  assert.ok(["loading", "ok", "stale", "unavailable"].includes(((await h.json()) as { feed: { status: string } }).feed.status));
+  const r = await fetch(base + "/readyz");
+  assert.equal(r.status, 200);
+});
+
+test("a malformed cookie does not break /api/me or /api/stream", async () => {
+  const headers = { cookie: "gm_session=%" };
+  const me = await fetch(base + "/api/me", { headers });
+  assert.equal(me.status, 200);
+  for (let i = 0; i < 3; i++) {
+    const ac = new AbortController();
+    const st = await fetch(base + "/api/stream", { headers, signal: ac.signal });
+    assert.equal(st.status, 200);
+    ac.abort();
+  }
+});
+
+test("an open view's polls do not lock /mcp out for other callers", async () => {
+  const poll = JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "getmatch_feed_dashboard", arguments: { since_version: "1" } } });
+  const headers = { "content-type": "application/json", accept: "application/json, text/event-stream" };
+  for (let i = 0; i < 700; i++) {
+    const r = await fetch(base + "/mcp", { method: "POST", headers, body: poll });
+    assert.notEqual(r.status, 429, `poll ${i} was rate limited`);
+    await r.body?.cancel();
+  }
+  const other = await fetch(base + "/mcp", { method: "POST", headers, body: JSON.stringify({ jsonrpc: "2.0", id: 2, method: "tools/list" }) });
+  assert.notEqual(other.status, 429);
+  await other.body?.cancel();
+});
+
+test("editing needs a session and a same-origin request", async () => {
+  const body = JSON.stringify({ input: "/sort salary" });
+  const anon = await fetch(base + "/api/edit", { method: "POST", headers: { "content-type": "application/json", origin: base }, body });
+  assert.equal(anon.status, 401);
+  const login = await fetch(base + "/auth/dev-login", { redirect: "manual" });
+  const cookie = (login.headers.getSetCookie() ?? []).map((c) => c.split(";")[0]).join("; ");
+  const cross = await fetch(base + "/api/edit", { method: "POST", headers: { "content-type": "application/json", origin: "https://evil.example", cookie }, body });
+  assert.equal(cross.status, 403);
+  const ok = await fetch(base + "/api/edit", { method: "POST", headers: { "content-type": "application/json", origin: base, cookie }, body });
+  assert.equal(ok.status, 200);
+});
+
+test("MCP: tools take no peer, render the ui:// view and apply edits", async () => {
+  const client = new Client({ name: "test", version: "1.0.0" });
+  await client.connect(new StreamableHTTPClientTransport(new URL(base + "/mcp")));
+  try {
+    const { tools } = await client.listTools();
+    assert.deepEqual(tools.map((t) => t.name).sort(), ["getmatch_edit_dashboard", "getmatch_feed_dashboard"]);
+    for (const t of tools) {
+      const props = Object.keys((t.inputSchema as { properties?: object }).properties ?? {});
+      assert.ok(!props.some((p) => /peer|chat|channel/i.test(p)), `${t.name} exposes ${props}`);
+      assert.equal((t._meta as { ui?: { resourceUri?: string } })?.ui?.resourceUri, "ui://mctl-getmatch/dashboard.html");
+    }
+    const res = await client.readResource({ uri: "ui://mctl-getmatch/dashboard.html" });
+    assert.equal(res.contents[0]?.mimeType, "text/html;profile=mcp-app");
+
+    const shown = await client.callTool({ name: "getmatch_feed_dashboard", arguments: {} });
+    const sc = shown.structuredContent as { dashboardId: string; version: string; a2ui: unknown[] };
+    assert.match(sc.dashboardId, /^m:[0-9a-f]{32}$/);
+    assert.equal(sc.a2ui.length, 1);
+
+    const same = await client.callTool({ name: "getmatch_feed_dashboard", arguments: { dashboard_id: sc.dashboardId, since_version: sc.version } });
+    assert.equal((same.structuredContent as { unchanged?: boolean }).unchanged, true);
+
+    const edited = await client.callTool({ name: "getmatch_edit_dashboard", arguments: { dashboard_id: sc.dashboardId, command: "/filter stack:Go" } });
+    assert.ok(!edited.isError);
+    assert.notEqual((edited.structuredContent as { version: string }).version, sc.version);
+
+    const bad = await client.callTool({ name: "getmatch_edit_dashboard", arguments: { dashboard_id: sc.dashboardId, surface: { components: [{ id: "root", component: "Iframe" }], ui: {} } } });
+    assert.equal(bad.isError, true);
+    const share = await client.callTool({ name: "getmatch_edit_dashboard", arguments: { dashboard_id: sc.dashboardId, command: "/share" } });
+    assert.equal(share.isError, true);
+  } finally {
+    await client.close();
+  }
+});

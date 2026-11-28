@@ -38,10 +38,12 @@ Catalog: `/a2ui/v1/catalog.json`. Health: `/healthz`.
 | `PUBLIC_URL` | `https://getmatch.mctl.ai` in production (https required) |
 | `TG_WORKER_TOKEN` | tg.mctl.ai worker token, scope `telegram:messages:read` |
 | `TG_MCP_URL` | defaults to `https://tg.mctl.ai/mcp` |
+| `TRUST_CF_CONNECTING_IP` | `true` only when the host is reachable through Cloudflare alone; per-IP limits then use `CF-Connecting-IP`, otherwise the socket peer. `X-Forwarded-For` is never trusted |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Google OAuth client, redirect `<PUBLIC_URL>/auth/callback` |
 | `SESSION_SECRET` | at least 32 characters; required when sign-in is on |
 | `ADMIN_GOOGLE_SUB` | may run `/share` (publish a layout as the shared default) |
-| `ANTHROPIC_API_KEY`, `CLAUDE_MODEL` | optional free-text editing (default `claude-opus-5-5`) |
+| `NEBIUS_API_KEY`, `NEBIUS_MODEL`, `NEBIUS_BASE_URL` | optional free-text editing through Nebius Token Factory (default model `openai/gpt-oss-120b`); used when set |
+| `ANTHROPIC_API_KEY`, `CLAUDE_MODEL` | optional free-text editing through Claude (default `claude-opus-5-5`), used when no Nebius key is set |
 | `POLL_INTERVAL_S` | feed poll interval, at least 30 (default 60) |
 | `FEED_FIXTURE`, `DEV_LOGIN` | development only; ignored in production |
 
