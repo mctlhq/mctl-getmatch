@@ -84,6 +84,7 @@ test("deadlineOf: post year, next year when already past, invalid dates refused"
   assert.equal(deadlineOf("Заявки до 23 ноября", "2026-11-17T00:00:00Z"), "2026-11-23T23:59:59Z");
   assert.equal(deadlineOf("откликнуться можно до 5 января", "2026-12-20T00:00:00Z"), "2027-01-05T23:59:59Z");
   assert.equal(deadlineOf("Заявки до 31 февраля", "2026-01-10T00:00:00Z"), null);
+  assert.equal(deadlineOf("Заявки до 23 ноября", "2026-11-25T00:00:00Z"), "2026-11-23T23:59:59Z", "a repost after the deadline stays closed");
   assert.equal(deadlineOf("Работа до 18 часов", "2026-01-10T00:00:00Z"), null, "needs an application word");
   assert.equal(deadlineOf("Заявки до 3 мая", "not a date"), null);
 });

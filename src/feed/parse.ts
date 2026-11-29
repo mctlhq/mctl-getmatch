@@ -226,7 +226,8 @@ const DEADLINE = /(?:заявк\S*|отклик\S*|подавайте|подат
 
 /**
  * "Заявки принимаются до 23 ноября" -> the end of 23 November UTC. The year is
- * the post's, or the next one when that date would already be past at posting.
+ * the post's, or the next one when that date is more than two months behind
+ * the post (a December post naming January).
  */
 export function deadlineOf(text: string, postDate: string): string | null {
   const m = DEADLINE.exec(text);
@@ -236,7 +237,9 @@ export function deadlineOf(text: string, postDate: string): string | null {
   const posted = Date.parse(postDate);
   if (month === undefined || day < 1 || day > 31 || Number.isNaN(posted)) return null;
   let year = new Date(posted).getUTCFullYear();
-  if (Date.UTC(year, month, day, 23, 59, 59) < posted) year += 1;
+  // "до 5 января" posted in December is next January; "до 23 ноября" reposted on
+  // 25 November is a deadline that has passed, not one a year away.
+  if (Date.UTC(year, month, day, 23, 59, 59) < posted - 60 * 86_400_000) year += 1;
   const end = new Date(Date.UTC(year, month, day, 23, 59, 59));
   if (end.getUTCDate() !== day) return null; // "31 февраля"
   return end.toISOString().replace(/\.\d{3}Z$/, "Z");

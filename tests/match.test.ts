@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { Vacancy } from "../src/feed/parse.ts";
-import { rank, readProfile } from "../src/match/rank.ts";
+import { matchText, rank, readProfile } from "../src/match/rank.ts";
 
 // Relative to the clock: rank() only considers the last 12 months.
 const RECENT = new Date(Date.now() - 86_400_000).toISOString();
@@ -91,7 +91,8 @@ test("rank: only the last 12 months and open roles are ranked", () => {
   ];
   const r = rank(feed, "Go", 10, now);
   assert.deepEqual(r.matches.map((m) => m.id), [1]);
-  assert.equal(r.considered, 1);
+  assert.equal(r.open, 1);
+  assert.equal(r.considered, 3, "the feed size, not the window");
   assert.equal(r.matches[0]!.date, "2026-11-20T00:00:00Z");
 });
 
@@ -99,4 +100,14 @@ test("rank: an unstated format is not scored as 'not remote'", () => {
   const now = Date.parse("2026-11-29T12:00:00Z");
   const r = rank([vac(1, "Go developer", ["Go"], { date: "2026-11-20T00:00:00Z", format: "unknown" })], "Go, remote", 10, now);
   assert.ok(!r.matches[0]!.reasons.some((x) => x.kind === "format"));
+});
+
+test("a read feed with nothing open is not reported as unreadable", () => {
+  const now = Date.parse("2026-11-29T12:00:00Z");
+  const r = rank([vac(1, "Go developer", ["Go"], { date: "2024-02-01T00:00:00Z" })], "Go", 10, now);
+  assert.deepEqual([r.considered, r.open, r.matches.length], [1, 0, 0]);
+  const t = matchText(r);
+  assert.ok(!t.includes("could not be read"), t);
+  assert.match(t, /was read \(1 vacancies\)/);
+  assert.match(matchText(rank([], "Go", 10, now)), /could not be read/);
 });

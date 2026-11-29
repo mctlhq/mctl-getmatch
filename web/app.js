@@ -269,8 +269,9 @@
     if (p.relocation) bits.push(tr("relocation", "релокация"));
     if (p.english) bits.push("English " + p.english);
     matchNote(tr("Profile read as: ", "Профиль распознан как: ") + bits.join(" · ") + ". " +
-      (r.matches.length ? tr(`Top ${r.matches.length} of ${r.considered} vacancies posted in the last 12 months.`, `Лучшие ${r.matches.length} из ${r.considered} вакансий за последние 12 месяцев.`)
-        : tr(`No vacancy posted in the last 12 months (${r.considered}) shares a skill with this profile.`, `Ни одна из ${r.considered} вакансий за 12 месяцев не пересекается с профилем по навыкам.`)) +
+      (r.matches.length ? tr(`Top ${r.matches.length} of ${r.open} vacancies posted in the last 12 months.`, `Лучшие ${r.matches.length} из ${r.open} вакансий за последние 12 месяцев.`)
+        : r.considered && !r.open ? tr(`The feed has ${r.considered} vacancies, but none was posted in the last 12 months and is still open.`, `В ленте ${r.considered} вакансий, но ни одна не опубликована за последние 12 месяцев или не открыта.`)
+        : tr(`No vacancy posted in the last 12 months (${r.open}) shares a skill with this profile.`, `Ни одна из ${r.open} вакансий за 12 месяцев не пересекается с профилем по навыкам.`)) +
       (r.feed && r.feed.status !== "ok" ? " " + tr("The feed is not up to date: these come from an older snapshot.", "Лента сейчас не обновляется: результаты по более старому снимку.") : ""));
     for (const m of r.matches) {
       const li = document.createElement("li");

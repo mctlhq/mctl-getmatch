@@ -51,8 +51,10 @@ export interface Match {
 export interface MatchResult {
   profile: Profile;
   matches: Match[];
-  /** Vacancies considered; 0 means the feed could not be read, not "no fit". */
+  /** Vacancies in the feed snapshot; 0 means the feed could not be read, not "no fit". */
   considered: number;
+  /** Of those, the ones ranked: posted within windowDays and not past a deadline. 0 with considered > 0 is a read feed with nothing open. */
+  open: number;
   /** Only roles posted within this many days, and not past their deadline, are ranked. */
   windowDays?: number;
   /** Which feed snapshot was ranked, so a stale one can be said out loud. */
@@ -235,7 +237,7 @@ export function rank(all: Vacancy[], text: string, limit = 10, now = Date.now())
     });
   }
   matches.sort((a, b) => b.score - a.score || (a.date < b.date ? 1 : a.date > b.date ? -1 : 0) || b.id - a.id);
-  return { profile, matches: matches.slice(0, Math.max(1, Math.min(limit, 25))), considered: vacancies.length, windowDays: RANK_WINDOW_DAYS };
+  return { profile, matches: matches.slice(0, Math.max(1, Math.min(limit, 25))), considered: all.length, open: vacancies.length, windowDays: RANK_WINDOW_DAYS };
 }
 
 /** Plain-text answer for chat hosts and logs-free API callers. */
@@ -249,7 +251,8 @@ export function matchText(r: MatchResult): string {
       (p.remote ? "; wants remote" : "") + (p.relocation ? "; wants relocation" : "") + (p.english ? `; English ${p.english}` : ""),
   ];
   if (staleNote) head.push(staleNote);
-  if (!r.matches.length) return head.concat(`No vacancy posted in the last 12 months (${r.considered}) shares a skill with this profile.`).join("\n");
+  if (!r.open) return head.concat(`The feed was read (${r.considered} vacancies), but none was posted in the last 12 months and is still open, so there is nothing current to rank.`).join("\n");
+  if (!r.matches.length) return head.concat(`No vacancy posted in the last 12 months (${r.open}) shares a skill with this profile.`).join("\n");
   return head
     .concat(r.matches.map((m, i) => `${i + 1}. ${m.score}/100 ${m.title} @ ${m.company} (posted ${m.date.slice(0, 10)}${m.deadline ? `, apply by ${m.deadline.slice(0, 10)}` : ""}): ${m.reasons.map((x) => (x.ok ? "+ " : "- ") + x.text).join("; ")}`))
     .join("\n");
