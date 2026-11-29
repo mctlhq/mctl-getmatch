@@ -115,3 +115,41 @@ test("MCP: tools take no peer, render the ui:// view and apply edits", async () 
     await client.close();
   }
 });
+
+test("the page's MCP App mode edits a minted view dashboard and mirrors the user's layout", async () => {
+  const login = await fetch(base + "/auth/dev-login", { redirect: "manual" });
+  const cookie = (login.headers.getSetCookie() ?? []).map((c) => c.split(";")[0]).join("; ");
+  const post = (payload: object) =>
+    fetch(base + "/api/edit", { method: "POST", headers: { "content-type": "application/json", origin: base, cookie }, body: JSON.stringify(payload) });
+
+  const client = new Client({ name: "test", version: "1.0.0" });
+  await client.connect(new StreamableHTTPClientTransport(new URL(base + "/mcp")));
+  try {
+    const show = async (id?: string) =>
+      ((await client.callTool({ name: "getmatch_feed_dashboard", arguments: id ? { dashboard_id: id } : {} })).structuredContent as {
+        dashboardId: string;
+        surface: { ui: { sort?: string; style?: { scheme?: string } } };
+      });
+    const id = (await show()).dashboardId;
+
+    // A made-up id is refused rather than silently creating or editing something.
+    assert.equal((await post({ input: "/sort salary", dashboard_id: "m:00000000000000000000000000000000" })).status, 404);
+    assert.equal((await post({ input: "/sort salary", dashboard_id: "u:someone" })).status, 404);
+
+    // Mirror copies the user's own layout onto the view's dashboard.
+    assert.equal((await post({ input: "/theme dark" })).status, 200);
+    assert.equal((await post({ mirror: true, dashboard_id: id })).status, 200);
+    assert.equal((await show(id)).surface.ui.style?.scheme, "dark");
+
+    // An edit with dashboard_id changes the view's dashboard, not the user's.
+    assert.equal((await post({ input: "/theme light", dashboard_id: id })).status, 200);
+    assert.equal((await show(id)).surface.ui.style?.scheme, "light");
+    assert.equal((await post({ mirror: true, dashboard_id: id })).status, 200);
+    assert.equal((await show(id)).surface.ui.style?.scheme, "dark", "the user's own layout stayed dark");
+
+    // /share publishes only the user's own layout.
+    assert.equal((await post({ input: "/share", dashboard_id: id })).status, 400);
+  } finally {
+    await client.close();
+  }
+});

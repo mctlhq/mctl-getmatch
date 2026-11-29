@@ -24,64 +24,72 @@
     <button class="btn" id="lang-toggle" type="button" aria-label="Switch language / Сменить язык">RU</button>
   </header>
   <p class="lead">
-    <span class="l en">The getmatch vacancy bot in Telegram, read live through an MCP connector and turned from a chat into a dashboard. The layout is an A2UI v1.0 description: sign in and reshape it with a prompt or a slash command, and every open tab follows.</span>
-    <span class="l ru">Бот вакансий getmatch в Telegram: лента читается вживую через MCP-коннектор и превращается из чата в дашборд. Раскладка описана в A2UI v1.0. Войдите и перестройте её промптом или слэш-командой, все открытые вкладки обновятся сразу.</span>
+    <span class="l en">The getmatch vacancy bot in Telegram, read live through an MCP connector and turned from a chat into a dashboard. The layout is an A2UI v1.0 description<span class="signed-out-only">: sign in and reshape it with a prompt or a slash command</span><span class="signed-in-only">: reshape it with a prompt or a slash command</span>, and every open tab follows.</span>
+    <span class="l ru">Бот вакансий getmatch в Telegram: лента читается вживую через MCP-коннектор и превращается из чата в дашборд. Раскладка описана в A2UI v1.0<span class="signed-out-only">. Войдите и перестройте её промптом или слэш-командой</span><span class="signed-in-only">. Перестройте её промптом или слэш-командой</span>, все открытые вкладки обновятся сразу.</span>
   </p>
 
   <nav class="tabs" role="tablist" aria-label="Views">
     <button class="tab" role="tab" id="tab-dash" aria-controls="panel-dash" aria-selected="true"><span class="l en">Dashboard</span><span class="l ru">Дашборд</span></button>
-    <button class="tab" role="tab" id="tab-mcp" aria-controls="panel-mcp" aria-selected="false"><span class="l en">Inside an MCP client</span><span class="l ru">Внутри MCP-клиента</span></button>
     <button class="tab" role="tab" id="tab-how" aria-controls="panel-how" aria-selected="false"><span class="l en">How it works</span><span class="l ru">Как это устроено</span></button>
   </nav>
 
   <section class="panel" id="panel-dash" role="tabpanel" aria-labelledby="tab-dash">
-    <div class="signin-box" id="signin-box">
-      <span class="l en">Anyone can watch the dashboard. Sign in with Google to change it; your layout is yours and lives in memory until the server restarts.</span>
-      <span class="l ru">Смотреть дашборд может любой. Чтобы менять его, войдите через Google. Ваша раскладка видна только вам и хранится в памяти до перезапуска сервера.</span>
+    <div class="editbar">
+      <form class="prompt" id="prompt" autocomplete="off" hidden>
+        <input id="prompt-input" maxlength="500" aria-label="Prompt or slash command" placeholder="Describe a change, e.g. make the salary chart bigger, or /filter stack:Go">
+        <button class="btn primary" id="prompt-send" type="submit"><span class="l en">Apply</span><span class="l ru">Применить</span></button>
+      </form>
+      <div class="signin-cta" id="signin-cta">
+        <span class="l en">Change this dashboard with a prompt or a slash command. Anyone can watch; editing needs a sign-in, and your layout is yours (kept in memory until the server restarts).</span>
+        <span class="l ru">Меняйте дашборд промптом или слэш-командой. Смотреть может любой, для правки нужен вход. Ваша раскладка видна только вам и живёт в памяти до перезапуска сервера.</span>
+        <a class="btn primary" id="cta-signin" href="/auth/login" hidden><span class="l en">Sign in to edit</span><span class="l ru">Войти, чтобы править</span></a>
+        <a class="btn primary" id="cta-devlogin" href="/auth/dev-login" hidden><span class="l en">Dev sign-in to edit</span><span class="l ru">Dev-вход для правки</span></a>
+      </div>
+      <div class="examples" id="examples">
+        <button type="button" data-text="/filter stack:Go">/filter stack:Go</button>
+        <button type="button" data-text="/sort salary">/sort salary</button>
+        <button type="button" data-text="/theme dark">/theme dark</button>
+        <button type="button" data-text="/layout table">/layout table</button>
+        <button type="button" data-text="Make the salary histogram large and group it by currency" data-text-ru="Сделай гистограмму зарплат крупной и сгруппируй по валютам"><span class="l en">group salaries by currency</span><span class="l ru">зарплаты по валютам</span></button>
+        <button type="button" data-text="Put the vacancy list first and show only remote jobs with relocation" data-text-ru="Поставь список вакансий первым и покажи только удалёнку с релокацией"><span class="l en">remote + relocation first</span><span class="l ru">удалёнка + релокация</span></button>
+        <button type="button" data-text="/undo">/undo</button>
+      </div>
+      <div class="prompt-note" id="prompt-note" role="status" aria-live="polite"></div>
     </div>
-    <form class="prompt" id="prompt" autocomplete="off">
-      <input id="prompt-input" maxlength="500" disabled aria-label="Prompt or slash command" placeholder="Make the salary chart bigger and group it by currency · /filter stack:Go · /help">
-      <button class="btn primary" id="prompt-send" type="submit" disabled><span class="l en">Apply</span><span class="l ru">Применить</span></button>
-    </form>
-    <div class="examples" id="examples">
-      <button type="button" data-text="/filter stack:Go">/filter stack:Go</button>
-      <button type="button" data-text="/sort salary">/sort salary</button>
-      <button type="button" data-text="/theme dark">/theme dark</button>
-      <button type="button" data-text="/layout table">/layout table</button>
-      <button type="button" data-text="Make the salary histogram large and group it by currency">group salaries by currency</button>
-      <button type="button" data-text="Put the vacancy list first and show only remote jobs with relocation">remote + relocation first</button>
-      <button type="button" data-text="/undo">/undo</button>
+
+    <div class="modebar">
+      <div class="seg" role="radiogroup" aria-label="Render as">
+        <button type="button" role="radio" id="mode-web" aria-checked="true"><span class="l en">Web page</span><span class="l ru">Веб-страница</span></button>
+        <button type="button" role="radio" id="mode-mcp" aria-checked="false"><span class="l en">MCP App, as in Claude / ChatGPT</span><span class="l ru">MCP App, как в Claude / ChatGPT</span></button>
+      </div>
+      <span class="mode-hint" id="mode-hint-web"><span class="l en">Rendered by this page from the A2UI stream.</span><span class="l ru">Рисует сама страница из A2UI-потока.</span></span>
+      <span class="mode-hint" id="mode-hint-mcp" hidden><span class="l en">The same layout as the <code>ui://</code> view in a sandboxed iframe; this page plays the chat host. The prompt above edits it.</span><span class="l ru">Та же раскладка как <code>ui://</code>-view в изолированном iframe; страница играет роль чат-хоста. Промпт сверху правит и его.</span></span>
     </div>
-    <div class="prompt-note" id="prompt-note" role="status" aria-live="polite"></div>
+
     <div class="gm-root" id="surface" aria-live="off">
       <noscript><p class="l en">The dashboard needs JavaScript. The MCP endpoint and catalog work without it.</p><p class="l ru">Дашборду нужен JavaScript. MCP-эндпоинт и каталог работают и без него.</p></noscript>
     </div>
-  </section>
+    <div id="mcp-mode" hidden>
+      <div class="shim-bar"><span class="l en">Host shim · MCP Apps 2026-01-26</span><span class="l ru">Хост-шим · MCP Apps 2026-01-26</span><span id="shim-note"></span></div>
+      <div id="shim"></div>
+      <details><summary><span class="l en">JSON-RPC between host and view</span><span class="l ru">JSON-RPC между хостом и view</span></summary><div class="log" id="shim-log"></div></details>
+    </div>
 
-  <section class="panel" id="panel-mcp" role="tabpanel" aria-labelledby="tab-mcp" hidden>
-    <h2><span class="l en">The same dashboard as an MCP App</span><span class="l ru">Тот же дашборд как MCP App</span></h2>
-    <p class="lead">
-      <span class="l en">Below, this page acts as a tiny MCP Apps host: it loads the <code>ui://mctl-getmatch/dashboard.html</code> view in a sandboxed iframe and forwards its <code>tools/call</code> requests to <code>/mcp</code>, just as Claude or ChatGPT would. Slash commands typed in the view go through <code>getmatch_edit_dashboard</code>. In a real chat, free text goes to the host model, which edits the dashboard itself.</span>
-      <span class="l ru">Ниже эта страница работает как маленький MCP Apps-хост: загружает view <code>ui://mctl-getmatch/dashboard.html</code> в изолированный iframe и пересылает его запросы <code>tools/call</code> на <code>/mcp</code>, как сделали бы Claude или ChatGPT. Слэш-команды из view идут через <code>getmatch_edit_dashboard</code>. В настоящем чате свободный текст получает модель хоста и сама правит дашборд.</span>
-    </p>
-    <div class="box box-gap">
+    <div class="box box-gap connect">
       <h3><span class="l en">Use it in Claude or ChatGPT</span><span class="l ru">Подключить в Claude или ChatGPT</span></h3>
-      <p><span class="l en">Add a custom connector with this URL (no sign-in needed), then ask: “show the getmatch job feed dashboard”, and after that “group salaries by currency”.</span><span class="l ru">Добавьте кастомный коннектор с этим URL (вход не нужен) и попросите: «show the getmatch job feed dashboard», а затем «group salaries by currency».</span></p>
+      <p><span class="l en">Add a custom connector with this URL (no sign-in needed), then ask: “show the getmatch job feed dashboard”, and after that “group salaries by currency”.</span><span class="l ru">Добавьте кастомный коннектор с этим URL (вход не нужен) и попросите: «покажи дашборд вакансий getmatch», а затем «сгруппируй зарплаты по валютам».</span></p>
       <div class="copy"><code id="mcp-url">https://getmatch.mctl.ai/mcp</code><button class="btn" id="copy-mcp" type="button"><span class="l en">Copy</span><span class="l ru">Копировать</span></button></div>
     </div>
-    <div class="shim-bar"><span class="l en">Host shim · protocol 2026-01-26</span><span class="l ru">Хост-шим · протокол 2026-01-26</span><span id="shim-note"></span></div>
-    <div id="shim"></div>
-    <details><summary><span class="l en">JSON-RPC between host and view</span><span class="l ru">JSON-RPC между хостом и view</span></summary><div class="log" id="shim-log"></div></details>
   </section>
 
   <section class="panel" id="panel-how" role="tabpanel" aria-labelledby="tab-how" hidden>
-    <h2><span class="l en">One UI description, three places to render it</span><span class="l ru">Одно описание UI, три места отрисовки</span></h2>
+    <h2><span class="l en">One UI description, rendered on the web and inside chat clients</span><span class="l ru">Одно описание UI: на сайте и внутри чат-клиентов</span></h2>
     <div class="flow">
       <div class="node"><b>Telegram</b><span class="l en">@g_jobbot posts</span><span class="l ru">посты @g_jobbot</span></div>
       <div class="node"><b>tg.mctl.ai/mcp</b><span class="l en">read-only worker token, one allowlisted peer</span><span class="l ru">read-only токен воркера, один разрешённый чат</span></div>
       <div class="node hl"><b>getmatch server</b><span class="l en">parses vacancies, drops every other post's text, keeps the A2UI surface</span><span class="l ru">разбирает вакансии, выбрасывает текст остальных постов, хранит A2UI-поверхность</span></div>
       <div class="node"><b>A2UI v1.0</b><span class="l en">createSurface / updateComponents / updateDataModel over SSE</span><span class="l ru">createSurface / updateComponents / updateDataModel по SSE</span></div>
-      <div class="node"><b><span class="l en">Renderers</span><span class="l ru">Рендереры</span></b><span class="l en">this page · MCP App in Claude / ChatGPT</span><span class="l ru">эта страница · MCP App в Claude / ChatGPT</span></div>
+      <div class="node"><b><span class="l en">Renderers</span><span class="l ru">Рендереры</span></b><span class="l en">this page, and the MCP App view in Claude or ChatGPT</span><span class="l ru">эта страница и MCP App-view в Claude или ChatGPT</span></div>
     </div>
     <div class="cols">
       <div class="box">
@@ -99,7 +107,7 @@
     </div>
     <h3><span class="l en">Live A2UI messages</span><span class="l ru">A2UI-сообщения вживую</span></h3>
     <p class="lead"><span class="l en">The last messages this page received, newest first. Catalog: </span><span class="l ru">Последние сообщения, полученные этой страницей, новые сверху. Каталог: </span><a href="/a2ui/v1/catalog.json"><code>/a2ui/v1/catalog.json</code></a></p>
-    <div class="inspector" id="inspector">—</div>
+    <div class="inspector-wrap"><button class="btn copy-json" id="copy-json" type="button"><span class="l en">Copy</span><span class="l ru">Копировать</span></button><div class="inspector" id="inspector">—</div></div>
   </section>
 
   <footer>

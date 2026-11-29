@@ -88,7 +88,13 @@
   function applyContext(ctx) {
     if (!ctx) return;
     if (ctx.theme === "dark" || ctx.theme === "light") document.documentElement.dataset.hostTheme = ctx.theme;
-    if (typeof ctx.locale === "string") { lang = ctx.locale.startsWith("ru") ? "ru" : "en"; renderer.setLang(lang); $("lang").textContent = lang === "ru" ? "EN" : "RU"; }
+    if (typeof ctx.locale === "string") {
+      // The host chose the language; a second toggle inside the view would only disagree with it.
+      lang = ctx.locale.startsWith("ru") ? "ru" : "en";
+      renderer.setLang(lang);
+      $("lang").hidden = true;
+      sizeChanged();
+    }
     const vars = ctx.styles && ctx.styles.variables;
     if (vars && typeof vars === "object") {
       for (const [k, v] of Object.entries(vars)) if (/^--[a-z0-9-]+$/.test(k) && typeof v === "string" && v.length < 200) document.documentElement.style.setProperty(k, v);

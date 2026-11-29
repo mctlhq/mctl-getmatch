@@ -179,15 +179,34 @@ export function createApp(deps: AppDeps) {
     const session = sessions?.get(req) ?? null;
     if (!session) return json(res, 401, { error: "sign in to edit" });
     let input: string;
+    let target: string | undefined;
+    let mirror = false;
     try {
-      const body = JSON.parse(await readBody(req, 4096)) as { input?: unknown };
-      if (typeof body.input !== "string") throw new Error("input missing");
-      input = body.input.trim();
+      const body = JSON.parse(await readBody(req, 4096)) as { input?: unknown; dashboard_id?: unknown; mirror?: unknown };
+      if (body.dashboard_id !== undefined && typeof body.dashboard_id !== "string") throw new Error("bad dashboard_id");
+      target = body.dashboard_id as string | undefined;
+      mirror = body.mirror === true;
+      if (!mirror && typeof body.input !== "string") throw new Error("input missing");
+      input = typeof body.input === "string" ? body.input.trim() : "";
     } catch {
-      return json(res, 400, { error: "send {input: string}" });
+      return json(res, 400, { error: "send {input: string, dashboard_id?: string}" });
+    }
+    // The page's "MCP App" mode edits the dashboard the embedded view shows. Only
+    // minted MCP ids are accepted; anyone holding one can already edit it through
+    // getmatch_edit_dashboard, so this grants nothing new.
+    if (target !== undefined && (!surfaces.isMcpKey(target) || surfaces.wasEvicted(target))) {
+      return json(res, 404, { error: "unknown or expired dashboard" });
+    }
+    if (mirror) {
+      // Copy the signed-in user's layout onto the embedded view's dashboard, so
+      // switching modes shows the same layout rendered the other way.
+      if (target === undefined) return json(res, 400, { error: "mirror needs dashboard_id" });
+      if (!cmdPerUser.take(session.sub)) return json(res, 429, { error: "too many commands, slow down" });
+      surfaces.set(target, surfaces.get(keyFor(session)));
+      return json(res, 200, { ok: true, message: "mirrored" });
     }
     if (!input || input.length > MAX_PROMPT) return json(res, 400, { error: `1..${MAX_PROMPT} characters` });
-    const key = keyFor(session);
+    const key = target ?? keyFor(session);
     try {
       if (isCommand(input)) {
         if (!cmdPerUser.take(session.sub)) return json(res, 429, { error: "too many commands, slow down" });
@@ -203,6 +222,7 @@ export function createApp(deps: AppDeps) {
             surfaces.reset(key);
             return json(res, 200, { ok: true, message: "reset to the default layout" });
           case "share":
+            if (target !== undefined) return json(res, 400, { error: "/share works on your own layout, not an embedded view" });
             surfaces.set("shared", surfaces.get(key));
             return json(res, 200, { ok: true, message: "your layout is now what everyone sees" });
           case "surface":
