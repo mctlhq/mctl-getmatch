@@ -5,8 +5,10 @@
 // Grouping by the raw text splits one market into several bars, so every name
 // is mapped to one Russian form here, and charts group by country.
 //
-// This is the only table: the renderer receives already-canonical places and
-// countries, and location filters are canonicalised on the server (surfaces.ts).
+// This is the only table. The renderer receives already-canonical places and
+// countries; stored location filters are canonicalised on the server
+// (surfaces.ts), and PLACE_ALIASES goes to the renderer in the data model for
+// filters that never pass the server (a hand-typed ?location=Cyprus link).
 
 const SPELLING: Array<[RegExp, string]> = [
   [/Лимасол/gi, "Лимассол"],
@@ -32,7 +34,14 @@ const ALIASES: Record<string, string> = {
   podgorica: "Подгорица", budva: "Будва", istanbul: "Стамбул",
   // Russian variants
   "нью-йорк сити": "Нью-Йорк", "спб": "Санкт-Петербург", "питер": "Санкт-Петербург",
+  "лимасол": "Лимассол", "объединенные арабские эмираты": "ОАЭ", "объединённые арабские эмираты": "ОАЭ",
 };
+
+/** Whole-name aliases (lowercased) -> canonical name, for the renderer's location filter. */
+export const PLACE_ALIASES: Readonly<Record<string, string>> = Object.freeze({ ...ALIASES });
+
+/** Bracketed words that describe the work, not a place: "Тула (гибрид)" names no country "Гибрид". */
+const NOT_A_PLACE = /гибрид|офис|удал[её]н|remote|hybrid|office|любая|any|anywhere|full[- ]?time|part[- ]?time/i;
 
 const RUSSIA = "Россия";
 /** City -> country, for posts that name a city without "(Country)". */
@@ -80,7 +89,7 @@ function parts(location: string): Array<{ name: string; hint: string | null }> {
     const hints: string[] = [];
     const name = cur.replace(/\(([^()]*)\)/g, (_, inner: string) => (hints.push(inner.trim()), " ")).replace(/[()]/g, " ").replace(/\s+/g, " ").trim();
     // "(м. Парк культуры)" is a metro station, not a country.
-    const hint = hints.find((h) => h && !/^м\.|^метро/i.test(h)) ?? null;
+    const hint = hints.find((h) => h && !/^м\.|^метро/i.test(h) && !NOT_A_PLACE.test(h)) ?? null;
     if (name) out.push({ name, hint });
     cur = "";
   };

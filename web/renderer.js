@@ -191,16 +191,18 @@
     return Object.assign({ scope, skillMatches: bySkill.length }, count(pool), { currencies });
   }
 
-  function applyFilters(vacancies, f, fx) {
+  function applyFilters(vacancies, f, fx, aliases) {
     return vacancies.filter((v) => {
       if (f.stack && f.stack.length) {
         const have = arr(v.stack).map((s) => str(s).toLowerCase());
         if (!f.stack.every((s) => have.includes(str(s).toLowerCase()))) return false;
       }
       if (f.location) {
-        // The feed's spellings were unified server-side; keep this map in step
-        // with SPELLING in src/feed/parse.ts so old spellings still match.
-        const want = str(f.location).replace(/Лимасол/gi, "Лимассол").replace(/Объедин[её]нные Арабские Эмираты/gi, "ОАЭ");
+        // Places are canonical in the data; a filter that never passed the server
+        // (a hand-typed ?location=Cyprus link) is mapped with the server's own table.
+        const raw = str(f.location).trim();
+        const a = aliases && typeof aliases === "object" ? aliases[raw.toLowerCase()] : undefined;
+        const want = typeof a === "string" ? a : raw;
         if (!ci(v.location, want) && !arr(v.places).some((p) => ci(p, want)) && !arr(v.countries).some((p) => ci(p, want))) return false;
       }
       if (f.company && !ci(v.company, f.company)) return false;
@@ -449,7 +451,7 @@
       const known = status === "ok" || status === "stale";
       const filters = Object.assign({}, ui.filters || {}, local);
       const all = arr(data.vacancies).filter((v) => v && typeof v === "object");
-      const vac = applyFilters(all, filters, data.fx || {});
+      const vac = applyFilters(all, filters, data.fx || {}, data.placeAliases);
       if ((view.sort || ui.sort) === "salary") vac.sort((a, b) => (salaryEUR(b, data.fx) ?? -1) - (salaryEUR(a, data.fx) ?? -1));
       else vac.sort((a, b) => (str(a.date) < str(b.date) ? 1 : -1));
       const now = Date.now();

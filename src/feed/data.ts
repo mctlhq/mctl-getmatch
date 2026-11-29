@@ -1,6 +1,7 @@
 // Turns a feed snapshot into the A2UI data model the renderers bind to.
 
 import type { FeedData } from "../a2ui/catalog.ts";
+import { PLACE_ALIASES } from "./places.ts";
 import type { FeedSnapshot } from "./store.ts";
 
 /** Fixed demo conversion rates (EUR per unit). The page labels them as approximate. */
@@ -21,6 +22,7 @@ export function feedData(s: FeedSnapshot): FeedData {
     feed: { source: s.source, status: s.status, fetchedAt: s.fetchedAt, otherPosts: { ...s.otherPosts } },
     vacancies,
     fx: FX_EUR,
+    placeAliases: PLACE_ALIASES,
   };
 }
 

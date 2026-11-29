@@ -2,7 +2,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
-import { canonicalPlace, normalizeCountries, normalizePlaces } from "../src/feed/places.ts";
+import { canonicalPlace, normalizeCountries, normalizePlaces, PLACE_ALIASES } from "../src/feed/places.ts";
+import { feedData } from "../src/feed/data.ts";
 import { SurfaceStore } from "../src/a2ui/surfaces.ts";
 import { defaultSurface } from "../src/a2ui/catalog.ts";
 
@@ -30,6 +31,18 @@ test("a city and its country count as one country", () => {
   assert.deepEqual(normalizeCountries("Москва (м. Белорусская, Маяковская)"), ["Россия"], "a metro station is not a country");
   assert.deepEqual(normalizeCountries("СНГ, Европа"), ["СНГ", "Европа"], "regions are kept, not dropped");
   assert.deepEqual(normalizeCountries(""), []);
+  assert.deepEqual(normalizeCountries("Тула (гибрид)"), ["Тула"], "a work format in brackets is not a country");
+  assert.deepEqual(normalizeCountries("Удалённо (любая страна)"), ["Удалённо"]);
+});
+
+test("a filter that never passed the server (?location=Cyprus) uses the alias table from the data model", () => {
+  const v = (location: string) => ({ location, places: normalizePlaces(location), countries: normalizeCountries(location) });
+  const vac = [v("Кипр"), v("Лимассол (Кипр)"), v("Москва")];
+  const aliases = feedData({ source: "@x", status: "ok", fetchedAt: null, vacancies: [], otherPosts: { survey: 0, promo: 0, other: 0 } } as any).placeAliases;
+  assert.equal(aliases, PLACE_ALIASES);
+  assert.equal(applyFilters(vac, { location: "Cyprus" }, {}, aliases).length, 2);
+  assert.equal(applyFilters(vac, { location: "Лимасол" }, {}, aliases).length, 1);
+  assert.equal(applyFilters(vac, { location: "Cyprus" }, {}, undefined).length, 0, "without the table English matches only as written");
 });
 
 test("the location chart groups by country; byCity keeps cities", () => {

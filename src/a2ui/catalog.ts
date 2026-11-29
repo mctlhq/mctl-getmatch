@@ -428,6 +428,8 @@ export interface FeedData {
   feed: { source: string; status: string; fetchedAt: string | null; otherPosts: Record<string, number> };
   vacancies: unknown[];
   fx: Record<string, number>;
+  /** Lowercased place alias -> canonical name; lets the renderer match "Cyprus" to "Кипр". */
+  placeAliases: Readonly<Record<string, string>>;
 }
 
 type Msg = Record<string, unknown> & { version: typeof A2UI_VERSION };
@@ -469,6 +471,7 @@ export function feedMessages(surfaceId: string, data: FeedData): Msg[] {
     { version: A2UI_VERSION, updateDataModel: { surfaceId, path: "/feed", value: data.feed } },
     { version: A2UI_VERSION, updateDataModel: { surfaceId, path: "/vacancies", value: data.vacancies } },
     { version: A2UI_VERSION, updateDataModel: { surfaceId, path: "/fx", value: data.fx } },
+    { version: A2UI_VERSION, updateDataModel: { surfaceId, path: "/placeAliases", value: data.placeAliases } },
   ];
 }
 
