@@ -5,7 +5,7 @@ import { ACCENTS, childIds, ROOT_ID, type Filters, type HostStyle, type Surface 
 
 export type CommandResult =
   | { kind: "surface"; surface: Surface; message: string }
-  | { kind: "undo" | "reset" | "share" }
+  | { kind: "undo" | "reset" | "share" | "unshare" }
   | { kind: "help" | "error"; message: string };
 
 export const HELP = [
@@ -18,6 +18,7 @@ export const HELP = [
   "/layout cards | table | compact",
   "/hide <component id>",
   "/undo, /reset, /help",
+  "/share, /unshare (page owner: publish your layout to everyone, or restore the default)",
 ].join("\n");
 
 export function isCommand(input: string): boolean {
@@ -77,6 +78,9 @@ export function runCommand(input: string, current: Surface, ctx: { isAdmin: bool
     case "share":
       if (!ctx.isAdmin) return { kind: "error", message: "/share is for the page owner" };
       return { kind: "share" };
+    case "unshare":
+      if (!ctx.isAdmin) return { kind: "error", message: "/unshare is for the page owner" };
+      return { kind: "unshare" };
     case "filter": {
       if (arg === "" || arg === "clear") {
         s.ui.filters = {};

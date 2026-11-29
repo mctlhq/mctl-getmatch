@@ -1,0 +1,89 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { createServer } from "node:http";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { defaultSurface } from "../src/a2ui/catalog.ts";
+import { SharedLayoutError, SharedLayoutFile } from "../src/a2ui/shared-file.ts";
+import { SurfaceStore } from "../src/a2ui/surfaces.ts";
+import { loadConfig } from "../src/config.ts";
+import { FeedStore } from "../src/feed/store.ts";
+import { createApp } from "../src/server.ts";
+import { fixturePosts, ScriptedSource } from "./helpers.ts";
+
+const tempDir = () => mkdtemp(join(tmpdir(), "gm-shared-"));
+
+test("SharedLayoutFile: absent is null, saved round-trips, broken is an error", async () => {
+  const dir = await tempDir();
+  try {
+    const f = new SharedLayoutFile(dir);
+    assert.equal(await f.load(), null);
+    const surface = defaultSurface("main");
+    surface.ui.filters = { stack: ["Go"] };
+    await f.save({ surface, publishedAt: "2026-11-29T10:00:00.000Z" });
+    const back = await f.load();
+    assert.deepEqual(back?.surface.ui.filters, { stack: ["Go"] });
+    assert.equal(back?.publishedAt, "2026-11-29T10:00:00.000Z");
+    await f.clear();
+    assert.equal(await f.load(), null);
+    // A file that is there but broken must not read as "nothing published".
+    await writeFile(join(dir, "shared-layout.json"), "{not json");
+    await assert.rejects(f.load(), SharedLayoutError);
+    await writeFile(join(dir, "shared-layout.json"), JSON.stringify({ publishedAt: "x", surface: { components: "<script>" } }));
+    await assert.rejects(f.load(), SharedLayoutError);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("/share writes the published layout to disk, /unshare removes it; visitors follow", async () => {
+  const dir = await tempDir();
+  const keys = ["SESSION_SECRET", "DEV_LOGIN", "ADMIN_GOOGLE_SUB", "PUBLIC_URL"];
+  const saved = Object.fromEntries(keys.map((k) => [k, process.env[k]]));
+  const server = createServer();
+  try {
+    Object.assign(process.env, { SESSION_SECRET: "test-secret-test-secret-test-secret-00", DEV_LOGIN: "1", ADMIN_GOOGLE_SUB: "dev" });
+    await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+    const base = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
+    process.env.PUBLIC_URL = base;
+    const feed = new FeedStore(new ScriptedSource([fixturePosts()]), "@g_jobbot", 1);
+    const surfaces = new SurfaceStore();
+    const sharedFile = new SharedLayoutFile(dir);
+    server.on("request", createApp({ config: loadConfig(), feed, surfaces, editor: null, sharedFile }));
+
+    const login = await fetch(base + "/auth/dev-login", { redirect: "manual" });
+    const cookie = (login.headers.getSetCookie() ?? []).map((c) => c.split(";")[0]).join("; ");
+    const edit = (input: string) =>
+      fetch(base + "/api/edit", { method: "POST", headers: { "content-type": "application/json", origin: base, cookie }, body: JSON.stringify({ input }) });
+
+    assert.equal((await edit("/filter stack:Go")).status, 200);
+    const shared = await edit("/share");
+    assert.equal(shared.status, 200);
+    assert.match(((await shared.json()) as { message: string }).message, /survives restarts/);
+    const onDisk = JSON.parse(await readFile(join(dir, "shared-layout.json"), "utf8"));
+    assert.deepEqual(onDisk.surface.ui.filters, { stack: ["Go"] });
+    assert.deepEqual(surfaces.get("shared").ui.filters, { stack: ["Go"] });
+
+    const me = (await (await fetch(base + "/api/me", { headers: { cookie } })).json()) as { shared?: { publishedAt: string | null; persistent: boolean } };
+    assert.equal(me.shared?.persistent, true);
+    assert.ok(me.shared?.publishedAt);
+    const anon = (await (await fetch(base + "/api/me")).json()) as { shared?: unknown };
+    assert.equal(anon.shared, undefined, "visitors do not see the publishing state");
+
+    // A restart reads the file back: a fresh store restored from it renders the same filters.
+    const restored = await new SharedLayoutFile(dir).load();
+    assert.deepEqual(restored?.surface.ui.filters, { stack: ["Go"] });
+
+    assert.equal((await edit("/unshare")).status, 200);
+    assert.equal(await sharedFile.load(), null);
+    assert.deepEqual(surfaces.get("shared").ui.filters, defaultSurface("main").ui.filters);
+  } finally {
+    await new Promise<void>((r) => server.close(() => r()));
+    for (const k of keys) {
+      if (saved[k] === undefined) delete process.env[k];
+      else process.env[k] = saved[k];
+    }
+    await rm(dir, { recursive: true, force: true });
+  }
+});

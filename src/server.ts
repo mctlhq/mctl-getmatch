@@ -7,6 +7,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 import { catalogDocument, createSurfaceMessage, feedMessages, transitionMessages, type Surface } from "./a2ui/catalog.ts";
+import { SharedLayoutFile } from "./a2ui/shared-file.ts";
 import { SurfaceError, SurfaceStore } from "./a2ui/surfaces.ts";
 import { authorizeUrl, exchangeCode, GoogleAuthError, isAdminEmail } from "./auth/google.ts";
 import { Sessions, Signer, type Session } from "./auth/session.ts";
@@ -105,10 +106,16 @@ export interface AppDeps {
   feed: FeedStore;
   surfaces: SurfaceStore;
   editor: SurfaceEditor | null;
+  /** Where /share persists the published layout; null = memory only. */
+  sharedFile?: SharedLayoutFile | null;
+  /** When the layout everyone sees was published (restored from disk at start). */
+  sharedPublishedAt?: string | null;
 }
 
 export function createApp(deps: AppDeps) {
   const { config, feed, surfaces, editor } = deps;
+  const sharedFile = deps.sharedFile ?? null;
+  let sharedPublishedAt: string | null = deps.sharedPublishedAt ?? null;
   const publicOrigin = new URL(config.publicUrl).origin;
   const secure = config.publicUrl.startsWith("https://");
   const sessions = config.sessionSecret ? new Sessions(new Signer(config.sessionSecret), secure) : null;
@@ -134,6 +141,8 @@ export function createApp(deps: AppDeps) {
   const keyFor = (s: Session | null) => (s ? `u:${s.sub}` : "shared");
   const me = (s: Session | null) => ({
     user: s ? { name: s.name, admin: isAdmin(s) } : null,
+    // Only the admin learns the publishing state; visitors just see the layout.
+    shared: isAdmin(s) ? { publishedAt: sharedPublishedAt, persistent: !!sharedFile } : undefined,
     features: { login: loginEnabled, google: !!config.google, devLogin: config.devLogin, llm: !!editor },
     feed: { source: FEED_PEER },
   });
@@ -226,8 +235,32 @@ export function createApp(deps: AppDeps) {
             return json(res, 200, { ok: true, message: "reset to the default layout" });
           case "share":
             if (target !== undefined) return json(res, 400, { error: "/share works on your own layout, not an embedded view" });
-            surfaces.set("shared", surfaces.get(key));
-            return json(res, 200, { ok: true, message: "your layout is now what everyone sees" });
+            {
+              const surface = surfaces.set("shared", surfaces.get(key));
+              const publishedAt = new Date().toISOString();
+              sharedPublishedAt = publishedAt;
+              if (!sharedFile) return json(res, 200, { ok: true, message: "published: everyone now sees your layout (kept in memory only, a restart resets it)" });
+              try {
+                await sharedFile.save({ surface, publishedAt });
+              } catch (err) {
+                console.error(JSON.stringify({ level: "error", msg: "shared layout not saved", error: (err as Error).message }));
+                return json(res, 200, { ok: true, message: "published, but NOT saved to disk: the next restart or deploy resets it. Try /share again." });
+              }
+              return json(res, 200, { ok: true, message: "published: everyone now sees your layout, and it survives restarts and deploys" });
+            }
+          case "unshare":
+            if (target !== undefined) return json(res, 400, { error: "/unshare works on the site, not an embedded view" });
+            surfaces.reset("shared");
+            sharedPublishedAt = null;
+            if (sharedFile) {
+              try {
+                await sharedFile.clear();
+              } catch (err) {
+                console.error(JSON.stringify({ level: "error", msg: "shared layout not cleared", error: (err as Error).message }));
+                return json(res, 200, { ok: true, message: "everyone sees the default layout again, but the saved copy could not be removed: a restart would bring it back. Try /unshare again." });
+              }
+            }
+            return json(res, 200, { ok: true, message: "everyone sees the default layout again" });
           case "surface":
             surfaces.set(key, r.surface);
             return json(res, 200, { ok: true, message: r.message });
@@ -375,13 +408,28 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   const config = loadConfig();
   const feed = new FeedStore(feedSource(config), FEED_PEER);
   const surfaces = new SurfaceStore();
+  const sharedFile = config.stateDir ? new SharedLayoutFile(config.stateDir) : null;
+  let sharedPublishedAt: string | null = null;
+  if (sharedFile) {
+    try {
+      const saved = await sharedFile.load();
+      if (saved) {
+        surfaces.set("shared", saved.surface);
+        sharedPublishedAt = saved.publishedAt;
+        console.log(JSON.stringify({ level: "info", msg: "shared layout restored", publishedAt: saved.publishedAt }));
+      }
+    } catch (err) {
+      // Not "nothing published": the file is there and broken. Serve the default and say so.
+      console.error(JSON.stringify({ level: "error", msg: "shared layout NOT restored, serving the default", error: (err as Error).message }));
+    }
+  }
   // Nebius first when both are configured: the demo runs on it, Claude is the fallback option.
   const editor: SurfaceEditor | null = config.nebius
     ? new NebiusEditor(config.nebius)
     : config.anthropic
       ? new ClaudeEditor(config.anthropic.apiKey, config.anthropic.model)
       : null;
-  const server = createServer(createApp({ config, feed, surfaces, editor }));
+  const server = createServer(createApp({ config, feed, surfaces, editor, sharedFile, sharedPublishedAt }));
   server.requestTimeout = 120_000;
   feed.start(config.feed.pollSeconds * 1000);
   server.listen(config.port, () => {
