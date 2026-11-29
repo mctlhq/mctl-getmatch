@@ -652,7 +652,7 @@
       if (stated && m.unstated && m.unstated.length) { const u = document.createElement("span"); u.className = "no"; u.textContent = tr("post does not state: ", "в посте не указано: ") + m.unstated.map((k) => UNMET[k] || k).join(", "); reasons.appendChild(u); }
       for (const x of m.reasons || []) {
         const s = document.createElement("span");
-        s.className = x.ok ? "ok" : "no";
+        s.className = x.ok ? "ok" : x.unsure ? "unsure" : "no";
         s.textContent = (lang === "ru" && x.textRu) || x.text;
         reasons.appendChild(s);
       }
