@@ -71,6 +71,7 @@
           if (me && me.user && id) await postEdit({ mirror: true, dashboard_id: id }).catch(() => {});
           resolve();
         },
+        onError: (e) => { shimNote(String((e && e.message) || e), true); resolve(); },
       });
     });
     return shimReady;
@@ -146,6 +147,13 @@
     $("cta-devlogin").hidden = f.google || !f.devLogin;
     $("prompt-send").disabled = !signedIn;
     setPlaceholder();
+    // A deep link to #mcp mounts the view before the session is known; mirror now.
+    if (signedIn && mode === "mcp" && shim) {
+      shimReady.then(() => {
+        const id = shim.dashboardId();
+        if (id) postEdit({ mirror: true, dashboard_id: id }).then(() => shim.refresh()).catch(() => {});
+      });
+    }
   }
   function setPlaceholder() {
     const llm = !(me && me.features && me.features.llm === false);
@@ -180,6 +188,10 @@
     note(input.startsWith("/") ? "…" : tr("The model is editing the layout…", "Модель правит раскладку…"));
     try {
       const target = mode === "mcp" && shim ? (await shimReady, shim.dashboardId()) : null;
+      if (mode === "mcp" && !target) {
+        note(tr("The MCP view did not start; switch to Web page or reload.", "MCP-view не запустился: переключитесь на веб-страницу или перезагрузите."), true);
+        return;
+      }
       const { res, body } = await postEdit(target ? { input, dashboard_id: target } : { input });
       if (res.ok) {
         note(body.message || "OK");

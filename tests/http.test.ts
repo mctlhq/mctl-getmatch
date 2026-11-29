@@ -14,6 +14,8 @@ let base = "";
 before(async () => {
   process.env.SESSION_SECRET = "test-secret-test-secret-test-secret-00";
   process.env.DEV_LOGIN = "1";
+  // The dev-login user is the admin, so /share reaches the view-id guard.
+  process.env.ADMIN_GOOGLE_SUB = "dev";
   const feed = new FeedStore(new ScriptedSource([fixturePosts()]), "@g_jobbot", 1);
   await feed.refresh();
   server = createServer();
@@ -147,8 +149,12 @@ test("the page's MCP App mode edits a minted view dashboard and mirrors the user
     assert.equal((await post({ mirror: true, dashboard_id: id })).status, 200);
     assert.equal((await show(id)).surface.ui.style?.scheme, "dark", "the user's own layout stayed dark");
 
-    // /share publishes only the user's own layout.
-    assert.equal((await post({ input: "/share", dashboard_id: id })).status, 400);
+    // /share publishes only the user's own layout, even for the admin.
+    assert.equal((await post({ input: "/theme light", dashboard_id: id })).status, 200);
+    const refused = await post({ input: "/share", dashboard_id: id });
+    assert.equal(refused.status, 400);
+    assert.match(((await refused.json()) as { error: string }).error, /embedded view/);
+    assert.notEqual((await show()).surface.ui.style?.scheme, "light", "the shared layout did not change");
   } finally {
     await client.close();
   }

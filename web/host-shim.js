@@ -67,6 +67,8 @@
       if (sc && typeof sc.dashboardId === "string") state.dashboardId = sc.dashboardId;
     }
     const first = connect();
+    // Without this a failed connect leaves callers awaiting onReady forever.
+    first.catch((e) => { if (opts.onError) opts.onError(e); });
 
     window.addEventListener("message", async (ev) => {
       if (ev.source !== frame.contentWindow) return;
