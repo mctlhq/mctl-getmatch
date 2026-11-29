@@ -309,6 +309,6 @@ export function matchText(r: MatchResult): string {
   return head
     .concat(r.matches.map((m, i) => `${i + 1}. ${m.score}/100 ${m.title} @ ${m.company} (posted ${m.date.slice(0, 10)}${m.deadline ? `, apply by ${m.deadline.slice(0, 10)}` : ""})` +
       ` [${!stated ? "no conditions stated" : m.unmet.length ? `close option, misses: ${m.unmet.join(", ")}` : m.unstated.length ? `close option, the post does not state: ${m.unstated.join(", ")}` : "meets the stated conditions"}${m.weak ? "; weak match" : ""}]` +
-      `${m.url ? ` ${m.url}` : ""}: ${m.reasons.map((x) => (x.ok ? "+ " : "- ") + x.text).join("; ")}`))
+      `${m.url ? ` ${m.url}` : ""}: ${m.reasons.map((x) => (x.ok ? "+ " : x.unsure ? "? " : "- ") + x.text).join("; ")}`))
     .join("\n");
 }

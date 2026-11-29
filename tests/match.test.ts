@@ -173,4 +173,7 @@ test("a salary with only a lower bound below the expectation is unconfirmed, not
   assert.deepEqual(m(952).unmet, ["salary"], "a known ceiling below the expectation is a miss");
   assert.equal(pay(953).ok, true);
   assert.equal(pay(953).text, "pays from €6500, expectation €6000");
+  const text = matchText(r);
+  assert.match(text, /\? from €5500; no upper bound stated/, "chat hosts see it as unconfirmed, not as a miss");
+  assert.match(text, /- range tops out at €5500/);
 });
