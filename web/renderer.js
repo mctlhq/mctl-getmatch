@@ -31,6 +31,9 @@
       since: "since", older: "older", showOlder: "Show older vacancies", hideOlder: "Hide older vacancies",
       noCurrent: "Nothing posted in the last 30 days.", openBot: "Open in @g_jobbot",
       currentNote: "posted in the last 30 days",
+      save: "Save", saved: "Saved", hide: "Hide", unhide: "Show again", applied: "Applied", markApplied: "I applied",
+      sinceVisit: "New since your last visit", showHidden: "Show hidden", hideHidden: "Hide hidden", savedOnly: "Saved only",
+      you: "You",
     },
     ru: {
       loading: "Загружаю ленту…",
@@ -48,6 +51,9 @@
       since: "с", older: "старше", showOlder: "Показать более старые", hideOlder: "Скрыть более старые",
       noCurrent: "За последние 30 дней новых вакансий нет.", openBot: "Открыть в @g_jobbot",
       currentNote: "опубликованы за последние 30 дней",
+      save: "Сохранить", saved: "Сохранено", hide: "Скрыть", unhide: "Вернуть", applied: "Отклик отправлен", markApplied: "Я откликнулся",
+      sinceVisit: "Новая с прошлого визита", showHidden: "Показать скрытые", hideHidden: "Убрать скрытые", savedOnly: "Только сохранённые",
+      you: "Вы",
     },
   };
   const SYM = { RUB: "₽", EUR: "€", USD: "$" };
@@ -137,6 +143,52 @@
   /** The roles market figures describe: posted within a year and still open. */
   function inMarket(v, now) {
     return ageDays(v, now) <= MARKET_DAYS && !isClosed(v, now);
+  }
+
+  /** Stable id of a role across reposts (the post id changes, title and company do not). */
+  function roleKey(v) {
+    return [str(v.title), str(v.company)].map((x) => x.toLowerCase().replace(/\s+/g, " ").trim()).join("|");
+  }
+
+  /** The salary range of a role in EUR per month, or null. One-sided ranges are a point. */
+  function rangeEUR(v, fx) {
+    const rate = (fx || {})[v.currency];
+    if (typeof rate !== "number") return null;
+    const lo = typeof v.salaryMin === "number" ? v.salaryMin : typeof v.salaryMax === "number" ? v.salaryMax : null;
+    const hi = typeof v.salaryMax === "number" ? v.salaryMax : lo;
+    return lo === null ? null : [lo * rate, hi * rate];
+  }
+
+  /**
+   * Where an expected salary sits against the ranges employers posted. Counts, not a
+   * percentile: the feed holds a few dozen roles a year, too few for one. Roles that
+   * share a skill with the profile are used when there are at least minN of them;
+   * otherwise all roles, and the scope says so. Currencies are kept apart, since a
+   * rouble role in Moscow and a euro role with relocation are different markets.
+   */
+  function benchmark(vacancies, expectEUR, skills, fx, minN) {
+    const need = minN || 10;
+    const have = new Set(arr(skills).map((x) => str(x).toLowerCase()));
+    const priced = vacancies.map((v) => ({ v, r: rangeEUR(v, fx) })).filter((x) => x.r);
+    const bySkill = have.size ? priced.filter((x) => arr(x.v.stack).some((s) => have.has(str(s).toLowerCase()))) : [];
+    const scope = bySkill.length >= need ? "skills" : "all";
+    const pool = scope === "skills" ? bySkill : priced;
+    const count = (xs) => {
+      const out = { n: xs.length, above: 0, within: 0, below: 0 };
+      for (const { r } of xs) {
+        if (expectEUR > r[1]) out.above += 1;
+        else if (expectEUR < r[0]) out.below += 1;
+        else out.within += 1;
+      }
+      // "above" = the expectation is above the range: those employers would not pay it.
+      out.wouldPay = out.within + out.below;
+      return out;
+    };
+    const byCurrency = {};
+    for (const x of pool) (byCurrency[x.v.currency] = byCurrency[x.v.currency] || []).push(x);
+    const currencies = Object.keys(byCurrency).sort((a, b) => byCurrency[b].length - byCurrency[a].length)
+      .map((c) => Object.assign({ currency: c }, count(byCurrency[c])));
+    return Object.assign({ scope, skillMatches: bySkill.length }, count(pool), { currencies });
   }
 
   function applyFilters(vacancies, f, fx) {
@@ -267,7 +319,17 @@
     let local = {}; // viewer-local filters from FilterBar chips (not saved)
     let pages = {}; // viewer-local page per VacancyList id (not saved); filters reset it
     let older = {}; // viewer-local: VacancyList ids showing roles older than CURRENT_DAYS
+    // Viewer-local view overrides (sort, scheme, density, layout): anyone may try them,
+    // no sign-in, nothing saved on the server. The page may mirror them into the URL.
+    let view = {};
+    // Personal layer supplied by the page from this device's storage: marks per role,
+    // the previous visit, the expected salary. The renderer itself stores nothing.
+    let personal = { marks: null, since: null, expectEUR: null };
+    // Per list (by component id): one list's modes never flip another's.
+    let showHiddenBy = {};
+    let savedOnlyBy = {};
     let tip = null;
+    function changed() { if (options.onState) options.onState({ filters: Object.assign({}, local), view: Object.assign({}, view) }); }
 
     function error(code, message, surfaceId) {
       if (options.onError) options.onError({ code, message, surfaceId });
@@ -300,7 +362,33 @@
       render();
     }
 
-    function reset() { surfaces.clear(); local = {}; pages = {}; older = {}; render(); }
+    // A new surface starts clean; only the page's SSE reconnect (a replay of the same
+    // surface) keeps the viewer's own filters and view.
+    function reset(opts) {
+      surfaces.clear();
+      pages = {};
+      if (!(opts && opts.keepView)) { local = {}; older = {}; }
+      render();
+    }
+    function setView(v, filters) {
+      const ok = {
+        sort: ["date", "salary"], scheme: ["light", "dark", "auto"], density: ["comfortable", "compact"], layout: ["cards", "table", "compact"],
+      };
+      const next = {};
+      for (const k of Object.keys(ok)) if (v && ok[k].includes(v[k])) next[k] = v[k];
+      view = next;
+      if (filters && typeof filters === "object") {
+        const f = {};
+        for (const k of ["location", "format", "company", "currency"]) if (typeof filters[k] === "string" && filters[k].length <= 60) f[k] = filters[k];
+        if (Array.isArray(filters.stack)) f.stack = filters.stack.filter((x) => typeof x === "string" && x.length <= 40).slice(0, 5);
+        if (f.stack && !f.stack.length) delete f.stack;
+        local = f;
+      }
+      pages = {};
+      render();
+      changed();
+    }
+    function setPersonal(p) { personal = Object.assign({}, personal, p || {}); render(); }
     function setLang(l) { lang = l === "ru" ? "ru" : "en"; render(); }
 
     function text(v, data) {
@@ -337,9 +425,10 @@
       const data = s.data || {};
       const ui = data.ui || {};
       const style = ui.style || {};
-      host.dataset.scheme = ["light", "dark"].includes(style.scheme) ? style.scheme : "auto";
+      const scheme = view.scheme || style.scheme;
+      host.dataset.scheme = ["light", "dark"].includes(scheme) ? scheme : "auto";
       host.dataset.accent = str(style.accent) || "indigo";
-      host.dataset.density = style.density === "compact" ? "compact" : "comfortable";
+      host.dataset.density = (view.density || style.density) === "compact" ? "compact" : "comfortable";
       const t = I18N[lang];
       const feed = data.feed || {};
       const status = str(feed.status) || "loading";
@@ -353,7 +442,7 @@
       const filters = Object.assign({}, ui.filters || {}, local);
       const all = arr(data.vacancies).filter((v) => v && typeof v === "object");
       const vac = applyFilters(all, filters, data.fx || {});
-      if (ui.sort === "salary") vac.sort((a, b) => (salaryEUR(b, data.fx) ?? -1) - (salaryEUR(a, data.fx) ?? -1));
+      if ((view.sort || ui.sort) === "salary") vac.sort((a, b) => (salaryEUR(b, data.fx) ?? -1) - (salaryEUR(a, data.fx) ?? -1));
       else vac.sort((a, b) => (str(a.date) < str(b.date) ? 1 : -1));
       const now = Date.now();
       // Metrics, charts and filter chips describe the last year; the list decides its own window.
@@ -437,7 +526,8 @@
       const title = text(c.title, data);
       if (title) n.appendChild(el("figcaption", "gm-chart-title", title));
       if (!known) { n.appendChild(el("div", "gm-empty", "—")); return n; }
-      const rows = groupCounts(vac, c.dataset, lang).slice(0, c.limit || 10);
+      // A role whose post does not state the value is left out, like on the cards.
+      const rows = groupCounts(vac, c.dataset, lang).filter(([k]) => k !== I18N[lang].unknown).slice(0, c.limit || 10);
       const max = rows.reduce((m, r) => Math.max(m, r[1]), 0) || 1;
       const plot = el("div", "gm-bars-plot");
       for (const [k, v] of rows) {
@@ -512,10 +602,19 @@
         const k = (x) => (x / 1000).toLocaleString("en-GB", { maximumFractionDigits: 1 }) + "k";
         const range = i === bins - 1 ? `€${k(lo)}+` : `€${k(lo)}–${k(hi)}`;
         attachTip(col, `${range}: ${total} ${t.vacancies}`);
-        col.append(el("span", "gm-hist-n", total || ""), stack, el("span", "gm-hist-x", i === bins - 1 ? k(lo) + "+" : k(lo)));
+        col.append(el("span", "gm-hist-n", total || ""), stack, el("span", "gm-hist-x", i === bins - 1 ? k(lo) + "+" : `${(lo / 1000).toLocaleString("en-GB", { maximumFractionDigits: 1 })}–${k(hi)}`));
         plot.appendChild(col);
       });
       n.appendChild(plot);
+      const you = personal.expectEUR;
+      if (typeof you === "number" && you > 0) {
+        // The viewer's expectation, placed on the same bins: whole bins, then the share of one.
+        const pos = Math.max(0, Math.min(bins, you / step - firstBin));
+        const mark = el("div", "gm-hist-you");
+        mark.style.left = (100 * pos) / bins + "%";
+        mark.appendChild(el("span", "gm-hist-you-label", `${t.you} €${Math.round(you).toLocaleString("en-GB")}`));
+        plot.appendChild(mark);
+      }
       n.appendChild(el("div", "gm-axis-note", t.salaryAxis));
       return n;
     }
@@ -540,13 +639,27 @@
     function list(c, ctx) {
       const t = I18N[lang];
       const { data, vac, known, now } = ctx;
-      const layout = ["cards", "table", "compact"].includes(c.layout) ? c.layout : "cards";
+      const wanted = view.layout || c.layout;
+      const layout = ["cards", "table", "compact"].includes(wanted) ? wanted : "cards";
       const fields = arr(c.fields).length ? arr(c.fields) : ["company", "salary", "location", "stack"];
       const n = el("section", "gm-list layout-" + layout);
       n.dataset.gmList = str(c.id);
+      // Roles this viewer hid stay out unless asked for; "saved only" narrows to the bookmarks.
+      const marks = personal.marks;
+      const markOf = (v) => (marks ? marks.get(roleKey(v)) : null);
+      const hiddenCount = marks ? vac.filter((v) => markOf(v) === "hidden").length : 0;
+      const savedCount = marks ? vac.filter((v) => markOf(v) === "saved" || markOf(v) === "applied").length : 0;
+      const savedOnly = !!savedOnlyBy[c.id];
+      const showHidden = !!showHiddenBy[c.id];
+      const visible = vac.filter((v) => {
+        const m = markOf(v);
+        if (savedOnly) return m === "saved" || m === "applied";
+        return showHidden || m !== "hidden";
+      });
       // Current roles first; older ones (or past their deadline) only on request.
-      const current = vac.filter((v) => freshness(v, now) !== "archive");
-      const archived = vac.filter((v) => freshness(v, now) === "archive");
+      // Saved roles are shown whatever their age: the viewer chose them.
+      const current = visible.filter((v) => savedOnly || freshness(v, now) !== "archive");
+      const archived = savedOnly ? [] : visible.filter((v) => freshness(v, now) === "archive");
       const showOlder = !!older[c.id];
       const rows = showOlder ? current.concat(archived) : current;
       const title = text(c.title, data);
@@ -559,6 +672,19 @@
         n.appendChild(h);
       }
       if (!known) { n.appendChild(el("div", "gm-empty", "—")); return n; }
+      // A mode that is on keeps its button, even with nothing left to show, so it can be left.
+      if (marks && (hiddenCount || savedCount || savedOnly || showHidden)) {
+        const bar = el("div", "gm-list-tools");
+        const tool = (label, on, fn) => {
+          const b = el("button", "gm-fchip" + (on ? " on" : ""), label);
+          b.type = "button"; b.setAttribute("aria-pressed", String(on));
+          b.addEventListener("click", () => { fn(); pages[c.id] = 0; render(); });
+          bar.appendChild(b);
+        };
+        if (savedCount || savedOnly) tool(`${t.savedOnly} (${savedCount})`, savedOnly, () => { savedOnlyBy[c.id] = !savedOnly; });
+        if ((hiddenCount || showHidden) && !savedOnly) tool(showHidden ? t.hideHidden : `${t.showHidden} (${hiddenCount})`, showHidden, () => { showHiddenBy[c.id] = !showHidden; });
+        n.appendChild(bar);
+      }
       const pg = pageOf(rows, c.limit || 24, pages[c.id]);
       const shown = pg.rows;
       pager(n, c, pg, rows.length, "top");
@@ -589,7 +715,7 @@
         table.appendChild(tbody); wrap.appendChild(table); n.appendChild(wrap);
       } else if (shown.length) {
         const grid = el("div", "gm-vac-grid");
-        for (const v of shown) grid.appendChild(card(v, fields, withDate, layout, now));
+        for (const v of shown) grid.appendChild(card(v, fields, withDate, layout, now, markOf(v)));
         n.appendChild(grid);
       }
       pager(n, c, pg, rows.length, "bottom");
@@ -628,13 +754,18 @@
       return el("span", "gm-meta gm-muted", `${t.reposts} ${v.reposts + 1}×${since}`);
     }
 
-    function card(v, fields, withDate, layout, now) {
+    function card(v, fields, withDate, layout, now, mark) {
       const t = I18N[lang];
       const fr = freshness(v, now);
-      const node = el("article", "gm-vac" + (fr === "archive" ? " gm-archived" : ""));
+      const node = el("article", "gm-vac" + (fr === "archive" || mark === "hidden" ? " gm-archived" : "") + (mark === "saved" || mark === "applied" ? " gm-saved" : ""));
       node.appendChild(el("h4", "gm-vac-title", v.title));
       const meta = el("div", "gm-vac-meta");
-      badges(v, fr, now).forEach((b) => meta.appendChild(b));
+      // "New since your last visit" says more than "New" for this viewer, so it replaces it.
+      const since = personal.since;
+      const sinceVisit = typeof since === "number" && Date.parse(str(v.date)) > since && fr !== "archive";
+      badges(v, fr, now).forEach((b) => { if (!(sinceVisit && b.classList.contains("gm-flag-new"))) meta.appendChild(b); });
+      if (sinceVisit) meta.appendChild(el("span", "gm-meta gm-flag gm-flag-since", t.sinceVisit));
+      if (mark === "applied") meta.appendChild(el("span", "gm-meta gm-flag gm-flag-applied", t.applied));
       for (const f of withDate) {
         if (layout === "compact" && (f === "tasks" || f === "about")) continue;
         const val = field(v, f);
@@ -661,6 +792,20 @@
       const a = el("a", "gm-cta", t.openBot + " ↗");
       a.href = BOT_URL; a.target = "_blank"; a.rel = "noopener noreferrer";
       foot.appendChild(a);
+      if (personal.marks) {
+        const key = roleKey(v);
+        const act = (label, next, on) => {
+          const b = el("button", "gm-mark" + (on ? " on" : ""), label);
+          b.type = "button"; b.setAttribute("aria-pressed", String(!!on));
+          b.addEventListener("click", () => { personal.marks.set(key, next); render(); });
+          return b;
+        };
+        const tools = el("span", "gm-marks");
+        tools.appendChild(act(mark === "saved" || mark === "applied" ? t.saved : t.save, mark === "saved" || mark === "applied" ? null : "saved", mark === "saved" || mark === "applied"));
+        tools.appendChild(act(t.markApplied, mark === "applied" ? "saved" : "applied", mark === "applied"));
+        tools.appendChild(act(mark === "hidden" ? t.unhide : t.hide, mark === "hidden" ? null : "hidden", false));
+        foot.appendChild(tools);
+      }
       node.appendChild(foot);
       return node;
     }
@@ -719,6 +864,7 @@
             local = next;
             pages = {};
             render();
+            changed();
           });
           return b;
         };
@@ -734,14 +880,14 @@
       if (Object.keys(local).length) {
         const clear = el("button", "gm-fclear", t.clear);
         clear.type = "button";
-        clear.addEventListener("click", () => { local = {}; pages = {}; render(); });
+        clear.addEventListener("click", () => { local = {}; pages = {}; render(); changed(); });
         n.appendChild(clear);
       }
       return n;
     }
 
-    return { process, reset, setLang, render, state: () => surfaces };
+    return { process, reset, setLang, render, setView, setPersonal, state: () => surfaces };
   }
 
-  globalThis.GmA2UI = { create, CATALOG_ID, _test: { applyFilters, groupCounts, metric, salaryEUR, ptrSet, ptrGet, postedText, pageOf, freshness, inMarket } };
+  globalThis.GmA2UI = { create, CATALOG_ID, benchmark, inMarket, freshness, _test: { applyFilters, groupCounts, metric, salaryEUR, ptrSet, ptrGet, postedText, pageOf, freshness, inMarket, benchmark, roleKey } };
 })();

@@ -4,7 +4,8 @@
 //
 // A file that exists but cannot be read or does not validate is an error the
 // caller logs, never "nothing was published": the page then falls back to the
-// default layout and says so in the log, and the next /share overwrites it.
+// default layout, says so in the log and in the owner's status, and the next
+// /share overwrites it.
 
 import { randomBytes } from "node:crypto";
 import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
@@ -78,20 +79,27 @@ export class SharedLayoutFile {
   }
 }
 
+/** What the startup restore found. `unreadable` is a file that exists but could not be used. */
+export interface SharedRestore {
+  publishedAt: string | null;
+  unreadable: boolean;
+}
+
 /**
- * Startup: put the saved layout back into the store. Returns when it was
- * published, or null when nothing was saved. A broken file is logged and the
- * default is served: it is never read as "nothing was published" silently.
+ * Startup: put the saved layout back into the store. A broken file is logged
+ * at error level and reported as `unreadable`, so the owner's status says the
+ * published layout could not be read instead of "visitors see the default":
+ * it is never read as "nothing was published" silently.
  */
-export async function restoreShared(file: SharedLayoutFile, surfaces: SurfaceStore, log: (line: string) => void = console.error): Promise<string | null> {
+export async function restoreShared(file: SharedLayoutFile, surfaces: SurfaceStore, log: (line: string) => void = console.error): Promise<SharedRestore> {
   let saved: SharedLayout | null;
   try {
     saved = await file.load();
   } catch (err) {
     log(JSON.stringify({ level: "error", msg: "shared layout NOT restored, serving the default", error: (err as Error).message }));
-    return null;
+    return { publishedAt: null, unreadable: true };
   }
-  if (!saved) return null;
+  if (!saved) return { publishedAt: null, unreadable: false };
   surfaces.set("shared", saved.surface);
-  return saved.publishedAt;
+  return { publishedAt: saved.publishedAt, unreadable: false };
 }

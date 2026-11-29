@@ -12,6 +12,7 @@
   let shim = null;
   let shimReady = null;
   let mirroredOnHello = false;
+  const langHooks = []; // sections written later that re-render their text on a language switch
   let adminState = null; // last session seen, so the owner status line can be re-read in the new language
   // /s/<id>: a shared layout, read-only. shareState is what the server said about it:
   // {kind: "loading" | "ok" | "absent" | "error", share?}.
@@ -20,7 +21,66 @@
   let shareState = null;
   let es = null;
   try { if (localStorage.getItem("gm-lang") === "ru") lang = "ru"; } catch (_) { /* private mode */ }
-  const renderer = GmA2UI.create($("surface"), { lang, onError: (e) => console.warn("[a2ui]", e.code, e.message) });
+  const renderer = GmA2UI.create($("surface"), { lang, onError: (e) => console.warn("[a2ui]", e.code, e.message), onState: writeUrlState });
+
+  // ---- personal layer: this device only ---------------------------------------------
+  // Marks, the previous visit and (if asked) the profile live in localStorage; nothing
+  // of it is sent anywhere except the profile, to /api/match, when ranking.
+  const store = {
+    get(k) { try { return JSON.parse(localStorage.getItem("gm-" + k)); } catch (_) { return null; } },
+    set(k, v) { try { if (v === null || v === undefined) localStorage.removeItem("gm-" + k); else localStorage.setItem("gm-" + k, JSON.stringify(v)); } catch (_) { /* private mode */ } },
+  };
+  let markMap = store.get("marks");
+  if (!markMap || typeof markMap !== "object" || Array.isArray(markMap)) markMap = {};
+  const marks = {
+    get: (k) => (Object.prototype.hasOwnProperty.call(markMap, k) ? markMap[k] : null),
+    set(k, m) {
+      if (m) markMap[k] = m; else delete markMap[k];
+      store.set("marks", markMap);
+      updateForget();
+    },
+  };
+  // The previous visit: kept for this tab session, so a reload does not reset "new since".
+  let prevVisit = null;
+  try {
+    const held = sessionStorage.getItem("gm-prev-visit");
+    if (held !== null) prevVisit = Number(held) || null;
+    else {
+      const last = Number(store.get("last-visit")) || null;
+      prevVisit = last;
+      sessionStorage.setItem("gm-prev-visit", String(last || ""));
+    }
+  } catch (_) { prevVisit = Number(store.get("last-visit")) || null; }
+  store.set("last-visit", Date.now());
+  renderer.setPersonal({ marks, since: prevVisit });
+
+  // ---- view state in the URL ----------------------------------------------------------
+  // Filters, sort, scheme, density and list layout: enough to share "my view" as a link.
+  // The full A2UI layout is too large for a URL; shared layouts use /s/<id>.
+  const VIEW_KEYS = { sort: "sort", theme: "scheme", density: "density", layout: "layout" };
+  const FILTER_KEYS = ["stack", "location", "format", "company", "currency"];
+  let viewState = { filters: {}, view: {} };
+  function readUrlState() {
+    const q = new URLSearchParams(location.search);
+    const view = {};
+    for (const [param, key] of Object.entries(VIEW_KEYS)) if (q.get(param)) view[key] = q.get(param);
+    const filters = {};
+    for (const k of FILTER_KEYS) if (q.get(k)) filters[k] = k === "stack" ? q.get(k).split(",").filter(Boolean) : q.get(k);
+    return { view, filters };
+  }
+  function writeUrlState(st) {
+    viewState = st;
+    const q = new URLSearchParams(location.search);
+    for (const k of [...Object.keys(VIEW_KEYS), ...FILTER_KEYS]) q.delete(k);
+    for (const [param, key] of Object.entries(VIEW_KEYS)) if (st.view[key]) q.set(param, st.view[key]);
+    for (const k of FILTER_KEYS) {
+      const v = st.filters[k];
+      if (Array.isArray(v) ? v.length : v) q.set(k, Array.isArray(v) ? v.join(",") : v);
+    }
+    const qs = q.toString();
+    try { history.replaceState(null, "", location.pathname + (qs ? "?" + qs : "") + location.hash); } catch (_) { /* ignore */ }
+  }
+  { const st = readUrlState(); if (Object.keys(st.view).length || Object.keys(st.filters).length) renderer.setView(st.view, st.filters); }
   function setLang(l) {
     lang = l === "ru" ? "ru" : "en";
     root.dataset.lang = lang;
@@ -34,6 +94,7 @@
     if (adminState) renderAdmin(adminState);
     if (shareState) renderShare();
     if (me) renderSharePersist();
+    for (const h of langHooks) h();
   }
   setLang(lang);
   $("lang-toggle").addEventListener("click", () => setLang(lang === "ru" ? "en" : "ru"));
@@ -47,7 +108,7 @@
       $("tab-" + t).setAttribute("aria-selected", String(on));
       $("panel-" + t).hidden = !on;
     }
-    try { history.replaceState(null, "", name === "dash" ? location.pathname : "#" + name); } catch (_) { /* ignore */ }
+    try { history.replaceState(null, "", location.pathname + location.search + (name === "dash" ? "" : "#" + name)); } catch (_) { /* ignore */ }
     if (name === "how" && $("preview-box").open) showPreview();
   }
   for (const t of tabs) $("tab-" + t).addEventListener("click", () => openTab(t));
@@ -179,9 +240,14 @@
     if (!admin) return;
     const sh = m.shared || {};
     let text;
+    // A layout published since the start is what visitors see, even if the saved
+    // copy was unreadable; "unreadable" matters only while nothing replaced it.
     if (sh.publishedAt) {
       const when = new Date(sh.publishedAt).toLocaleString(lang === "ru" ? "ru-RU" : "en-GB", { dateStyle: "medium", timeStyle: "short" });
       text = tr("Now visitors see your layout published " + when + ".", "Сейчас посетители видят вашу раскладку, опубликованную " + when + ".");
+    } else if (sh.unreadable) {
+      text = tr("The published layout could not be read at startup, so visitors see the default layout. Publish again to replace it.",
+        "Опубликованную раскладку не удалось прочитать при запуске, поэтому посетители видят стандартную. Опубликуйте её заново.");
     } else text = tr("Now visitors see the default layout.", "Сейчас посетители видят стандартную раскладку.");
     if (!sh.persistent) text += " " + tr("(Kept in memory only: a restart resets it.)", "(Только в памяти: перезапуск её сбросит.)");
     $("admin-status").textContent = text;
@@ -367,7 +433,7 @@
   });
   if (new URLSearchParams(location.search).get("login") === "failed") {
     note(tr("Sign-in did not complete. Try again.", "Вход не завершился. Попробуйте ещё раз."), true);
-    try { history.replaceState(null, "", location.pathname + location.hash); } catch (_) { /* ignore */ }
+    try { const q = new URLSearchParams(location.search); q.delete("login"); const qs = q.toString(); history.replaceState(null, "", location.pathname + (qs ? "?" + qs : "") + location.hash); } catch (_) { /* ignore */ }
   }
 
   async function postEdit(payload) {
@@ -400,9 +466,40 @@
       $("prompt-send").disabled = !(me && me.user);
     }
   });
+  // Without a sign-in the deterministic commands still work, on this viewer's view only.
+  const localHistory = []; // signed-out /undo steps back one command at a time
+  function tryLocally(text) {
+    const v = Object.assign({}, viewState.view);
+    const f = Object.assign({}, viewState.filters);
+    if (text === "/undo") {
+      const prev = localHistory.pop();
+      if (!prev) return "empty";
+      renderer.setView(prev.view, prev.filters);
+      return true;
+    }
+    let m;
+    if ((m = /^\/filter stack:(\S+)$/.exec(text))) f.stack = m[1].split(",");
+    else if ((m = /^\/sort (date|salary)$/.exec(text))) v.sort = m[1];
+    else if ((m = /^\/theme (light|dark|auto)$/.exec(text))) v.scheme = m[1];
+    else if ((m = /^\/layout (cards|table|compact)$/.exec(text))) v.layout = m[1];
+    else return false;
+    localHistory.push({ view: Object.assign({}, viewState.view), filters: Object.assign({}, viewState.filters) });
+    if (localHistory.length > 20) localHistory.shift();
+    renderer.setView(v, f);
+    return true;
+  }
   for (const b of $("examples").querySelectorAll("button")) {
     b.addEventListener("click", () => {
-      if (!(me && me.user)) { note(tr("Sign in to edit the dashboard.", "Войдите, чтобы править дашборд."), true); return; }
+      if (!(me && me.user)) {
+        const done = tryLocally(b.dataset.text);
+        if (done === "empty") { note(tr("Nothing to undo.", "Отменять нечего.")); return; }
+        if (done) {
+          note(tr("Applied to your view only. Undo with /undo; the link in the address bar keeps this view.", "Применено только к вашему виду. Отменить: /undo; ссылка в адресной строке сохраняет этот вид."));
+          return;
+        }
+        note(tr("A free-text change goes to a model: sign in to use it.", "Правка свободным текстом уходит модели: для неё нужен вход."), true);
+        return;
+      }
       $("prompt-input").value = (lang === "ru" && b.dataset.textRu) || b.dataset.text;
       $("prompt-input").focus();
     });
@@ -481,22 +578,134 @@
       list.appendChild(li);
     }
   }
+  // ---- salary benchmark ---------------------------------------------------------------
+  // Counts against the ranges employers posted in the last 12 months, never a percentile:
+  // there are a few dozen such roles a year. The sample size is always on screen.
+  function feedNow() {
+    const s = renderer.state().values().next().value;
+    const d = (s && s.data) || {};
+    const status = d.feed && d.feed.status;
+    return { vacancies: Array.isArray(d.vacancies) ? d.vacancies : [], fx: d.fx || {}, known: status === "ok" || status === "stale" };
+  }
+  let lastProfile = null;
+  function renderBench() {
+    const box = $("bench");
+    const p = lastProfile;
+    if (!p || !p.salaryEur) { box.hidden = true; renderer.setPersonal({ expectEUR: null }); return; }
+    renderer.setPersonal({ expectEUR: p.salaryEur });
+    const f = feedNow();
+    if (!f.known) { box.hidden = true; return; }
+    const now = Date.now();
+    const b = GmA2UI.benchmark(f.vacancies.filter((v) => GmA2UI.inMarket(v, now)), p.salaryEur, p.skills || [], f.fx, 10);
+    box.replaceChildren();
+    if (!b.n) { box.textContent = tr("No vacancy in the last 12 months states a salary, so there is nothing to compare with.", "Ни одна вакансия за 12 месяцев не указывает зарплату, сравнивать не с чем."); box.hidden = false; return; }
+    const eur = "€" + Math.round(p.salaryEur).toLocaleString("en-GB");
+    const scope = b.scope === "skills"
+      ? tr(`${b.n} vacancies with your skills`, `${b.n} вакансий с вашими навыками`)
+      : tr(`all ${b.n} vacancies with a salary (only ${b.skillMatches} share your skills, too few on their own)`, `все ${b.n} вакансий с зарплатой (с вашими навыками только ${b.skillMatches}, этого мало)`);
+    const head = document.createElement("b");
+    head.textContent = tr(`Your ${eur}/month against ${scope}, last 12 months:`, `Ваши ${eur}/мес против ${scope} за 12 месяцев:`);
+    const line = document.createElement("div");
+    line.textContent = tr(`above the range in ${b.above}, within it in ${b.within}, below it in ${b.below}.`, `выше вилки в ${b.above}, внутри вилки в ${b.within}, ниже вилки в ${b.below}.`);
+    const sub = document.createElement("div");
+    sub.className = "bench-sub";
+    const cur = b.currencies.filter((c) => c.n >= 3).map((c) => tr(`${c.currency}: ${c.wouldPay} of ${c.n} would pay it`, `${c.currency}: ${c.wouldPay} из ${c.n} готовы столько платить`));
+    sub.textContent = (cur.length ? cur.join(" · ") + ". " : "") +
+      tr("Posted ranges, not what people earn; currencies converted at fixed demo rates. The dashed line on the salary chart marks you.", "Это вилки из вакансий, а не зарплаты людей; валюты пересчитаны по фиксированному курсу. Пунктир на графике зарплат — это вы.");
+    box.append(head, line, sub);
+    box.hidden = false;
+  }
+
   let matching = false;
+  async function runMatch(profile) {
+    const res = await fetch("/api/match", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ profile }) });
+    const body = await res.json().catch(() => ({}));
+    return { res, body };
+  }
   $("match-form").addEventListener("submit", async (e) => {
     e.preventDefault();
     const profile = $("match-input").value.trim();
     if (profile.length < 2 || matching) return;
     matching = true;
     matchNote("…");
+    store.set("profile", $("match-remember").checked ? profile : null);
+    updateForget();
     try {
-      const res = await fetch("/api/match", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ profile }) });
-      const body = await res.json().catch(() => ({}));
-      if (res.ok && Array.isArray(body.matches)) renderMatches(body);
+      const { res, body } = await runMatch(profile);
+      if (res.ok && Array.isArray(body.matches)) { renderMatches(body); lastProfile = body.profile || null; renderBench(); }
       else { $("match-list").replaceChildren(); matchNote(body.error || "HTTP " + res.status, true); }
     } catch (_) {
       matchNote(tr("Network error.", "Ошибка сети."), true);
     } finally { matching = false; }
   });
+  $("match-remember").addEventListener("change", () => {
+    if (!$("match-remember").checked) store.set("profile", null);
+    else if ($("match-input").value.trim().length >= 2) store.set("profile", $("match-input").value.trim());
+    updateForget();
+  });
+  const remembered = store.get("profile");
+  if (typeof remembered === "string" && remembered.length >= 2) { $("match-input").value = remembered; $("match-remember").checked = true; }
+  function updateForget() {
+    $("forget-me").hidden = !(store.get("profile") || Object.keys(markMap).length);
+  }
+  updateForget();
+  $("forget-me").addEventListener("click", () => {
+    for (const k of ["profile", "marks", "last-visit"]) store.set(k, null);
+    try { sessionStorage.removeItem("gm-prev-visit"); } catch (_) { /* ignore */ }
+    markMap = {};
+    $("match-remember").checked = false;
+    $("match-input").value = "";
+    lastProfile = null;
+    renderer.setPersonal({ since: null, expectEUR: null });
+    renderBench();
+    $("visit-banner").hidden = true;
+    visitText = null;
+    updateForget();
+    matchNote(tr("Forgotten: nothing about you is kept on this device now.", "Забыто: на этом устройстве о вас больше ничего не хранится."));
+  });
+
+  // ---- "since your last visit" --------------------------------------------------------
+  // Shown once per tab session, when the feed is in and there was an earlier visit.
+  let visitShown = false;
+  async function showSinceVisit() {
+    if (visitShown || !prevVisit) return;
+    const f = feedNow();
+    if (!f.known) return;
+    visitShown = true;
+    const now = Date.now();
+    const fresh = f.vacancies.filter((v) => Date.parse(v.date) > prevVisit && GmA2UI.freshness(v, now) !== "archive");
+    const day = () => new Date(prevVisit).toLocaleDateString(lang === "ru" ? "ru-RU" : "en-GB", { day: "numeric", month: "short" });
+    const parts = [];
+    parts.push(() => fresh.length
+      ? tr(`Since your last visit on ${day()}: ${fresh.length} new ${fresh.length === 1 ? "vacancy" : "vacancies"}, marked in the list.`, `С вашего прошлого визита ${day()}: новых вакансий — ${fresh.length}, они отмечены в списке.`)
+      : tr(`Nothing new since your last visit on ${day()}.`, `С вашего прошлого визита ${day()} новых вакансий нет.`));
+    const profile = store.get("profile");
+    if (fresh.length && typeof profile === "string" && profile.length >= 2) {
+      try {
+        const { res, body } = await runMatch(profile);
+        if (res.ok && Array.isArray(body.matches)) {
+          const ids = new Set(fresh.map((v) => v.id));
+          const good = body.matches.filter((m) => ids.has(m.id) && m.score >= 70);
+          parts.push(() => good.length
+            ? tr(`${good.length} of them fit your saved profile (score 70+): ${good.map((m) => m.title).join(", ")}.`, `Под ваш сохранённый профиль (70+) подходят ${good.length}: ${good.map((m) => m.title).join(", ")}.`)
+            : tr("None of them fits your saved profile at 70+.", "Под ваш сохранённый профиль на 70+ ни одна не подходит."));
+          lastProfile = body.profile || null;
+          renderBench();
+        }
+      } catch (_) { /* the count above stands on its own */ }
+    }
+    visitText = () => parts.map((f) => f()).join(" ");
+    paintVisit();
+  }
+  // The banner keeps its data and re-words it on a language switch.
+  let visitText = null;
+  function paintVisit() {
+    if (!visitText) return;
+    $("visit-text").textContent = visitText();
+    $("visit-banner").hidden = false;
+  }
+  langHooks.push(paintVisit, () => { if (lastProfile) renderBench(); });
+  $("visit-close").addEventListener("click", () => { $("visit-banner").hidden = true; });
   $("match-sample").addEventListener("click", () => {
     $("match-input").value = SAMPLE[lang] || SAMPLE.en;
     $("match-form").requestSubmit();
@@ -509,7 +718,7 @@
     es = stream;
     stream.addEventListener("share-removed", () => setShare("absent"));
     stream.addEventListener("hello", (ev) => {
-      renderer.reset(); // every (re)connect starts with a fresh createSurface
+      renderer.reset({ keepView: true }); // a (re)connect replays the surface; keep the viewer's own view
       try { applyMe(JSON.parse(ev.data)); } catch (_) { /* ignore */ }
     });
     stream.addEventListener("a2ui", (ev) => {
@@ -518,6 +727,8 @@
       if (!Array.isArray(msgs)) return;
       renderer.process(msgs);
       inspect(msgs);
+      showSinceVisit();
+      if (lastProfile) renderBench();
     });
     stream.onerror = () => {
       if (stream.readyState !== EventSource.CLOSED || es !== stream) return;
