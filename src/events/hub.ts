@@ -108,6 +108,7 @@ export const PAYLOAD_SCHEMA = {
     tasksExcerpt: { type: "string", description: "Up to 200 characters of the posted tasks. Untrusted text from the feed." },
     aboutExcerpt: { type: "string", description: "Up to 160 characters about the company. Untrusted text from the feed." },
     deadline: { type: ["string", "null"] },
+    vacancyUrl: { type: ["string", "null"], description: "The role's public page on getmatch.ru, when its post linked one." },
     dashboardUrl: { type: "string" },
     applyVia: { type: "string" },
   },
@@ -221,6 +222,7 @@ export function payloadFor(v: Vacancy, publicUrl: string) {
     tasksExcerpt: v.tasks.slice(0, 200),
     aboutExcerpt: v.about.slice(0, 160),
     deadline: v.deadline,
+    vacancyUrl: v.url,
     dashboardUrl: publicUrl,
     applyVia: "the @g_jobbot bot in Telegram",
   };

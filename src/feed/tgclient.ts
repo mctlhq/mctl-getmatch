@@ -83,9 +83,17 @@ export function parseToolResult(result: unknown): MessagesPage {
   const posts: RawPost[] = [];
   for (const m of p.messages) {
     if (!m || typeof m !== "object") throw new FeedReadError("malformed message");
-    const msg = m as { id?: unknown; date?: unknown; text?: unknown };
+    const msg = m as { id?: unknown; date?: unknown; text?: unknown; links?: unknown };
     if (typeof msg.id !== "number" || typeof msg.date !== "string") throw new FeedReadError("malformed message");
-    posts.push({ id: msg.id, date: msg.date, text: typeof msg.text === "string" ? msg.text : "" });
+    const post: RawPost = { id: msg.id, date: msg.date, text: typeof msg.text === "string" ? msg.text : "" };
+    // A link is an extra, not the post: a malformed one is dropped, never fails the read.
+    if (Array.isArray(msg.links)) {
+      const links = msg.links
+        .filter((l): l is { text: string; url: string } => !!l && typeof l === "object" && typeof (l as { url?: unknown }).url === "string" && typeof (l as { text?: unknown }).text === "string")
+        .map((l) => ({ text: l.text, url: l.url }));
+      if (links.length) post.links = links;
+    }
+    posts.push(post);
   }
   const next = typeof p.next_before_id === "number" ? p.next_before_id : null;
   return { posts, nextBeforeId: next };

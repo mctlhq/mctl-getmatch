@@ -39,7 +39,10 @@ One A2UI v1.0 surface, rendered in two places:
 The feed is read server to server from tg.mctl.ai with a read-only worker token
 and one allowlisted peer. Only parsed vacancy fields leave `src/feed/parse.ts`;
 the text of every other post is dropped. A feed that could not be read is shown
-as unavailable or stale, never as zero vacancies.
+as unavailable or stale, never as zero vacancies. A card links the role's page on
+getmatch.ru when the post hides one behind its title (tg.mctl.ai `links`): only
+`https://getmatch.ru/vacancies/<id>-<slug>`, never a query or fragment, which
+can carry the reading account's tokens. Without one, the card links the bot.
 
 ## Run locally
 
