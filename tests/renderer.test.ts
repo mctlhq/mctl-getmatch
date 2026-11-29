@@ -62,6 +62,10 @@ test("benchmark counts above / within / below the posted ranges, per currency", 
   const b = benchmark(roles, 5000, ["python"], fx, 10);
   assert.deepEqual([b.scope, b.n, b.above, b.within, b.below], ["skills", 12, 1, 10, 1]);
   assert.deepEqual(b.currencies.map((c: { currency: string; n: number }) => [c.currency, c.n]), [["EUR", 12]]);
+  // Who would pay it: the range reaches the expectation (within) or starts above it (below).
+  assert.equal(b.wouldPay, 11);
+  assert.equal(b.currencies[0].wouldPay, 11);
+  assert.equal(benchmark([v(["Python"], 2000, 3000)], 9000, ["Python"], fx, 1).wouldPay, 0, "asking above every range: nobody pays it");
 });
 
 test("benchmark widens to all roles when too few share the skills, and says so", () => {

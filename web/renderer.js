@@ -180,6 +180,8 @@
         else if (expectEUR < r[0]) out.below += 1;
         else out.within += 1;
       }
+      // "above" = the expectation is above the range: those employers would not pay it.
+      out.wouldPay = out.within + out.below;
       return out;
     };
     const byCurrency = {};
@@ -359,8 +361,14 @@
       render();
     }
 
-    // A reconnect replays the surface; the viewer's own filters and view survive it.
-    function reset() { surfaces.clear(); pages = {}; render(); }
+    // A new surface starts clean; only the page's SSE reconnect (a replay of the same
+    // surface) keeps the viewer's own filters and view.
+    function reset(opts) {
+      surfaces.clear();
+      pages = {};
+      if (!(opts && opts.keepView)) { local = {}; older = {}; }
+      render();
+    }
     function setView(v, filters) {
       const ok = {
         sort: ["date", "salary"], scheme: ["light", "dark", "auto"], density: ["comfortable", "compact"], layout: ["cards", "table", "compact"],
@@ -640,6 +648,9 @@
       const markOf = (v) => (marks ? marks.get(roleKey(v)) : null);
       const hiddenCount = marks ? vac.filter((v) => markOf(v) === "hidden").length : 0;
       const savedCount = marks ? vac.filter((v) => markOf(v) === "saved" || markOf(v) === "applied").length : 0;
+      // A mode with nothing left to show turns itself off, so the list never strands the viewer.
+      if (!savedCount) savedOnly = false;
+      if (!hiddenCount) showHidden = false;
       const visible = vac.filter((v) => {
         const m = markOf(v);
         if (savedOnly) return m === "saved" || m === "applied";

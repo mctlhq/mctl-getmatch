@@ -299,23 +299,33 @@
     }
   });
   // Without a sign-in the deterministic commands still work, on this viewer's view only.
+  const localHistory = []; // signed-out /undo steps back one command at a time
   function tryLocally(text) {
     const v = Object.assign({}, viewState.view);
     const f = Object.assign({}, viewState.filters);
+    if (text === "/undo") {
+      const prev = localHistory.pop();
+      if (!prev) return "empty";
+      renderer.setView(prev.view, prev.filters);
+      return true;
+    }
     let m;
     if ((m = /^\/filter stack:(\S+)$/.exec(text))) f.stack = m[1].split(",");
     else if ((m = /^\/sort (date|salary)$/.exec(text))) v.sort = m[1];
     else if ((m = /^\/theme (light|dark|auto)$/.exec(text))) v.scheme = m[1];
     else if ((m = /^\/layout (cards|table|compact)$/.exec(text))) v.layout = m[1];
-    else if (text === "/undo") { renderer.setView({}, {}); return true; }
     else return false;
+    localHistory.push({ view: Object.assign({}, viewState.view), filters: Object.assign({}, viewState.filters) });
+    if (localHistory.length > 20) localHistory.shift();
     renderer.setView(v, f);
     return true;
   }
   for (const b of $("examples").querySelectorAll("button")) {
     b.addEventListener("click", () => {
       if (!(me && me.user)) {
-        if (tryLocally(b.dataset.text)) {
+        const done = tryLocally(b.dataset.text);
+        if (done === "empty") { note(tr("Nothing to undo.", "Отменять нечего.")); return; }
+        if (done) {
           note(tr("Applied to your view only. Undo with /undo; the link in the address bar keeps this view.", "Применено только к вашему виду. Отменить: /undo; ссылка в адресной строке сохраняет этот вид."));
           return;
         }
@@ -431,7 +441,7 @@
     line.textContent = tr(`above the range in ${b.above}, within it in ${b.within}, below it in ${b.below}.`, `выше вилки в ${b.above}, внутри вилки в ${b.within}, ниже вилки в ${b.below}.`);
     const sub = document.createElement("div");
     sub.className = "bench-sub";
-    const cur = b.currencies.filter((c) => c.n >= 3).map((c) => tr(`${c.currency}: ${c.within + c.above} of ${c.n} would pay it`, `${c.currency}: ${c.within + c.above} из ${c.n} готовы столько платить`));
+    const cur = b.currencies.filter((c) => c.n >= 3).map((c) => tr(`${c.currency}: ${c.wouldPay} of ${c.n} would pay it`, `${c.currency}: ${c.wouldPay} из ${c.n} готовы столько платить`));
     sub.textContent = (cur.length ? cur.join(" · ") + ". " : "") +
       tr("Posted ranges, not what people earn; currencies converted at fixed demo rates. The dashed line on the salary chart marks you.", "Это вилки из вакансий, а не зарплаты людей; валюты пересчитаны по фиксированному курсу. Пунктир на графике зарплат — это вы.");
     box.append(head, line, sub);
@@ -537,7 +547,7 @@
   function connect() {
     const es = new EventSource("/api/stream");
     es.addEventListener("hello", (ev) => {
-      renderer.reset(); // every (re)connect starts with a fresh createSurface
+      renderer.reset({ keepView: true }); // a (re)connect replays the surface; keep the viewer's own view
       try { applyMe(JSON.parse(ev.data)); } catch (_) { /* ignore */ }
     });
     es.addEventListener("a2ui", (ev) => {
