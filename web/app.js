@@ -12,6 +12,7 @@
   let mode = "web";
   let shim = null;
   let shimReady = null;
+  let mirroredOnHello = false;
   try { if (localStorage.getItem("gm-lang") === "ru") lang = "ru"; } catch (_) { /* private mode */ }
   const renderer = GmA2UI.create($("surface"), { lang, onError: (e) => console.warn("[a2ui]", e.code, e.message) });
   function setLang(l) {
@@ -22,6 +23,7 @@
     renderer.setLang(lang);
     try { localStorage.setItem("gm-lang", lang); } catch (_) { /* ignore */ }
     setPlaceholder();
+    if (typeof setMatchPlaceholder === "function" && $("match-input")) setMatchPlaceholder();
     if (shim) shim.contextChanged();
   }
   setLang(lang);
@@ -147,8 +149,11 @@
     $("cta-devlogin").hidden = f.google || !f.devLogin;
     $("prompt-send").disabled = !signedIn;
     setPlaceholder();
-    // A deep link to #mcp mounts the view before the session is known; mirror now.
-    if (signedIn && mode === "mcp" && shim) {
+    // A deep link to #mcp mounts the view before the session is known; mirror now,
+    // once: applyMe runs again on every SSE reconnect and must not overwrite
+    // edits made to the view since.
+    if (signedIn && mode === "mcp" && shim && !mirroredOnHello) {
+      mirroredOnHello = true;
       shimReady.then(() => {
         const id = shim.dashboardId();
         if (id) postEdit({ mirror: true, dashboard_id: id }).then(() => shim.refresh()).catch(() => {});
@@ -212,6 +217,85 @@
       $("prompt-input").focus();
     });
   }
+
+  // ---- resume matching -------------------------------------------------------------
+  // The server ranks with fixed rules and returns reasons; they are shown as
+  // text, never markup. Each reason comes in English and Russian.
+  const SAMPLE = {
+    en: "Senior Python developer, 6 years. FastAPI, Django, PostgreSQL, Kafka, Redis, Docker, Kubernetes, CI/CD. Looking for remote or relocation, from 5000 EUR a month. English B2.",
+    ru: "Senior Python-разработчик, 6 лет. FastAPI, Django, PostgreSQL, Kafka, Redis, Docker, Kubernetes, CI/CD. Ищу удалёнку или релокацию, от 5000 EUR в месяц. Английский B2.",
+  };
+  function setMatchPlaceholder() {
+    $("match-input").placeholder = tr("Paste a resume, or just: Go, Kubernetes, Kafka, 7 years, remote, from 6000 EUR, English B2", "Вставьте резюме или просто: Go, Kubernetes, Kafka, 7 лет, удалёнка, от 6000 EUR, английский B2");
+  }
+  setMatchPlaceholder();
+  function matchNote(text, err) { const n = $("match-note"); n.textContent = text || ""; n.classList.toggle("err", !!err); }
+  function renderMatches(r) {
+    const list = $("match-list");
+    list.replaceChildren();
+    const p = r.profile || {};
+    const bits = [];
+    bits.push((p.skills && p.skills.length) ? p.skills.join(", ") : tr("no known skills", "известных навыков нет"));
+    if (p.grade) bits.push(p.grade);
+    if (p.salaryEur) bits.push("~€" + p.salaryEur + tr("/mo", "/мес"));
+    if (p.remote) bits.push(tr("remote", "удалёнка"));
+    if (p.relocation) bits.push(tr("relocation", "релокация"));
+    if (p.english) bits.push("English " + p.english);
+    matchNote(tr("Profile read as: ", "Профиль распознан как: ") + bits.join(" · ") + ". " +
+      (r.matches.length ? tr(`Top ${r.matches.length} of ${r.considered} vacancies.`, `Лучшие ${r.matches.length} из ${r.considered} вакансий.`)
+        : tr(`No vacancy among ${r.considered} shares a skill with this profile.`, `Ни одна из ${r.considered} вакансий не пересекается с профилем по навыкам.`)));
+    for (const m of r.matches) {
+      const li = document.createElement("li");
+      li.className = "match-item";
+      const score = document.createElement("div");
+      score.className = "match-score";
+      score.textContent = String(m.score);
+      const small = document.createElement("small");
+      small.textContent = "/100";
+      score.appendChild(small);
+      const meter = document.createElement("div");
+      meter.className = "match-meter";
+      const bar = document.createElement("i");
+      bar.style.width = Math.max(0, Math.min(100, Number(m.score) || 0)) + "%";
+      meter.appendChild(bar);
+      score.appendChild(meter);
+      const body = document.createElement("div");
+      const title = document.createElement("div");
+      title.className = "match-title";
+      title.textContent = `${m.title} @ ${m.company}`;
+      const reasons = document.createElement("div");
+      reasons.className = "match-reasons";
+      for (const x of m.reasons || []) {
+        const s = document.createElement("span");
+        s.className = x.ok ? "ok" : "no";
+        s.textContent = (lang === "ru" && x.textRu) || x.text;
+        reasons.appendChild(s);
+      }
+      body.append(title, reasons);
+      li.append(score, body);
+      list.appendChild(li);
+    }
+  }
+  let matching = false;
+  $("match-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const profile = $("match-input").value.trim();
+    if (profile.length < 2 || matching) return;
+    matching = true;
+    matchNote("…");
+    try {
+      const res = await fetch("/api/match", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ profile }) });
+      const body = await res.json().catch(() => ({}));
+      if (res.ok && Array.isArray(body.matches)) renderMatches(body);
+      else { $("match-list").replaceChildren(); matchNote(body.error || "HTTP " + res.status, true); }
+    } catch (_) {
+      matchNote(tr("Network error.", "Ошибка сети."), true);
+    } finally { matching = false; }
+  });
+  $("match-sample").addEventListener("click", () => {
+    $("match-input").value = SAMPLE[lang] || SAMPLE.en;
+    $("match-form").requestSubmit();
+  });
 
   // ---- stream ------------------------------------------------------------------------
   function connect() {

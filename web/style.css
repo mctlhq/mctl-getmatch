@@ -307,3 +307,24 @@ figure { margin: 0; }
 @media (max-width: 640px) { .page { padding: 14px 12px 40px; } .gm-filter-label { min-width: 100%; } }
 @media (prefers-reduced-motion: no-preference) { .gm-bar, .gm-hist-stack { transition: width .2s ease, height .2s ease; } }
 .prompt-note:empty { min-height: 0; margin: 0; }
+
+/* resume matching */
+.match { margin-bottom: 12px; }
+.match summary { cursor: pointer; font-weight: 600; }
+.match[open] summary { margin-bottom: 10px; }
+.match textarea { width: 100%; font: inherit; font-size: 14px; padding: 9px 12px; border: 1px solid var(--border); border-radius: var(--mctl-radius-md); background: var(--bg); color: var(--text); resize: vertical; }
+.match textarea:focus { outline: 2px solid var(--accent); border-color: transparent; }
+.match-actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 8px 0; }
+.match-privacy { font-size: 12px; color: var(--text-3); flex: 1 1 260px; }
+.match-profile { font-size: 13px; color: var(--text-2); margin: 0 0 8px; }
+.match-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.match-item { display: grid; grid-template-columns: 52px 1fr; gap: 12px; align-items: start; border-top: 1px solid var(--border); padding-top: 8px; }
+.match-score { font: 600 18px/1 var(--mono); color: var(--text); }
+.match-score small { display: block; font-size: 10px; color: var(--text-3); font-weight: 400; margin-top: 2px; }
+.match-meter { height: 4px; background: var(--surface-2); border-radius: 2px; margin-top: 6px; overflow: hidden; }
+.match-meter > i { display: block; height: 100%; background: var(--accent); border-radius: 0 2px 2px 0; }
+.match-title { font-weight: 600; }
+.match-reasons { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+.match-reasons span { font-size: 12px; border: 1px solid var(--border); border-radius: var(--mctl-radius-pill); padding: 1px 8px; color: var(--text-2); }
+.match-reasons span.ok::before { content: "+ "; color: var(--accent-ink); }
+.match-reasons span.no::before { content: "− "; color: var(--text-3); }

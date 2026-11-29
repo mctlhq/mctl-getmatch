@@ -57,6 +57,20 @@
       <div class="prompt-note" id="prompt-note" role="status" aria-live="polite"></div>
     </div>
 
+    <details class="box match" id="match">
+      <summary><span class="l en">Match a resume to these vacancies</span><span class="l ru">Подобрать вакансии под резюме</span></summary>
+      <form id="match-form" autocomplete="off">
+        <textarea id="match-input" maxlength="8000" rows="4" aria-label="Resume or skills"></textarea>
+        <div class="match-actions">
+          <button class="btn primary" type="submit"><span class="l en">Rank vacancies</span><span class="l ru">Ранжировать вакансии</span></button>
+          <button class="btn" type="button" id="match-sample"><span class="l en">Try a sample profile</span><span class="l ru">Пример профиля</span></button>
+          <span class="match-privacy"><span class="l en">Ranked in memory by explainable rules: no LLM sees it, nothing is stored or logged.</span><span class="l ru">Ранжируется в памяти по объяснимым правилам: модель его не видит, ничего не сохраняется и не логируется.</span></span>
+        </div>
+      </form>
+      <div class="prompt-note" id="match-note" role="status" aria-live="polite"></div>
+      <ol class="match-list" id="match-list"></ol>
+    </details>
+
     <div class="modebar">
       <div class="seg" role="radiogroup" aria-label="Render as">
         <button type="button" role="radio" id="mode-web" aria-checked="true"><span class="l en">Web page</span><span class="l ru">Веб-страница</span></button>

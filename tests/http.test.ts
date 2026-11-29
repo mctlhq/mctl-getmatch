@@ -88,8 +88,8 @@ test("MCP: tools take no peer, render the ui:// view and apply edits", async () 
   await client.connect(new StreamableHTTPClientTransport(new URL(base + "/mcp")));
   try {
     const { tools } = await client.listTools();
-    assert.deepEqual(tools.map((t) => t.name).sort(), ["getmatch_edit_dashboard", "getmatch_feed_dashboard"]);
-    for (const t of tools) {
+    assert.deepEqual(tools.map((t) => t.name).sort(), ["getmatch_edit_dashboard", "getmatch_feed_dashboard", "getmatch_match_vacancies"]);
+    for (const t of tools.filter((x) => x.name !== "getmatch_match_vacancies")) {
       const props = Object.keys((t.inputSchema as { properties?: object }).properties ?? {});
       assert.ok(!props.some((p) => /peer|chat|channel/i.test(p)), `${t.name} exposes ${props}`);
       assert.equal((t._meta as { ui?: { resourceUri?: string } })?.ui?.resourceUri, "ui://mctl-getmatch/dashboard.html");
@@ -158,4 +158,16 @@ test("the page's MCP App mode edits a minted view dashboard and mirrors the user
   } finally {
     await client.close();
   }
+});
+
+test("/api/match ranks a profile for anyone on the site and refuses other origins", async () => {
+  const post = (origin: string, payload: object) =>
+    fetch(base + "/api/match", { method: "POST", headers: { "content-type": "application/json", origin }, body: JSON.stringify(payload) });
+  assert.equal((await post("https://evil.example", { profile: "Python" })).status, 403);
+  assert.equal((await post(base, { nope: 1 })).status, 400);
+  const ok = await post(base, { profile: "Python, Django, PostgreSQL" });
+  assert.equal(ok.status, 200);
+  const body = (await ok.json()) as { considered: number; matches: Array<{ score: number; matched: string[] }> };
+  assert.ok(body.considered > 0);
+  for (const m of body.matches) assert.ok(m.matched.length > 0, "every match shares a skill");
 });

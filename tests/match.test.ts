@@ -1,0 +1,57 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import type { Vacancy } from "../src/feed/parse.ts";
+import { rank, readProfile } from "../src/match/rank.ts";
+
+function vac(id: number, title: string, stack: string[], extra: Partial<Vacancy> = {}): Vacancy {
+  return {
+    id, date: "2026-11-01", title, company: `Co${id}`, salaryMin: null, salaryMax: null, currency: null,
+    location: "", places: [], format: "unknown", relocation: false, stack, english: null, tasks: "", about: "", reposts: 0, ...extra,
+  };
+}
+
+const FEED: Vacancy[] = [
+  vac(1, "Senior Go Developer", ["Go", "Kubernetes", "Kafka", "PostgreSQL"], { salaryMax: 7000, currency: "EUR", format: "remote" }),
+  vac(2, "Senior Python Developer", ["Python", "Django", "PostgreSQL", "Git"], { salaryMax: 4000, currency: "EUR", format: "office" }),
+  vac(3, "Junior Go Developer", ["Go", "Git"], { salaryMax: 2000, currency: "EUR" }),
+  vac(4, "Senior Rust Engineer", ["Rust", "Git"], { relocation: true }),
+  vac(5, "Frontend Lead", ["React", "TypeScript"]),
+];
+
+test("profile reading: aliases, grade from years, salary in any currency, wishes", () => {
+  const p = readProfile("Golang + k8s, Kafka. 7 лет опыта. Удалённо, от 600k ₽. English C1. Founded in 2016 года.", ["Go", "Kubernetes", "Kafka"]);
+  assert.deepEqual(p.skills, ["Go", "Kafka", "Kubernetes"]);
+  assert.equal(p.years, 7);
+  assert.equal(p.grade, "Senior");
+  assert.equal(p.salaryEur, Math.round(600_000 * 0.011));
+  assert.equal(p.remote, true);
+  assert.equal(p.english, "C1");
+  assert.deepEqual(readProfile("C++ and C# and CI/CD", ["C++", "C#", "CI/CD", "C"]).skills, ["C#", "C++", "CI/CD"]);
+});
+
+test("ranking: skills dominate, grade and conditions break ties, reasons explain", () => {
+  const r = rank(FEED, "Senior Go engineer: Go, Kubernetes, Kafka, PostgreSQL. Remote, from 6000 EUR.");
+  assert.equal(r.matches[0]!.id, 1);
+  assert.deepEqual(r.matches[0]!.missing, []);
+  assert.ok(r.matches[0]!.reasons.some((x) => x.kind === "salary" && x.ok));
+  // The junior role shares Go but loses on grade and salary.
+  const junior = r.matches.find((m) => m.id === 3)!;
+  assert.ok(junior.score < r.matches[0]!.score);
+  assert.ok(junior.reasons.some((x) => x.kind === "grade" && !x.ok));
+  // No shared skill, no match: the frontend role is not listed at all.
+  assert.ok(!r.matches.some((m) => m.id === 5));
+});
+
+test("a rare skill outweighs a common one", () => {
+  const r = rank(FEED, "Rust");
+  const g = rank(FEED, "Git");
+  const rustScore = r.matches.find((m) => m.id === 4)!.score;
+  const gitScore = g.matches.find((m) => m.id === 4)!.score;
+  assert.ok(rustScore > gitScore, `${rustScore} > ${gitScore}`);
+});
+
+test("an empty feed is reported as unread, not as no matches", () => {
+  const r = rank([], "Go");
+  assert.equal(r.considered, 0);
+  assert.equal(r.matches.length, 0);
+});
