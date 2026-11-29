@@ -209,10 +209,7 @@ body.gm-theme { background: var(--bg); color: var(--text); font: 16px/1.55 var(-
 .steps > li.connect-auth > b { color: var(--accent-ink); }
 .steps .copy { margin-top: 12px; }
 .demo { margin: 0 0 40px; display: grid; gap: 10px; }
-.demo video { display: block; width: 100%; max-width: 100%; height: auto; aspect-ratio: 16 / 9; border: 1px solid var(--border); border-radius: var(--mctl-radius-md); background: var(--surface); }
 .demo figcaption { font-size: 13px; color: var(--text-3); }
-.demo-video summary { cursor: pointer; font-size: 13px; color: var(--text-2); }
-.demo-video[open] summary { margin-bottom: 10px; }
 /* Hero walkthrough: a chat played in a loop, built from the MCTL tokens above. */
 .walk { border: 1px solid var(--border); border-radius: var(--mctl-radius-lg); background: var(--surface); padding: 16px; min-height: 420px; display: grid; align-content: start; gap: 12px; }
 .walk-head { display: flex; gap: 8px; align-items: center; font: 500 11px/1 var(--mono); letter-spacing: 0.08em; text-transform: uppercase; color: var(--text-3); padding-bottom: 12px; border-bottom: 1px solid var(--border); }
