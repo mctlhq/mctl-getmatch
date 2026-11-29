@@ -344,6 +344,11 @@
     return parts.join(" · ");
   }
 
+  /** Roles the saved filters alone let through; null when the feed was not read (unknown, not zero). */
+  function savedCount(known, market, filters, fx, aliases) {
+    return known ? applyFilters(market, filters || {}, fx, aliases).length : null;
+  }
+
   // ---- renderer ------------------------------------------------------------------
   function create(host, opts) {
     const options = opts || {};
@@ -488,8 +493,12 @@
         b.setAttribute("role", "status");
         b.appendChild(el("span", "gm-saved-label", t.saved + " "));
         b.appendChild(el("span", "gm-saved-text", saved));
-        b.appendChild(el("span", "gm-saved-count", ` · ${market.length} ${t.vacancies}`));
-        if (typeof options.onCommand === "function") {
+        // A count only when the feed was read: "0 vacancies" while loading would claim an empty market.
+        // Counted with the saved filters alone, which is what the label names.
+        const n = savedCount(known, allMarket, ui.filters, data.fx || {}, data.placeAliases);
+        if (n !== null) b.appendChild(el("span", "gm-saved-count", ` · ${n} ${t.vacancies}`));
+        // Only where the surface on screen is one the viewer can change (canCommand says so).
+        if (typeof options.onCommand === "function" && (typeof options.canCommand !== "function" || options.canCommand())) {
           const x = el("button", "gm-fclear", t.clearSaved);
           x.type = "button";
           x.addEventListener("click", () => options.onCommand("/filter clear"));
@@ -937,5 +946,5 @@
     return { process, reset, setLang, render, setView, setPersonal, state: () => surfaces };
   }
 
-  globalThis.GmA2UI = { create, CATALOG_ID, benchmark, inMarket, freshness, _test: { savedFilterText, applyFilters, groupCounts, metric, salaryEUR, ptrSet, ptrGet, postedText, pageOf, freshness, inMarket, benchmark, roleKey } };
+  globalThis.GmA2UI = { create, CATALOG_ID, benchmark, inMarket, freshness, _test: { savedFilterText, savedCount, applyFilters, groupCounts, metric, salaryEUR, ptrSet, ptrGet, postedText, pageOf, freshness, inMarket, benchmark, roleKey } };
 })();

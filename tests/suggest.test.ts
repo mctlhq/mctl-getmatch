@@ -12,7 +12,7 @@ import { defaultSurface } from "../src/a2ui/catalog.ts";
 
 const ctx: Record<string, any> = { Date, Math, Number, Object, Array, String, JSON, Intl };
 runInNewContext(readFileSync(new URL("../web/renderer.js", import.meta.url), "utf8"), ctx);
-const { applyFilters, inMarket, savedFilterText } = ctx.GmA2UI._test;
+const { applyFilters, inMarket, savedFilterText, savedCount } = ctx.GmA2UI._test;
 
 const NOW = Date.parse("2026-11-29T12:00:00Z");
 let id = 0;
@@ -61,6 +61,39 @@ test("each suggestion's count is what the dashboard shows after its command", ()
     const filters = (r as { surface: { ui: { filters: object } } }).surface.ui.filters;
     assert.equal(applyFilters(market, filters, data.fx, data.placeAliases).length, x.count, x.command);
   }
+});
+
+test("with saved filters: counts are within them, set keys are not offered again, clear comes first", () => {
+  const data = feedData(feed);
+  const market = (data.vacancies as Vacancy[]).filter((v) => inMarket(v, NOW));
+  for (const saved of [{ relocation: true }, { stack: ["Python"] }, { query: "nothing matches this" }, { location: "Кипр", minSalaryEUR: 4000 }]) {
+    const s = suggestions(feed, NOW, saved as never);
+    assert.equal(s[0]!.id, "clear", JSON.stringify(saved));
+    assert.equal(s[0]!.count, market.length);
+    const surface = defaultSurface("main");
+    surface.ui.filters = { ...saved } as never;
+    for (const x of s) {
+      if (!x.command) continue;
+      const r = runCommand(x.command, surface, { isAdmin: false }) as { kind: string; surface: { ui: { filters: Record<string, unknown> } } };
+      assert.equal(r.kind, "surface");
+      const after = r.surface.ui.filters;
+      if (x.id !== "clear") for (const k of Object.keys(saved)) assert.deepEqual(after[k], (saved as Record<string, unknown>)[k], `${x.command} keeps ${k}`);
+      assert.equal(applyFilters(market, after, data.fx, data.placeAliases).length, x.count, `${JSON.stringify(saved)} + ${x.command}`);
+    }
+  }
+  const ids = (saved: object) => suggestions(feed, NOW, saved as never).map((x) => x.id);
+  assert.ok(!ids({ stack: ["Python"] }).includes("stack"));
+  assert.ok(!ids({ location: "Кипр" }).includes("country"));
+  assert.ok(!ids({ minSalaryEUR: 1000 }).includes("salary"));
+  assert.deepEqual(ids({ query: "nothing matches this" }), ["clear", "new"], "nothing to narrow: only clear and the question");
+});
+
+test("saved-filter count is unknown, not zero, while the feed is not read", () => {
+  const data = feedData(feed);
+  const market = (data.vacancies as Vacancy[]).filter((v) => inMarket(v, NOW));
+  assert.equal(savedCount(false, [], { stack: ["Go"] }, data.fx, data.placeAliases), null);
+  assert.equal(savedCount(true, market, { stack: ["Go"] }, data.fx, data.placeAliases), 2);
+  assert.equal(savedCount(true, [], { stack: ["Go"] }, data.fx, data.placeAliases), 0);
 });
 
 test("no suggestions when the feed could not be read; few roles, no suggestion", () => {

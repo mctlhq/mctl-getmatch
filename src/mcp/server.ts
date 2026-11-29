@@ -43,8 +43,8 @@ function dashboardResult(deps: McpDeps, key: string, note?: string) {
   const surface = deps.surfaces.get(key);
   const snap = deps.feed.get();
   const version = versionOf(deps, key);
-  const suggest = suggestions(snap);
   const filters = surface.ui.filters ?? {};
+  const suggest = suggestions(snap, Date.now(), filters);
   const text = [
     note,
     feedSummary(snap),

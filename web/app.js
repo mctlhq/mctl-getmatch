@@ -25,9 +25,11 @@
     lang,
     onError: (e) => console.warn("[a2ui]", e.code, e.message),
     onState: writeUrlState,
-    // "Clear" on the saved-filter strip: the saved layout is the signed-in user's own.
+    // "Clear" on the saved-filter strip, shown only on the signed-in user's own layout:
+    // not on a /s/<id> share, not on the published layout an anonymous visitor sees.
+    canCommand: () => !!(me && me.user) && !shareId,
     onCommand: async (cmd) => {
-      if (!(me && me.user)) { note(tr("Sign in to change the saved layout.", "Войдите, чтобы менять сохранённую раскладку."), true); return; }
+      if (!(me && me.user) || shareId) return;
       try {
         const { res, body } = await postEdit({ input: cmd });
         note(res.ok ? body.message || "OK" : body.error || "HTTP " + res.status, !res.ok);
@@ -233,6 +235,7 @@
     renderSharePersist();
     setPlaceholder();
     renderAdmin(m);
+    renderer.render(); // the saved-filter strip's Clear button depends on who is signed in
     // A deep link to the preview mounts the view before the session is known; mirror
     // now, once: applyMe runs again on every SSE reconnect and must not overwrite
     // edits made to the view since.
