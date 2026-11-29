@@ -230,28 +230,17 @@ test("the view URI changes with the view's HTML and only then", async () => {
   assert.notEqual(viewUri("<p>a</p>"), viewUri("<p>b</p>"));
 });
 
-test("the demo video is served with byte ranges, the poster whole", async () => {
-  const whole = await fetch(base + "/static/demo-en.mp4");
-  assert.equal(whole.status, 200);
-  assert.equal(whole.headers.get("content-type"), "video/mp4");
-  assert.equal(whole.headers.get("accept-ranges"), "bytes");
-  const size = (await whole.arrayBuffer()).byteLength;
-  const part = await fetch(base + "/static/demo-en.mp4", { headers: { range: "bytes=0-99" } });
-  assert.equal(part.status, 206);
-  assert.equal(part.headers.get("content-range"), `bytes 0-99/${size}`);
-  assert.equal((await part.arrayBuffer()).byteLength, 100);
-  const past = await fetch(base + "/static/demo-en.mp4", { headers: { range: `bytes=${size}-` } });
-  assert.equal(past.status, 416);
-  await past.arrayBuffer();
+test("the walkthrough script is served and the recorded video is gone", async () => {
   const walk = await fetch(base + "/static/walkthrough.js");
   assert.equal(walk.status, 200);
   assert.match(walk.headers.get("content-type") ?? "", /^text\/javascript/);
   await walk.text();
-  const poster = await fetch(base + "/static/demo-ru.jpg");
-  assert.equal(poster.status, 200);
-  assert.equal(poster.headers.get("content-type"), "image/jpeg");
-  await poster.arrayBuffer();
+  for (const name of ["demo-en.mp4", "demo-ru.mp4", "demo-en.jpg", "demo-ru.jpg"]) {
+    const gone = await fetch(`${base}/static/${name}`);
+    assert.equal(gone.status, 404, name);
+    await gone.text();
+  }
   const page = await fetch(base + "/");
-  assert.match(page.headers.get("content-security-policy") ?? "", /media-src 'self'/);
-  await page.text();
+  assert.doesNotMatch(page.headers.get("content-security-policy") ?? "", /media-src/);
+  assert.doesNotMatch(await page.text(), /<video|demo-video/);
 });
