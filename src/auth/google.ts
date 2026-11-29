@@ -1,5 +1,7 @@
 // Google sign-in: OAuth 2.0 auth-code flow with PKCE and state, no ID token
 // (so no nonce). The access token is spent once on the userinfo endpoint and then dropped; only `sub` and the name survive.
+// The email scope is asked for only on the owner's admin sign-in (/auth/login?admin=1); the
+// address is compared once to ADMIN_GOOGLE_EMAIL and never stored.
 
 const AUTHORIZE = "https://accounts.google.com/o/oauth2/v2/auth";
 const TOKEN = "https://oauth2.googleapis.com/token";
@@ -14,12 +16,12 @@ export interface GoogleConfig {
 
 export class GoogleAuthError extends Error {}
 
-export function authorizeUrl(cfg: GoogleConfig, state: string, challenge: string): string {
+export function authorizeUrl(cfg: GoogleConfig, state: string, challenge: string, withEmail = false): string {
   const u = new URL(AUTHORIZE);
   u.searchParams.set("client_id", cfg.clientId);
   u.searchParams.set("redirect_uri", cfg.redirectUri);
   u.searchParams.set("response_type", "code");
-  u.searchParams.set("scope", "openid profile");
+  u.searchParams.set("scope", withEmail ? "openid profile email" : "openid profile");
   u.searchParams.set("state", state);
   u.searchParams.set("code_challenge", challenge);
   u.searchParams.set("code_challenge_method", "S256");
@@ -37,7 +39,7 @@ async function readJson(res: Response): Promise<Record<string, unknown>> {
   }
 }
 
-export async function exchangeCode(cfg: GoogleConfig, code: string, verifier: string): Promise<{ sub: string; name: string }> {
+export async function exchangeCode(cfg: GoogleConfig, code: string, verifier: string): Promise<{ sub: string; name: string; email: string | null }> {
   const tokenRes = await fetch(TOKEN, {
     method: "POST",
     headers: { "content-type": "application/x-www-form-urlencoded", accept: "application/json" },
@@ -62,5 +64,13 @@ export async function exchangeCode(cfg: GoogleConfig, code: string, verifier: st
   const info = await readJson(infoRes);
   if (!infoRes.ok || typeof info.sub !== "string" || info.sub === "") throw new GoogleAuthError("Google returned no subject");
   const name = typeof info.given_name === "string" ? info.given_name : typeof info.name === "string" ? info.name : "Google user";
-  return { sub: info.sub, name };
+  // Only an address Google has verified counts; an unverified one is treated as absent.
+  const email = info.email_verified === true && typeof info.email === "string" ? info.email : null;
+  return { sub: info.sub, name, email };
+}
+
+/** True when a verified address equals the configured admin address (case-insensitive). */
+export function isAdminEmail(email: string | null, adminEmail: string | null): boolean {
+  if (!email || !adminEmail) return false;
+  return email.trim().toLowerCase() === adminEmail.trim().toLowerCase();
 }

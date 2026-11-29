@@ -1,5 +1,5 @@
-// Signed cookies (HMAC-SHA256). The session holds only the Google subject and
-// a display name; nothing else about the person is stored.
+// Signed cookies (HMAC-SHA256). The session holds only the Google subject, a
+// display name and an admin flag; nothing else about the person is stored.
 
 import { createHmac, randomBytes, createHash, timingSafeEqual } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
@@ -7,6 +7,8 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 export interface Session {
   sub: string;
   name: string;
+  /** Set only by an admin sign-in whose verified email matched ADMIN_GOOGLE_EMAIL. */
+  admin?: boolean;
   exp: number;
 }
 
@@ -82,8 +84,9 @@ export class Sessions {
     return this.signer.verify<Session>(readCookies(req)[SESSION_COOKIE]);
   }
 
-  start(res: ServerResponse, sub: string, name: string): void {
+  start(res: ServerResponse, sub: string, name: string, admin = false): void {
     const s: Session = { sub, name: name.slice(0, 80), exp: Math.floor(Date.now() / 1000) + SESSION_TTL_S };
+    if (admin) s.admin = true;
     appendCookie(res, cookie(SESSION_COOKIE, this.signer.sign(s), SESSION_TTL_S, this.secure));
   }
 
@@ -92,19 +95,19 @@ export class Sessions {
   }
 
   /** Begins a login: returns state + PKCE challenge, stores verifier in a short-lived signed cookie. */
-  beginLogin(res: ServerResponse): { state: string; challenge: string } {
+  beginLogin(res: ServerResponse, admin = false): { state: string; challenge: string } {
     const state = b64u(randomBytes(24));
     const verifier = b64u(randomBytes(48));
     const challenge = createHash("sha256").update(verifier).digest("base64url");
     const exp = Math.floor(Date.now() / 1000) + LOGIN_TTL_S;
-    appendCookie(res, cookie(LOGIN_COOKIE, this.signer.sign({ state, verifier, exp }), LOGIN_TTL_S, this.secure));
+    appendCookie(res, cookie(LOGIN_COOKIE, this.signer.sign({ state, verifier, admin, exp }), LOGIN_TTL_S, this.secure));
     return { state, challenge };
   }
 
-  finishLogin(req: IncomingMessage, res: ServerResponse, state: string): { verifier: string } | null {
-    const v = this.signer.verify<{ state: string; verifier: string; exp: number }>(readCookies(req)[LOGIN_COOKIE]);
+  finishLogin(req: IncomingMessage, res: ServerResponse, state: string): { verifier: string; admin: boolean } | null {
+    const v = this.signer.verify<{ state: string; verifier: string; admin?: boolean; exp: number }>(readCookies(req)[LOGIN_COOKIE]);
     appendCookie(res, cookie(LOGIN_COOKIE, "", 0, this.secure));
     if (!v || v.state !== state) return null;
-    return { verifier: v.verifier };
+    return { verifier: v.verifier, admin: v.admin === true };
   }
 }

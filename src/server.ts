@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 import { catalogDocument, createSurfaceMessage, feedMessages, transitionMessages, type Surface } from "./a2ui/catalog.ts";
 import { SurfaceError, SurfaceStore } from "./a2ui/surfaces.ts";
-import { authorizeUrl, exchangeCode, GoogleAuthError } from "./auth/google.ts";
+import { authorizeUrl, exchangeCode, GoogleAuthError, isAdminEmail } from "./auth/google.ts";
 import { Sessions, Signer, type Session } from "./auth/session.ts";
 import { loadConfig, type Config } from "./config.ts";
 import { isCommand, runCommand } from "./edit/commands.ts";
@@ -129,7 +129,8 @@ export function createApp(deps: AppDeps) {
   const mcp = mcpNodeHandler({ feed, surfaces, appHtml: () => appHtml, publicUrl: config.publicUrl, version: VERSION });
   let sseCount = 0;
 
-  const isAdmin = (s: Session | null) => !!s && !!config.adminSub && s.sub === config.adminSub;
+  const isAdmin = (s: Session | null) =>
+    !!s && ((s.admin === true && !!config.adminEmail) || (!!config.adminSub && s.sub === config.adminSub));
   const keyFor = (s: Session | null) => (s ? `u:${s.sub}` : "shared");
   const me = (s: Session | null) => ({
     user: s ? { name: s.name, admin: isAdmin(s) } : null,
@@ -252,8 +253,10 @@ export function createApp(deps: AppDeps) {
     switch (url.pathname) {
       case "/auth/login": {
         if (!config.google) return json(res, 404, { error: "Google sign-in is off" });
-        const { state, challenge } = sessions.beginLogin(res);
-        return redirect(authorizeUrl({ ...config.google, redirectUri: `${config.publicUrl}/auth/callback` }, state, challenge));
+        // ?admin=1 is the owner's sign-in: it also asks for the email, to match ADMIN_GOOGLE_EMAIL.
+        const admin = url.searchParams.get("admin") === "1" && !!config.adminEmail;
+        const { state, challenge } = sessions.beginLogin(res, admin);
+        return redirect(authorizeUrl({ ...config.google, redirectUri: `${config.publicUrl}/auth/callback` }, state, challenge, admin));
       }
       case "/auth/callback": {
         if (!config.google) return json(res, 404, { error: "Google sign-in is off" });
@@ -263,7 +266,7 @@ export function createApp(deps: AppDeps) {
         if (!code || !login) return redirect("/?login=failed");
         try {
           const who = await exchangeCode({ ...config.google, redirectUri: `${config.publicUrl}/auth/callback` }, code, login.verifier);
-          sessions.start(res, who.sub, who.name);
+          sessions.start(res, who.sub, who.name, login.admin && isAdminEmail(who.email, config.adminEmail));
           return redirect("/");
         } catch (err) {
           if (!(err instanceof GoogleAuthError)) console.error(JSON.stringify({ level: "error", msg: "login failed", error: (err as Error).message }));
