@@ -104,6 +104,13 @@ test("the renderer hides roles archived on getmatch.ru until asked, and keeps un
   const on = listRows(vac, none, { savedOnly: false, showHidden: false, showArchived: true });
   assert.deepEqual(on.visible.map((v: { id: number }) => v.id), [1, 2, 3, 4]);
   assert.equal(delisted({ listing: "unknown" }), false);
+  // The toggle counts only archived roles a click would show: older ones wait for "show older".
+  const recent = (v: { id: number }) => v.id !== 2;
+  const scoped = listRows(vac, none, { savedOnly: false, showHidden: false, showArchived: false, inView: recent });
+  assert.equal(scoped.delistedCount, 0, "an archived role older than the list window is not counted");
+  assert.deepEqual(scoped.visible.map((v: { id: number }) => v.id), [1, 3, 4]);
+  const scopedOn = listRows(vac, none, { savedOnly: false, showHidden: false, showArchived: true, inView: recent });
+  assert.deepEqual(scopedOn.visible.map((v: { id: number }) => v.id), [1, 2, 3, 4], "inView only scopes the count");
   assert.equal(ctx.GmA2UI.inMarket({ date: new Date(now).toISOString(), deadline: null, listing: "closed" }, now), false, "archived roles leave the market figures");
   assert.equal(ctx.GmA2UI.inMarket({ date: new Date(now).toISOString(), deadline: null, listing: "unknown" }, now), true);
 });

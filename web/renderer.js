@@ -159,7 +159,10 @@
   /**
    * The roles a list shows for this viewer's toggles: "saved only" narrows to bookmarks,
    * hidden roles and roles archived on getmatch.ru stay out unless asked for.
-   * delistedCount is how many archived ones the toggle would bring back.
+   * delistedCount is how many archived ones the toggle would bring back into view:
+   * o.inView (optional) says which roles the list shows at all, so roles older than a
+   * month stay out of the count while "show older" is off. A count of roles a click
+   * would not show reads as a broken button.
    */
   function listRows(vac, markOf, o) {
     const marked = vac.filter((v) => {
@@ -167,7 +170,7 @@
       if (o.savedOnly) return m === "saved" || m === "applied";
       return o.showHidden || m !== "hidden";
     });
-    const delistedCount = marked.filter(delisted).length;
+    const delistedCount = marked.filter((v) => delisted(v) && (!o.inView || o.inView(v))).length;
     return { visible: o.showArchived ? marked : marked.filter((v) => !delisted(v)), delistedCount };
   }
   /** The roles market figures describe: posted within a year, still open, not archived on getmatch.ru. */
@@ -771,12 +774,13 @@
       const showHidden = !!showHiddenBy[c.id];
       // Roles archived on getmatch.ru stay out unless asked for, like hidden ones.
       const showArchived = !!archivedBy[c.id];
-      const { visible, delistedCount } = listRows(vac, markOf, { savedOnly, showHidden, showArchived });
       // Current roles first; older ones (or past their deadline) only on request.
       // Saved roles are shown whatever their age: the viewer chose them.
+      const showOlder = !!older[c.id];
+      const inView = (v) => savedOnly || showOlder || freshness(v, now) !== "archive";
+      const { visible, delistedCount } = listRows(vac, markOf, { savedOnly, showHidden, showArchived, inView });
       const current = visible.filter((v) => savedOnly || freshness(v, now) !== "archive");
       const archived = savedOnly ? [] : visible.filter((v) => freshness(v, now) === "archive");
-      const showOlder = !!older[c.id];
       const rows = showOlder ? current.concat(archived) : current;
       const title = text(c.title, data);
       if (title) {
