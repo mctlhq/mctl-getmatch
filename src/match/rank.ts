@@ -31,6 +31,8 @@ export interface Profile {
 export interface Reason {
   kind: "skill" | "missing" | "grade" | "salary" | "format" | "relocation" | "english" | "deadline";
   ok: boolean;
+  /** The post neither confirms nor rules the condition out (e.g. only a lower salary bound). */
+  unsure?: boolean;
   text: string;
   /** The same reason in Russian, for the bilingual page. */
   textRu: string;
@@ -229,14 +231,21 @@ export function scoreAll(all: Vacancy[], text: string, now = Date.now()): MatchR
     if (profile.remote && v.format === "unknown") unstated.push("format");
     if (profile.english && !v.english) unstated.push("english");
     if (profile.salaryEur !== null && top !== null) {
-      const ok = top >= profile.salaryEur;
-      parts.push(ok ? 1 : top >= profile.salaryEur * 0.85 ? 0.5 : 0);
       const eur = `€${Math.round(top)}`;
-      // A post that states only a lower bound ("from €5,500") is open-ended: "up to" would misstate it.
-      const fromOnly = v.salaryMax === null;
-      const pay = fromOnly ? `pays from ${eur}` : `pays up to ${eur}`;
-      const payRu = fromOnly ? `платят от ${eur}` : `платят до ${eur}`;
-      reasons.push({ kind: "salary", ok, text: ok ? `${pay}, expectation €${profile.salaryEur}` : `${pay}, below €${profile.salaryEur}`, textRu: ok ? `${payRu}, ожидание €${profile.salaryEur}` : `${payRu}, ниже €${profile.salaryEur}` });
+      const want = `€${profile.salaryEur}`;
+      if (v.salaryMax === null && top < profile.salaryEur) {
+        // "From €5,500" with no upper bound may or may not reach the expectation: that is not
+        // a miss, it is a condition the post does not confirm. Half credit, like a near miss.
+        parts.push(0.5);
+        unstated.push("salary");
+        reasons.push({ kind: "salary", ok: false, unsure: true, text: `from ${eur}; no upper bound stated, your ${want} is not confirmed`, textRu: `от ${eur}; верхняя граница не указана, ваш ориентир ${want} не подтверждён` });
+      } else {
+        const ok = top >= profile.salaryEur;
+        parts.push(ok ? 1 : top >= profile.salaryEur * 0.85 ? 0.5 : 0);
+        const pay = v.salaryMax === null ? `pays from ${eur}` : `pays up to ${eur}`;
+        const payRu = v.salaryMax === null ? `платят от ${eur}` : `платят до ${eur}`;
+        reasons.push({ kind: "salary", ok, text: ok ? `${pay}, expectation ${want}` : `range tops out at ${eur}, below your ${want}`, textRu: ok ? `${payRu}, ожидание ${want}` : `вилка до ${eur}, ниже вашего ориентира ${want}` });
+      }
     }
     // A post that does not state the format is not "not remote": leave it out.
     if (profile.remote && v.format !== "unknown") {
@@ -274,7 +283,7 @@ export function scoreAll(all: Vacancy[], text: string, now = Date.now()): MatchR
       matched,
       missing,
       reasons,
-      unmet: reasons.filter((r) => !r.ok && CONDITION_KINDS.has(r.kind)).map((r) => r.kind as Condition),
+      unmet: reasons.filter((r) => !r.ok && !r.unsure && CONDITION_KINDS.has(r.kind)).map((r) => r.kind as Condition),
       unstated,
     });
   }
@@ -300,6 +309,6 @@ export function matchText(r: MatchResult): string {
   return head
     .concat(r.matches.map((m, i) => `${i + 1}. ${m.score}/100 ${m.title} @ ${m.company} (posted ${m.date.slice(0, 10)}${m.deadline ? `, apply by ${m.deadline.slice(0, 10)}` : ""})` +
       ` [${!stated ? "no conditions stated" : m.unmet.length ? `close option, misses: ${m.unmet.join(", ")}` : m.unstated.length ? `close option, the post does not state: ${m.unstated.join(", ")}` : "meets the stated conditions"}${m.weak ? "; weak match" : ""}]` +
-      `${m.url ? ` ${m.url}` : ""}: ${m.reasons.map((x) => (x.ok ? "+ " : "- ") + x.text).join("; ")}`))
+      `${m.url ? ` ${m.url}` : ""}: ${m.reasons.map((x) => (x.ok ? "+ " : x.unsure ? "? " : "- ") + x.text).join("; ")}`))
     .join("\n");
 }
