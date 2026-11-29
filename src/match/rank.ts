@@ -83,7 +83,7 @@ const W = "(?<![\\p{L}\\p{N}])";
 const GRADE_RE: Array<[Grade, RegExp]> = [
   ["Lead+", new RegExp(`${W}(?:head|lead|principal|staff|architect|cto|director|vp)(?![\\p{L}\\p{N}])|${W}(?:руководител|тимлид|техлид|лид(?!\\p{L}))`, "iu")],
   ["Senior", new RegExp(`${W}(?:senior|sr)(?![\\p{L}\\p{N}])|${W}(?:старш|сеньор|синьор)`, "iu")],
-  ["Middle", new RegExp(`${W}(?:middle|mid)(?![\\p{L}\\p{N}])|${W}мидл`, "iu")],
+  ["Middle", new RegExp(`${W}(?:middle|mid)(?![\\p{L}\\p{N}]|-\\d)|${W}мидл`, "iu")],
   ["Junior", new RegExp(`${W}(?:junior|jr|intern)(?![\\p{L}\\p{N}])|${W}(?:джун|стаж[её]р)`, "iu")],
 ];
 
@@ -111,9 +111,12 @@ export function readProfile(text: string, vocabulary: Iterable<string>): Profile
     new RegExp(`(?:опыт\\p{L}*|стаж(?!\\p{L}*[её]р)\\p{L}*|experience)[^\\d\\n]{0,25}${N}`, "iu").exec(t) ??
     new RegExp(`${N}[^\\d\\n.]{0,15}(?:experience|опыт\\p{L}*|стаж\\p{L}*)`, "iu").exec(t);
   const years = yearsM ? Number(yearsM[1]) : null;
-  // A stated grade wins; experience years decide only when none is stated.
+  // A grade stated in the headline (the first two lines) wins; the body is
+  // full of other people's grades ("mentored junior developers") and dates
+  // ("since mid-2021"), so there experience years decide.
+  const headline = t.split("\n").map((l) => l.trim()).filter(Boolean).slice(0, 2).join("\n");
   const grade: Grade | null =
-    gradeOfTitle(t) ?? (years !== null ? (years >= 8 ? "Lead+" : years >= 5 ? "Senior" : years >= 2 ? "Middle" : "Junior") : null);
+    gradeOfTitle(headline) ?? (years !== null ? (years >= 8 ? "Lead+" : years >= 5 ? "Senior" : years >= 2 ? "Middle" : "Junior") : null);
 
   // "от 5000 €", "6 000 EUR", "300k ₽", "350 000 руб", "$7000"
   let salaryEur: number | null = null;
