@@ -50,6 +50,8 @@ export interface MatchResult {
   matches: Match[];
   /** Vacancies considered; 0 means the feed could not be read, not "no fit". */
   considered: number;
+  /** Which feed snapshot was ranked, so a stale one can be said out loud. */
+  feed?: { status: string; fetchedAt: string | null };
 }
 
 // Spellings people use in resumes that the feed writes differently.
@@ -67,18 +69,30 @@ function escapeRe(s: string): string {
 
 /** Whole-token match that also works for C++, C#, CI/CD and Node.js. */
 function mentions(text: string, token: string): boolean {
-  const re = new RegExp(`(^|[^\\p{L}\\p{N}+#])${escapeRe(token)}(?=$|[^\\p{L}\\p{N}+#])`, "iu");
+  const flags = CASE_SENSITIVE.has(token) ? "u" : "iu";
+  const re = new RegExp(`(^|[^\\p{L}\\p{N}+#])${escapeRe(token)}(?=$|[^\\p{L}\\p{N}+#])`, flags);
   return re.test(text);
 }
 
+// Cyrillic stems are anchored at a word start (\b is ASCII-only in JS), and
+// "стаж" alone is not a grade: "Стаж работы 7 лет" is how a Russian resume
+// states experience, while an intern is "стажёр".
+const W = "(?<![\\p{L}\\p{N}])";
+const GRADE_RE: Array<[Grade, RegExp]> = [
+  ["Lead+", new RegExp(`${W}(?:head|lead|principal|staff|architect|cto|director|vp)(?![\\p{L}\\p{N}])|${W}(?:руководител|тимлид|техлид|лид(?!\\p{L}))`, "iu")],
+  ["Senior", new RegExp(`${W}(?:senior|sr)(?![\\p{L}\\p{N}])|${W}(?:старш|сеньор|синьор)`, "iu")],
+  ["Middle", new RegExp(`${W}(?:middle|mid)(?![\\p{L}\\p{N}])|${W}мидл`, "iu")],
+  ["Junior", new RegExp(`${W}(?:junior|jr|intern)(?![\\p{L}\\p{N}])|${W}(?:джун|стаж[её]р)`, "iu")],
+];
+
 export function gradeOfTitle(title: string): Grade | null {
-  const t = title.toLowerCase();
-  if (/\b(head|lead|principal|staff|architect|cto|director|vp)\b|руководител|лид/.test(t)) return "Lead+";
-  if (/\b(senior|sr\.?)\b|старш|сеньор/.test(t)) return "Senior";
-  if (/\b(middle|mid)\b|мидл/.test(t)) return "Middle";
-  if (/\b(junior|jr\.?|intern)\b|джун|стаж/.test(t)) return "Junior";
+  for (const [grade, re] of GRADE_RE) if (re.test(title)) return grade;
   return null;
 }
+
+// English words that are also skill names: matched only in their own casing,
+// so "ready to go remote" is not Go.
+const CASE_SENSITIVE = new Set(["Go", "Rust", "Swift", "Dart", "Ruby", "Elixir", "Spring", "Express", "R"]);
 
 /** Reads a profile from free text, against the skills the feed actually uses. */
 export function readProfile(text: string, vocabulary: Iterable<string>): Profile {
@@ -90,8 +104,10 @@ export function readProfile(text: string, vocabulary: Iterable<string>): Profile
   // \b is ASCII-only in JS, so Cyrillic words get explicit letter lookarounds.
   const yearsM = /(?<!\d)(\d{1,2})\+?\s*(?:years?|yrs?|лет|года?)(?!\p{L})/iu.exec(t);
   const years = yearsM ? Number(yearsM[1]) : null;
-  let grade = gradeOfTitle(t);
-  if (!grade && years !== null) grade = years >= 8 ? "Lead+" : years >= 5 ? "Senior" : years >= 2 ? "Middle" : "Junior";
+  // Years are the stronger signal in a resume: prose mentions other people's
+  // grades ("worked with senior engineers"). A grade word decides only alone.
+  const grade: Grade | null =
+    years !== null ? (years >= 8 ? "Lead+" : years >= 5 ? "Senior" : years >= 2 ? "Middle" : "Junior") : gradeOfTitle(t);
 
   // "от 5000 €", "6 000 EUR", "300k ₽", "350 000 руб", "$7000"
   let salaryEur: number | null = null;
@@ -192,12 +208,14 @@ export function rank(vacancies: Vacancy[], text: string, limit = 10): MatchResul
 /** Plain-text answer for chat hosts and logs-free API callers. */
 export function matchText(r: MatchResult): string {
   if (!r.considered) return "The job feed could not be read right now, so there is nothing to rank against. This is not the same as no matches.";
+  const staleNote = r.feed && r.feed.status !== "ok" ? `Note: the feed is ${r.feed.status}; ranked against the snapshot from ${r.feed.fetchedAt ?? "an unknown time"}.` : null;
   const p = r.profile;
   const head = [
     `Profile read as: ${p.skills.length ? p.skills.join(", ") : "no known skills"}` +
       (p.grade ? `; grade ${p.grade}` : "") + (p.salaryEur ? `; expects ~€${p.salaryEur}/month` : "") +
       (p.remote ? "; wants remote" : "") + (p.relocation ? "; wants relocation" : "") + (p.english ? `; English ${p.english}` : ""),
   ];
+  if (staleNote) head.push(staleNote);
   if (!r.matches.length) return head.concat(`No vacancy among ${r.considered} shares a skill with this profile.`).join("\n");
   return head
     .concat(r.matches.map((m, i) => `${i + 1}. ${m.score}/100 ${m.title} @ ${m.company}: ${m.reasons.map((x) => (x.ok ? "+ " : "- ") + x.text).join("; ")}`))

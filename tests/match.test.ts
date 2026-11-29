@@ -29,6 +29,17 @@ test("profile reading: aliases, grade from years, salary in any currency, wishes
   assert.deepEqual(readProfile("C++ and C# and CI/CD", ["C++", "C#", "CI/CD", "C"]).skills, ["C#", "C++", "CI/CD"]);
 });
 
+test("grade in a resume: years win, Cyrillic stems do not misfire, 'go' the verb is not Go", () => {
+  // "Стаж" is experience, not an intern; "валидация" is not "лид".
+  assert.equal(readProfile("Стаж работы 7 лет. Валидация данных, Python.", ["Python"]).grade, "Senior");
+  assert.equal(readProfile("Валидация данных, Python.", ["Python"]).grade, null);
+  assert.equal(readProfile("Стажёр, Python.", ["Python"]).grade, "Junior");
+  assert.equal(readProfile("Тимлид, Python.", ["Python"]).grade, "Lead+");
+  assert.equal(readProfile("Senior Python developer", ["Python"]).grade, "Senior");
+  assert.deepEqual(readProfile("Python dev, ready to go remote", ["Go", "Python"]).skills, ["Python"]);
+  assert.deepEqual(readProfile("Go and Python", ["Go", "Python"]).skills, ["Go", "Python"]);
+});
+
 test("ranking: skills dominate, grade and conditions break ties, reasons explain", () => {
   const r = rank(FEED, "Senior Go engineer: Go, Kubernetes, Kafka, PostgreSQL. Remote, from 6000 EUR.");
   assert.equal(r.matches[0]!.id, 1);

@@ -300,7 +300,7 @@ export function createApp(deps: AppDeps) {
     if (profile.length < 2 || profile.length > 8000) return json(res, 400, { error: "2..8000 characters" });
     const snap = feed.get();
     if (!snap.vacancies.length && snap.status !== "ok") return json(res, 503, { error: "the feed is not available yet; nothing to rank against" });
-    return json(res, 200, rank(snap.vacancies, profile, 10));
+    return json(res, 200, { ...rank(snap.vacancies, profile, 10), feed: { status: snap.status, fetchedAt: snap.fetchedAt } });
   }
 
   async function handleMcp(req: IncomingMessage, res: ServerResponse): Promise<void> {

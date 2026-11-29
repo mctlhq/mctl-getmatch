@@ -89,11 +89,17 @@ test("MCP: tools take no peer, render the ui:// view and apply edits", async () 
   try {
     const { tools } = await client.listTools();
     assert.deepEqual(tools.map((t) => t.name).sort(), ["getmatch_edit_dashboard", "getmatch_feed_dashboard", "getmatch_match_vacancies"]);
-    for (const t of tools.filter((x) => x.name !== "getmatch_match_vacancies")) {
+    for (const t of tools) {
       const props = Object.keys((t.inputSchema as { properties?: object }).properties ?? {});
       assert.ok(!props.some((p) => /peer|chat|channel/i.test(p)), `${t.name} exposes ${props}`);
+      if (t.name === "getmatch_match_vacancies") continue; // text tool, no view
       assert.equal((t._meta as { ui?: { resourceUri?: string } })?.ui?.resourceUri, "ui://mctl-getmatch/dashboard.html");
     }
+    const matched = await client.callTool({ name: "getmatch_match_vacancies", arguments: { profile: "Python, Django, PostgreSQL" } });
+    const mr = matched.structuredContent as { considered: number; feed?: { status: string }; matches: Array<{ matched: string[] }> };
+    assert.ok(mr.considered > 0 && mr.feed?.status);
+    for (const m of mr.matches) assert.ok(m.matched.length > 0);
+
     const res = await client.readResource({ uri: "ui://mctl-getmatch/dashboard.html" });
     assert.equal(res.contents[0]?.mimeType, "text/html;profile=mcp-app");
 

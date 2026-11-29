@@ -140,7 +140,8 @@ export function buildMcpServer(deps: McpDeps): McpServer {
       annotations: { readOnlyHint: true, openWorldHint: false, idempotentHint: true },
     },
     async ({ profile, limit }) => {
-      const r = rank(deps.feed.get().vacancies, profile, limit ?? 10);
+      const snap = deps.feed.get();
+      const r = { ...rank(snap.vacancies, profile, limit ?? 10), feed: { status: snap.status, fetchedAt: snap.fetchedAt } };
       return { content: [{ type: "text" as const, text: matchText(r) }], structuredContent: r as unknown as Record<string, unknown> };
     },
   );

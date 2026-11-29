@@ -243,7 +243,8 @@
     if (p.english) bits.push("English " + p.english);
     matchNote(tr("Profile read as: ", "Профиль распознан как: ") + bits.join(" · ") + ". " +
       (r.matches.length ? tr(`Top ${r.matches.length} of ${r.considered} vacancies.`, `Лучшие ${r.matches.length} из ${r.considered} вакансий.`)
-        : tr(`No vacancy among ${r.considered} shares a skill with this profile.`, `Ни одна из ${r.considered} вакансий не пересекается с профилем по навыкам.`)));
+        : tr(`No vacancy among ${r.considered} shares a skill with this profile.`, `Ни одна из ${r.considered} вакансий не пересекается с профилем по навыкам.`)) +
+      (r.feed && r.feed.status !== "ok" ? " " + tr("The feed is not up to date: these come from an older snapshot.", "Лента сейчас не обновляется: результаты по более старому снимку.") : ""));
     for (const m of r.matches) {
       const li = document.createElement("li");
       li.className = "match-item";
