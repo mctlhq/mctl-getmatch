@@ -3,39 +3,38 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>A Telegram job feed as a live dashboard: A2UI v1.0 + MCP Apps</title>
+<title>Telegram jobs, matched by AI · MCTL</title>
 <meta name="description" content="Concept demo: the @g_jobbot Telegram vacancy feed rendered as a live, prompt-editable dashboard. One A2UI v1.0 description, shown on the web and as an MCP App inside Claude or ChatGPT.">
 <meta name="robots" content="noindex">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap">
 <link rel="stylesheet" href="/static/style.css">
+<script src="/static/theme.js"></script>
 </head>
 <body class="gm-theme">
 <div class="page">
   <header class="top">
-    <div class="brand">Job feed → dashboard <small class="l en">A2UI v1.0 · MCP Apps · live</small><small class="l ru">A2UI v1.0 · MCP Apps · живые данные</small></div>
+    <a class="brand" href="/">MCTL <span class="brand-sep">/</span> <span class="l en">Job feed</span><span class="l ru">Вакансии</span></a>
     <div class="auth" id="auth" data-pending>
       <span id="who" class="who"></span>
       <a class="btn primary" id="signin" href="/auth/login" hidden><span class="l en">Sign in with Google</span><span class="l ru">Войти через Google</span></a>
       <a class="btn" id="devlogin" href="/auth/dev-login" hidden title="Local development only"><span class="l en">Dev sign-in</span><span class="l ru">Dev-вход</span></a>
       <button class="btn" id="signout" type="button" hidden><span class="l en">Sign out</span><span class="l ru">Выйти</span></button>
     </div>
-    <button class="btn" id="lang-toggle" type="button" aria-label="Switch language / Сменить язык">RU</button>
+    <button class="btn ghost" id="theme-toggle" type="button" aria-label="Theme / Тема"><span class="theme-ico" aria-hidden="true">◐</span> <span id="theme-label">Auto</span></button>
+    <button class="btn ghost" id="lang-toggle" type="button" aria-label="Switch language / Сменить язык">RU</button>
   </header>
-  <p class="lead">
-    <span class="l en">The public vacancy feed of the @g_jobbot Telegram bot, read live through an MCP connector and turned from a chat into a dashboard. The layout is an A2UI v1.0 description<span class="signed-out-only">: sign in and reshape it with a prompt or a slash command</span><span class="signed-in-only">: reshape it with a prompt or a slash command</span>.</span>
-    <span class="l ru">Публичная лента вакансий Telegram-бота @g_jobbot читается вживую через MCP-коннектор и превращается из чата в дашборд. Раскладка описана в A2UI v1.0<span class="signed-out-only">. Войдите и перестройте её промптом или слэш-командой</span><span class="signed-in-only">. Перестройте её промптом или слэш-командой</span>.</span>
-  </p>
 
-  <details class="connect-banner">
-    <summary id="connect-title"><span class="l en">Get this same dashboard inside Claude or ChatGPT</span><span class="l ru">Этот же дашборд — прямо в Claude или ChatGPT</span></summary>
-    <div class="connect-text">
-      <p><span class="l en">Add a custom connector with the URL below (no sign-in needed), then ask “show the IT job feed dashboard”. The chat renders it as an MCP App, and the chat model edits it when you ask, e.g. “group salaries by currency”.</span><span class="l ru">Добавьте кастомный коннектор с этим URL (вход не нужен) и попросите «покажи дашборд IT-вакансий». Чат отрисует его как MCP App, а править его будет сама модель чата по вашей просьбе, например «сгруппируй зарплаты по валютам».</span></p>
-      <p class="connect-auth"><span class="l en">In the connector form, set <strong>Authentication: No authentication</strong>. The default “OAuth or no authentication” and “OAuth” do not connect: the server has no OAuth.</span><span class="l ru">В форме коннектора выберите <strong>Authentication: No authentication</strong>. С вариантом по умолчанию «OAuth or no authentication» и с «OAuth» подключение не работает: OAuth у сервера нет.</span></p>
-      <div class="copy"><code id="mcp-url">https://gm.mctl.ai/mcp</code><button class="btn primary" id="copy-mcp" type="button"><span class="l en">Copy URL</span><span class="l ru">Скопировать URL</span></button><a class="preview-link" href="#preview" id="preview-link"><span class="l en">See how it looks there →</span><span class="l ru">Как это выглядит там →</span></a></div>
+  <section class="hero">
+    <p class="eyebrow"><span class="l en">Job intelligence · live from Telegram</span><span class="l ru">Аналитика вакансий · вживую из Telegram</span></p>
+    <h1 class="hero-title"><span class="l en">Telegram jobs.<br><em>Matched by AI.</em></span><span class="l ru">Вакансии из Telegram.<br><em>Подбор с помощью ИИ.</em></span></h1>
+    <p class="hero-sub"><span class="l en">Explore live vacancies, salaries and stacks here, or open the same dashboard right inside ChatGPT or Claude and ask which roles fit you.</span><span class="l ru">Смотрите живые вакансии, зарплаты и стек здесь или откройте этот же дашборд прямо в ChatGPT или Claude и спросите, какие вакансии вам подходят.</span></p>
+    <div class="hero-actions">
+      <a class="btn primary" href="#connect" id="hero-connect"><span class="l en">Use it in ChatGPT or Claude</span><span class="l ru">Открыть в ChatGPT или Claude</span></a>
+      <a class="btn" href="#match" id="hero-match"><span class="l en">Match my resume</span><span class="l ru">Подобрать под резюме</span></a>
     </div>
-  </details>
+  </section>
 
   <div class="visit-banner" id="visit-banner" role="status" hidden>
     <span id="visit-text"></span>
@@ -148,9 +147,22 @@
     <div class="gm-root" id="surface" aria-live="off">
       <noscript><p class="l en">The dashboard needs JavaScript. The MCP endpoint and catalog work without it.</p><p class="l ru">Дашборду нужен JavaScript. MCP-эндпоинт и каталог работают и без него.</p></noscript>
     </div>
+
+    <section class="connect" id="connect" aria-labelledby="connect-title">
+      <p class="eyebrow"><span class="l en">In your chat</span><span class="l ru">В вашем чате</span></p>
+      <h2 class="section-title" id="connect-title"><span class="l en">The same dashboard inside ChatGPT or Claude</span><span class="l ru">Этот же дашборд — в ChatGPT или Claude</span></h2>
+      <ol class="steps">
+        <li><b><span class="l en">Add a custom connector</span><span class="l ru">Добавьте кастомный коннектор</span></b><span class="l en">with this URL. No sign-in needed.</span><span class="l ru">с этим URL. Вход не нужен.</span>
+          <div class="copy"><code id="mcp-url">https://gm.mctl.ai/mcp</code><button class="btn" id="copy-mcp" type="button"><span class="l en">Copy URL</span><span class="l ru">Скопировать URL</span></button></div></li>
+        <li class="connect-auth"><b><span class="l en">Authentication: No authentication</span><span class="l ru">Authentication: No authentication</span></b><span class="l en">The default “OAuth or no authentication” and “OAuth” do not connect: the server has no OAuth.</span><span class="l ru">С вариантом по умолчанию «OAuth or no authentication» и с «OAuth» подключение не работает: OAuth у сервера нет.</span></li>
+        <li><b><span class="l en">Ask for it</span><span class="l ru">Попросите</span></b><span class="l en">“Show the IT job feed dashboard”. The chat renders it as an MCP App, and the chat model edits it when you ask, e.g. “group salaries by currency”.</span><span class="l ru">«Покажи дашборд IT-вакансий». Чат отрисует его как MCP App, а править его будет сама модель чата по вашей просьбе, например «сгруппируй зарплаты по валютам».</span>
+          <a class="preview-link" href="#preview" id="preview-link"><span class="l en">See how it looks there →</span><span class="l ru">Как это выглядит там →</span></a></li>
+      </ol>
+    </section>
   </section>
 
   <section class="panel" id="panel-how" role="tabpanel" aria-labelledby="tab-how" hidden>
+    <p class="lead"><span class="l en">The public vacancy feed of the @g_jobbot Telegram bot, read live through an MCP connector and turned from a chat into a dashboard. The layout is an A2UI v1.0 description, reshaped with a prompt or a slash command.</span><span class="l ru">Публичная лента вакансий Telegram-бота @g_jobbot читается вживую через MCP-коннектор и превращается из чата в дашборд. Раскладка описана в A2UI v1.0 и перестраивается промптом или слэш-командой.</span></p>
     <h2><span class="l en">One UI description, rendered on the web and inside chat clients</span><span class="l ru">Одно описание UI: на сайте и внутри чат-клиентов</span></h2>
     <div class="flow">
       <div class="node"><b>Telegram</b><span class="l en">@g_jobbot posts</span><span class="l ru">посты @g_jobbot</span></div>

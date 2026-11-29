@@ -370,6 +370,9 @@
     // Per list (by component id): one list's modes never flip another's.
     let showHiddenBy = {};
     let savedOnlyBy = {};
+    // A role the page asked to show (reveal): the first list holding it turns to its page.
+    let revealId = null;
+    let revealed = null;
     let tip = null;
     function changed() { if (options.onState) options.onState({ filters: Object.assign({}, local), view: Object.assign({}, view) }); }
 
@@ -710,6 +713,15 @@
       const markOf = (v) => (marks ? marks.get(roleKey(v)) : null);
       const hiddenCount = marks ? vac.filter((v) => markOf(v) === "hidden").length : 0;
       const savedCount = marks ? vac.filter((v) => markOf(v) === "saved" || markOf(v) === "applied").length : 0;
+      if (revealId !== null && !revealed) {
+        const target = vac.find((v) => v.id === revealId);
+        if (target) {
+          revealed = c.id;
+          savedOnlyBy[c.id] = false;
+          if (markOf(target) === "hidden") showHiddenBy[c.id] = true;
+          if (freshness(target, now) === "archive") older[c.id] = true;
+        }
+      }
       const savedOnly = !!savedOnlyBy[c.id];
       const showHidden = !!showHiddenBy[c.id];
       const visible = vac.filter((v) => {
@@ -745,6 +757,10 @@
         if (savedCount || savedOnly) tool(`${t.savedOnly} (${savedCount})`, savedOnly, () => { savedOnlyBy[c.id] = !savedOnly; });
         if ((hiddenCount || showHidden) && !savedOnly) tool(showHidden ? t.hideHidden : `${t.showHidden} (${hiddenCount})`, showHidden, () => { showHiddenBy[c.id] = !showHidden; });
         n.appendChild(bar);
+      }
+      if (revealed === c.id && revealId !== null) {
+        const at = rows.findIndex((v) => v.id === revealId);
+        if (at >= 0) pages[c.id] = Math.floor(at / (c.limit || 24));
       }
       const pg = pageOf(rows, c.limit || 24, pages[c.id]);
       const shown = pg.rows;
@@ -819,6 +835,7 @@
       const t = I18N[lang];
       const fr = freshness(v, now);
       const node = el("article", "gm-vac" + (fr === "archive" || mark === "hidden" ? " gm-archived" : "") + (mark === "saved" || mark === "applied" ? " gm-saved" : ""));
+      node.dataset.vacId = String(v.id);
       node.appendChild(el("h4", "gm-vac-title", v.title));
       const meta = el("div", "gm-vac-meta");
       // "New since your last visit" says more than "New" for this viewer, so it replaces it.
@@ -956,7 +973,17 @@
       return n;
     }
 
-    return { process, reset, setLang, render, setView, setPersonal, state: () => surfaces };
+    /** Show one role in the dashboard: its page of the list, older and hidden roles
+     *  included. Returns the card, or null when no list holds it (a filter hides it, or
+     *  the surface has no list). The role's own row in a table has no card: null too. */
+    function reveal(id) {
+      revealId = id; revealed = null;
+      render();
+      revealId = null; revealed = null;
+      return host.querySelector(`.gm-vac[data-vac-id="${Number(id)}"]`);
+    }
+
+    return { process, reset, setLang, render, setView, setPersonal, reveal, state: () => surfaces };
   }
 
   globalThis.GmA2UI = { create, CATALOG_ID, benchmark, inMarket, freshness, _test: { vacancyHref, i18n: (lang) => I18N[lang], savedFilterText, savedCount, applyFilters, groupCounts, metric, salaryEUR, ptrSet, ptrGet, postedText, pageOf, freshness, inMarket, benchmark, roleKey } };
