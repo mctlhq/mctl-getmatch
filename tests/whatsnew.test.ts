@@ -115,6 +115,14 @@ test("subscribers are told only when a new role appears", async () => {
   assert.deepEqual(sent, [WHATS_NEW_URI]);
 });
 
+test("a role that was archived and comes back unknown does not look new", () => {
+  const now = Date.now();
+  const v = { id: 7, date: new Date(now - 3_600_000).toISOString(), deadline: null };
+  const at = (listing: string) => ({ status: "ok", vacancies: [{ ...v, listing }] }) as unknown as FeedSnapshot;
+  assert.deepEqual([...resourceIds(at("closed"), now)!], [7], "an archived role is still counted as known");
+  assert.deepEqual([...resourceIds(at("unknown"), now)!], [7]);
+});
+
 test("a role leaving a window of more than 50 does not make the 51st look new", async () => {
   const now = Date.now();
   const many = Array.from({ length: 60 }, (_, i) => post(20_000 + i, now - (i + 1) * 3_600_000, `Role ${i} engineer`, `Co ${i}`));

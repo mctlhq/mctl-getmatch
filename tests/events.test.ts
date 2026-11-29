@@ -303,3 +303,22 @@ test("the MCP endpoint advertises events both ways and answers events/list and s
     await new Promise<void>((r) => srv.close(() => r()));
   }
 });
+
+test("an archived role is never announced, and stays seen when it comes back unknown after a restart", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "gm-ev-"));
+  const r = receiver();
+  const hub = new EventsHub({ stateDir: dir, publicUrl: "https://gm.example", send: r.send, now: () => NOW });
+  await hub.subscribe(sub());
+  hub.onSnapshot(snap([]));
+  hub.onSnapshot(snap([vac(1), vac(2, { listing: "closed" })]));
+  await new Promise((res) => setImmediate(res));
+  assert.deepEqual(r.deliveries().map((x) => x.body.data.id), [1], "the archived role is not announced");
+  hub.onSnapshot(snap([vac(1, { listing: "closed" }), vac(2, { listing: "closed" })]));
+  await hub.flush();
+  // A restart: the listing cache is gone, so both are unknown again.
+  const again = new EventsHub({ stateDir: dir, publicUrl: "https://gm.example", send: r.send, now: () => NOW });
+  await again.load();
+  again.onSnapshot(snap([vac(1, { listing: "unknown" }), vac(2, { listing: "unknown" })]));
+  await new Promise((res) => setImmediate(res));
+  assert.deepEqual(r.deliveries().map((x) => x.body.data.id), [1], "neither is announced again");
+});

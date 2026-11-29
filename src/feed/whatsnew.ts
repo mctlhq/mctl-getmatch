@@ -76,11 +76,21 @@ export function salaryText(v: Vacancy): string | null {
   return `${range} ${v.currency}/month`;
 }
 
-/** Roles posted after sinceMs, not past a stated deadline and not closed on getmatch.ru, newest first; uncapped. */
-export function freshVacancies(all: Vacancy[], sinceMs: number, now: number): Vacancy[] {
+/**
+ * Roles posted after sinceMs and not past a stated deadline, newest first; uncapped.
+ * Whatever getmatch.ru says about them: "already seen" bookkeeping uses this, so a
+ * role that is archived, then unknown again (a restart, a 404 that passes), is not
+ * mistaken for a new one.
+ */
+export function windowVacancies(all: Vacancy[], sinceMs: number, now: number): Vacancy[] {
   return all
-    .filter((v) => Date.parse(v.date) > sinceMs && listed(v) && !(v.deadline && Date.parse(v.deadline) < now))
+    .filter((v) => Date.parse(v.date) > sinceMs && !(v.deadline && Date.parse(v.deadline) < now))
     .sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : b.id - a.id));
+}
+
+/** The roles of windowVacancies that are not archived on getmatch.ru: what is shown and announced. */
+export function freshVacancies(all: Vacancy[], sinceMs: number, now: number): Vacancy[] {
+  return windowVacancies(all, sinceMs, now).filter(listed);
 }
 
 export function whatsNew(
@@ -170,5 +180,6 @@ export function whatsNewText(r: WhatsNew, publicUrl: string): string {
 export function resourceIds(snap: FeedSnapshot, now = Date.now()): Set<number> | null {
   if (snap.status !== "ok" && snap.status !== "stale") return null;
   // Every role in the window, not the capped list: a role leaving the top 50 must not look like a new one.
-  return new Set(freshVacancies(snap.vacancies, now - RESOURCE_DAYS * 86_400_000, now).map((v) => v.id));
+  // Archived ones too: one coming back as unknown is not a new role either.
+  return new Set(windowVacancies(snap.vacancies, now - RESOURCE_DAYS * 86_400_000, now).map((v) => v.id));
 }
