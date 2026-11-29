@@ -165,9 +165,14 @@
     if (!admin) return;
     const sh = m.shared || {};
     let text;
+    // A layout published since the start is what visitors see, even if the saved
+    // copy was unreadable; "unreadable" matters only while nothing replaced it.
     if (sh.publishedAt) {
       const when = new Date(sh.publishedAt).toLocaleString(lang === "ru" ? "ru-RU" : "en-GB", { dateStyle: "medium", timeStyle: "short" });
       text = tr("Now visitors see your layout published " + when + ".", "Сейчас посетители видят вашу раскладку, опубликованную " + when + ".");
+    } else if (sh.unreadable) {
+      text = tr("The published layout could not be read at startup, so visitors see the default layout. Publish again to replace it.",
+        "Опубликованную раскладку не удалось прочитать при запуске, поэтому посетители видят стандартную. Опубликуйте её заново.");
     } else text = tr("Now visitors see the default layout.", "Сейчас посетители видят стандартную раскладку.");
     if (!sh.persistent) text += " " + tr("(Kept in memory only: a restart resets it.)", "(Только в памяти: перезапуск её сбросит.)");
     $("admin-status").textContent = text;

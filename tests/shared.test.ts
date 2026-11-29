@@ -93,21 +93,71 @@ test("restoreShared: saved layout comes back; a broken file is logged and the de
   try {
     const f = new SharedLayoutFile(dir);
     const logs: string[] = [];
-    assert.equal(await restoreShared(f, new SurfaceStore(), (l) => logs.push(l)), null);
+    assert.deepEqual(await restoreShared(f, new SurfaceStore(), (l) => logs.push(l)), { publishedAt: null, unreadable: false });
     assert.equal(logs.length, 0, "no file is not an error");
     const surface = defaultSurface("main");
     surface.ui.filters = { stack: ["Rust"] };
     await f.save({ surface, publishedAt: "2026-11-29T11:00:00.000Z" });
     const store = new SurfaceStore();
-    assert.equal(await restoreShared(f, store, (l) => logs.push(l)), "2026-11-29T11:00:00.000Z");
+    assert.deepEqual(await restoreShared(f, store, (l) => logs.push(l)), { publishedAt: "2026-11-29T11:00:00.000Z", unreadable: false });
     assert.deepEqual(store.get("shared").ui.filters, { stack: ["Rust"] });
     await writeFile(join(dir, "shared-layout.json"), "{broken");
     const fresh = new SurfaceStore();
-    assert.equal(await restoreShared(f, fresh, (l) => logs.push(l)), null);
+    assert.deepEqual(await restoreShared(f, fresh, (l) => logs.push(l)), { publishedAt: null, unreadable: true }, "a broken file is not \"nothing published\"");
     assert.equal(logs.length, 1);
     assert.match(logs[0]!, /NOT restored/);
     assert.deepEqual(fresh.get("shared").ui.filters, defaultSurface("main").ui.filters);
   } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("an unreadable saved layout is reported to the owner, not shown as 'the default', until /share replaces it", async () => {
+  const dir = await tempDir();
+  const keys = ["SESSION_SECRET", "DEV_LOGIN", "ADMIN_GOOGLE_SUB", "PUBLIC_URL"];
+  const saved = Object.fromEntries(keys.map((k) => [k, process.env[k]]));
+  const server = createServer();
+  try {
+    Object.assign(process.env, { SESSION_SECRET: "test-secret-test-secret-test-secret-00", DEV_LOGIN: "1", ADMIN_GOOGLE_SUB: "dev" });
+    await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+    const base = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
+    process.env.PUBLIC_URL = base;
+    await writeFile(join(dir, "shared-layout.json"), "{broken");
+    const sharedFile = new SharedLayoutFile(dir);
+    const surfaces = new SurfaceStore();
+    const restored = await restoreShared(sharedFile, surfaces, () => {});
+    const feed = new FeedStore(new ScriptedSource([fixturePosts()]), "@g_jobbot", 1);
+    server.on("request", createApp({ config: loadConfig(), feed, surfaces, editor: null, sharedFile, sharedPublishedAt: restored.publishedAt, sharedUnreadable: restored.unreadable }));
+
+    const login = await fetch(base + "/auth/dev-login", { redirect: "manual" });
+    const cookie = (login.headers.getSetCookie() ?? []).map((c) => c.split(";")[0]).join("; ");
+    type Me = { shared?: { publishedAt: string | null; persistent: boolean; unreadable: boolean } };
+    const me = async () => ((await (await fetch(base + "/api/me", { headers: { cookie } })).json()) as Me).shared;
+    assert.deepEqual(await me(), { publishedAt: null, persistent: true, unreadable: true });
+
+    const share = await fetch(base + "/api/edit", { method: "POST", headers: { "content-type": "application/json", origin: base, cookie }, body: JSON.stringify({ input: "/share" }) });
+    assert.equal(share.status, 200);
+    const after = await me();
+    assert.equal(after?.unreadable, false);
+    assert.ok(after?.publishedAt);
+    assert.ok(await sharedFile.load(), "the broken file was replaced by a readable one");
+
+    // /unshare clears the flag too: a fresh app over a broken file, then /unshare.
+    await writeFile(join(dir, "shared-layout.json"), "{broken");
+    const again = await restoreShared(sharedFile, new SurfaceStore(), () => {});
+    server.removeAllListeners("request");
+    server.on("request", createApp({ config: loadConfig(), feed, surfaces: new SurfaceStore(), editor: null, sharedFile, sharedPublishedAt: again.publishedAt, sharedUnreadable: again.unreadable }));
+    assert.equal((await me())?.unreadable, true);
+    const unshare = await fetch(base + "/api/edit", { method: "POST", headers: { "content-type": "application/json", origin: base, cookie }, body: JSON.stringify({ input: "/unshare" }) });
+    assert.equal(unshare.status, 200);
+    assert.deepEqual(await me(), { publishedAt: null, persistent: true, unreadable: false });
+    assert.equal(await sharedFile.load(), null, "the broken file is gone");
+  } finally {
+    await new Promise<void>((r) => server.close(() => r()));
+    for (const k of keys) {
+      if (saved[k] === undefined) delete process.env[k];
+      else process.env[k] = saved[k];
+    }
     await rm(dir, { recursive: true, force: true });
   }
 });
