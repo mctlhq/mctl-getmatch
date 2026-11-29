@@ -199,6 +199,9 @@ test("an old host name is redirected to PUBLIC_URL with 308; healthz is not", as
       const rq = request({ host: "127.0.0.1", port, path, method, headers: { host } }, (r) => { r.resume(); resolve({ status: r.statusCode!, location: r.headers.location }); });
       rq.on("error", reject); rq.end();
     });
+  process.env.REDIRECT_HOSTS = "old.example.test, NEW.example.test";
+  assert.throws(() => loadConfig(), /must not contain the PUBLIC_URL host/);
+  delete process.env.REDIRECT_HOSTS;
   try {
     assert.deepEqual(await get("old.example.test", "/mcp?x=1", "POST"), { status: 308, location: "https://new.example.test/mcp?x=1" });
     assert.equal((await get("OLD.example.test:443", "/")).status, 308);
