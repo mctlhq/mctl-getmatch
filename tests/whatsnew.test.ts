@@ -172,12 +172,13 @@ test("MCP: jobfeed_whats_new over HTTP, and a listen subscription hears a new ro
   }
 });
 
-test("the posted prose never leaves the server, only the facts", async () => {
+test("the posted prose is not kept at all, only the facts", async () => {
   const long = "word ".repeat(200);
   const tpl = fixturePosts()[0]!;
   const p = { ...tpl, id: 31_000, text: tpl.text.replace(/(Что делать: )[^\n]*/, `$1${long}`) };
   const snap = await snapOf([p]);
-  assert.ok(snap.vacancies[0]!.tasks.includes("word word"), "the fixture must carry the text");
+  assert.ok(p.text.includes("word word") && snap.vacancies.length === 1, "the post carries the text and parses");
+  assert.ok(!JSON.stringify(snap).includes("word word"), "not even in the server's snapshot");
   const out = JSON.stringify(feedData(snap));
   assert.ok(!out.includes("word word"));
   for (const v of feedData(snap).vacancies) assert.ok(v.tasks === "" && v.about === "");

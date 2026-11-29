@@ -13,9 +13,8 @@ export function feedData(s: FeedSnapshot): FeedData {
   const vacancies = [...s.vacancies]
     .sort((a, b) => (a.date < b.date ? 1 : -1))
     .slice(0, MAX_VACANCIES)
-    // The posted prose ("Что делать", "О компании") never leaves the server: getmatch's
-    // terms (3.2) forbid reproducing their content. Facts and a link to the role's page do.
-    // The fields stay, empty, so saved layouts that name them still validate.
+    // The parser does not keep the posted prose (getmatch's terms, 3.2); blanking it at
+    // the exit as well means a parser change cannot publish it. Facts and the link go out.
     .map((v) => ({ ...v, tasks: "", about: "" }));
   return {
     feed: { source: s.source, status: s.status, fetchedAt: s.fetchedAt, otherPosts: { ...s.otherPosts } },
