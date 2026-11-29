@@ -110,12 +110,15 @@ export interface AppDeps {
   sharedFile?: SharedLayoutFile | null;
   /** When the layout everyone sees was published (restored from disk at start). */
   sharedPublishedAt?: string | null;
+  /** A saved layout was found at start but could not be read or validated. */
+  sharedUnreadable?: boolean;
 }
 
 export function createApp(deps: AppDeps) {
   const { config, feed, surfaces, editor } = deps;
   const sharedFile = deps.sharedFile ?? null;
   let sharedPublishedAt: string | null = deps.sharedPublishedAt ?? null;
+  let sharedUnreadable = deps.sharedUnreadable ?? false;
   const publicOrigin = new URL(config.publicUrl).origin;
   const secure = config.publicUrl.startsWith("https://");
   const sessions = config.sessionSecret ? new Sessions(new Signer(config.sessionSecret), secure) : null;
@@ -142,7 +145,7 @@ export function createApp(deps: AppDeps) {
   const me = (s: Session | null) => ({
     user: s ? { name: s.name, admin: isAdmin(s) } : null,
     // Only the admin learns the publishing state; visitors just see the layout.
-    shared: isAdmin(s) ? { publishedAt: sharedPublishedAt, persistent: !!sharedFile } : undefined,
+    shared: isAdmin(s) ? { publishedAt: sharedPublishedAt, persistent: !!sharedFile, unreadable: sharedUnreadable } : undefined,
     features: { login: loginEnabled, google: !!config.google, devLogin: config.devLogin, llm: !!editor },
     feed: { source: FEED_PEER },
   });
@@ -246,6 +249,7 @@ export function createApp(deps: AppDeps) {
                 console.error(JSON.stringify({ level: "error", msg: "shared layout not saved", error: (err as Error).message }));
                 return json(res, 200, { ok: true, message: "published, but NOT saved to disk: the next restart or deploy resets it. Try /share again." });
               }
+              sharedUnreadable = false;
               console.log(JSON.stringify({ level: "info", msg: "shared layout published", publishedAt }));
               return json(res, 200, { ok: true, message: "published: everyone now sees your layout, and it survives restarts and deploys" });
             }
@@ -260,6 +264,7 @@ export function createApp(deps: AppDeps) {
                 console.error(JSON.stringify({ level: "error", msg: "shared layout not cleared", error: (err as Error).message }));
                 return json(res, 200, { ok: true, message: "everyone sees the default layout again, but the saved copy could not be removed: a restart would bring it back. Try /unshare again." });
               }
+              sharedUnreadable = false;
             }
             console.log(JSON.stringify({ level: "info", msg: "shared layout reset to the default" }));
             return json(res, 200, { ok: true, message: "everyone sees the default layout again" });
@@ -411,15 +416,17 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   const feed = new FeedStore(feedSource(config), FEED_PEER);
   const surfaces = new SurfaceStore();
   const sharedFile = config.stateDir ? new SharedLayoutFile(config.stateDir) : null;
-  const sharedPublishedAt = sharedFile ? await restoreShared(sharedFile, surfaces) : null;
+  const restored = sharedFile ? await restoreShared(sharedFile, surfaces) : { publishedAt: null, unreadable: false };
+  const sharedPublishedAt = restored.publishedAt;
   if (sharedPublishedAt) console.log(JSON.stringify({ level: "info", msg: "shared layout restored", publishedAt: sharedPublishedAt }));
+  else if (sharedFile && !restored.unreadable) console.log(JSON.stringify({ level: "info", msg: "no shared layout saved, serving the default", stateDir: config.stateDir }));
   // Nebius first when both are configured: the demo runs on it, Claude is the fallback option.
   const editor: SurfaceEditor | null = config.nebius
     ? new NebiusEditor(config.nebius)
     : config.anthropic
       ? new ClaudeEditor(config.anthropic.apiKey, config.anthropic.model)
       : null;
-  const server = createServer(createApp({ config, feed, surfaces, editor, sharedFile, sharedPublishedAt }));
+  const server = createServer(createApp({ config, feed, surfaces, editor, sharedFile, sharedPublishedAt, sharedUnreadable: restored.unreadable }));
   server.requestTimeout = 120_000;
   feed.start(config.feed.pollSeconds * 1000);
   server.listen(config.port, () => {
