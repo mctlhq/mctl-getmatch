@@ -87,7 +87,7 @@ test("a callback that never answers cannot hold a subscribe open", async () => {
   await assert.rejects(withDeadline(new Promise(() => undefined), 20), /timed out/);
 });
 
-test("failed verifications are capped per domain and globally; a working receiver is never blocked", async () => {
+test("failed verifications are capped per domain and globally; a verified host is never blocked by others", async () => {
   let echo = false;
   const send: WebhookSender = async (_u, _h, body) => {
     const p = JSON.parse(body);
@@ -111,8 +111,8 @@ test("failed verifications are capped per domain and globally; a working receive
   const fresh = await hub.subscribe(sub({}, "https://new.other.example/x")).catch((e) => e.code);
   assert.equal(fresh, -32000, "past the global failure count, unknown domains wait");
   echo = true;
-  const known = await hub.subscribe(sub({ query: "known" }, "https://u99.chatgpt.example/cb"));
-  assert.ok(known.id, "a domain that verified before is still served");
+  const known = await hub.subscribe(sub({ query: "known" }, "https://u5.chatgpt.example/cb"));
+  assert.ok(known.id, "a host that verified before is still served");
   now += 3_600_001;
   assert.ok((await hub.subscribe(sub({ query: "later" }, "https://new.other.example/x"))).id, "the window rolls over");
 });
@@ -134,18 +134,28 @@ test("concurrent subscribes cannot get past the verification bounds", async () =
   assert.equal(posts, 5, "the rest were refused, not queued");
 });
 
-test("failures provoked against a verified domain do not lock its users out", async () => {
+test("trust is per verified host: junk elsewhere cannot lock it out, a shared suffix is not trusted", async () => {
   let echo = true;
+  let posts = 0;
   const send: WebhookSender = async (_u, _h, body) => {
+    posts++;
     const p = JSON.parse(body);
     return { status: 200, body: JSON.stringify({ challenge: echo ? p.challenge : "wrong" }) };
   };
   const hub = new EventsHub({ stateDir: null, publicUrl: "https://gm.example", send, now: () => NOW });
-  await hub.subscribe(sub({}, "https://u1.receiver.example/cb"));
+  await hub.subscribe(sub({}, "https://attacker.shared.example/cb"));
   echo = false;
-  for (let i = 0; i < 25; i++) await hub.subscribe(sub({ query: `bad${i}` }, "https://any.receiver.example/x")).catch(() => undefined);
+  // the verified host's neighbour on the same suffix gets the unknown-domain budget
+  posts = 0;
+  for (let i = 0; i < 20; i++) await hub.subscribe(sub({ query: `v${i}` }, "https://victim.shared.example/x")).catch(() => undefined);
+  assert.equal(posts, 10, "a verified tenant does not open the whole suffix");
+  // the verified host itself is still served, and has a cap too
   echo = true;
-  assert.ok((await hub.subscribe(sub({}, "https://u2.receiver.example/cb"))).id);
+  assert.ok((await hub.subscribe(sub({ query: "again" }, "https://attacker.shared.example/cb"))).id, "junk on the suffix does not lock out the verified host");
+  echo = false;
+  posts = 0;
+  for (let i = 0; i < 120; i++) await hub.subscribe(sub({ query: `k${i}` }, "https://attacker.shared.example/cb")).catch(() => undefined);
+  assert.equal(posts, 100, "a known host has a failure cap of its own");
 });
 
 test("verification: the callback must echo the challenge, signed", async () => {

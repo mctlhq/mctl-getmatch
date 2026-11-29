@@ -52,6 +52,8 @@ const FAILURES_PER_SITE_PER_HOUR = 10;
 const FAILURES_PER_HOUR = 200;
 /** Verifications in flight per domain: a slot is taken before the POST, so concurrency cannot get around the counts. */
 const INFLIGHT_PER_SITE = 5;
+/** A host that has verified before gets a higher failure cap, never none: trust is per exact host, so a shared suffix (vercel.app, co.uk) is not trusted as a whole. */
+const FAILURES_PER_KNOWN_HOST_PER_HOUR = 100;
 const RETRY_DELAYS = [30_000, 2 * 60_000, 10 * 60_000, HOUR];
 
 export class EventsError extends Error {
@@ -264,8 +266,8 @@ export class EventsHub {
   private globalFailures: number[] = [];
   private readonly inflight = new Map<string, number>();
   private globalInflight = 0;
-  /** Domains with at least one verified callback; the global failure cap does not block them. */
-  private readonly goodSites = new Set<string>();
+  /** Exact hosts with at least one verified callback. */
+  private readonly goodHosts = new Set<string>();
 
   constructor(opts: HubOptions) {
     this.file = opts.stateDir ? join(opts.stateDir, "event-subscriptions.json") : null;
@@ -292,7 +294,7 @@ export class EventsHub {
       for (const sub of s.subscriptions ?? []) {
         if (sub.refreshBefore <= now) continue;
         this.subs.set(sub.id, sub);
-        this.goodSites.add(siteOf(new URL(sub.url).hostname));
+        this.goodHosts.add(new URL(sub.url).host);
       }
       this.seen = Array.isArray(s.seen) ? new Set(s.seen) : null;
     } catch (err) {
@@ -366,7 +368,7 @@ export class EventsHub {
     // A new subscription, or a new secret, proves again that the callback wants these deliveries.
     if (!existing || existing.secret !== secret) {
       const site = siteOf(url.hostname);
-      if (!this.reserve(site)) throw new EventsError(-32000, "too many failed subscription attempts; try again later");
+      if (!this.reserve(site, url.host)) throw new EventsError(-32000, "too many failed subscription attempts; try again later");
       let failure: Awaited<ReturnType<typeof verifyCallback>>;
       try {
         failure = await verifyCallback(this.send, url.href, key!, id);
@@ -374,12 +376,12 @@ export class EventsHub {
         this.release(site);
       }
       if (failure) {
-        this.recordFailure(site);
+        this.recordFailure(site, url.host);
         log("info", "events: callback verification failed", { host: url.host, reason: failure });
         throw new EventsError(dialect === "sep" ? CALLBACK_ERROR_SEP : CALLBACK_ERROR_OPENAI, "callback verification failed", { reason: failure });
       }
     }
-    if (!existing || existing.secret !== secret) this.goodSites.add(siteOf(url.hostname));
+    if (!existing || existing.secret !== secret) this.goodHosts.add(url.host);
     // Checked again: other subscribes may have completed while this one was verifying.
     if (!this.subs.has(id)) this.checkCaps(url);
     const ttlRaw = params.ttlMs;
@@ -402,20 +404,27 @@ export class EventsHub {
   }
 
   /**
-   * Takes a verification slot synchronously, before any await. A domain that has
-   * verified before is bounded by concurrency alone, so failures someone else
-   * provokes against it cannot lock its real users out; an unknown domain is
-   * bounded by its failures plus attempts in flight, per domain and in total.
+   * Takes a verification slot synchronously, before any await, so concurrency
+   * cannot get around the counts. Per domain (last two labels): at most 5 in
+   * flight. An unknown host is bounded by failures plus attempts in flight: 10 per
+   * domain and 200 in total. A host that has verified before is bounded only by
+   * its own failures (100 an hour), so junk elsewhere cannot lock it out, and
+   * failures others provoke against it need ten times the effort.
    */
-  private reserve(site: string): boolean {
+  private reserve(site: string, host: string): boolean {
     const now = this.now();
-    const recent = (this.failures.get(site) ?? []).filter((t) => now - t < HOUR);
-    this.failures.set(site, recent);
+    const live = (k: string) => {
+      const v = (this.failures.get(k) ?? []).filter((t) => now - t < HOUR);
+      this.failures.set(k, v);
+      return v.length;
+    };
     this.globalFailures = this.globalFailures.filter((t) => now - t < HOUR);
     const inflight = this.inflight.get(site) ?? 0;
     if (inflight >= INFLIGHT_PER_SITE) return false;
-    if (!this.goodSites.has(site)) {
-      if (recent.length + inflight >= FAILURES_PER_SITE_PER_HOUR) return false;
+    if (this.goodHosts.has(host)) {
+      if (live("host:" + host) + inflight >= FAILURES_PER_KNOWN_HOST_PER_HOUR) return false;
+    } else {
+      if (live("site:" + site) + inflight >= FAILURES_PER_SITE_PER_HOUR) return false;
       if (this.globalFailures.length + this.globalInflight >= FAILURES_PER_HOUR) return false;
     }
     this.inflight.set(site, inflight + 1);
@@ -430,9 +439,9 @@ export class EventsHub {
     this.globalInflight--;
   }
 
-  private recordFailure(site: string): void {
+  private recordFailure(site: string, host: string): void {
     const now = this.now();
-    this.failures.set(site, [...(this.failures.get(site) ?? []), now]);
+    for (const k of ["site:" + site, "host:" + host]) this.failures.set(k, [...(this.failures.get(k) ?? []), now]);
     this.globalFailures.push(now);
     if (this.failures.size > 5_000) for (const [k, v] of this.failures) if (!v.some((t) => now - t < HOUR)) this.failures.delete(k);
   }
