@@ -17,7 +17,11 @@ const POSTS = [
   { id: 1, date: day(3), text: card("Platform engineer"), links: [{ text: "Platform engineer", url: "https://getmatch.ru/vacancies/103-platform" }] },
 ];
 
-const reply = (status: number, body: unknown) => async () => new Response(typeof body === "string" ? body : JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+/** A vacancy page as getmatch.ru serves it: the offer's data is JSON inside a script string. */
+const page = (slug: string, data: unknown) =>
+  `<!doctype html><script>self.__next_f.push([1,${JSON.stringify(JSON.stringify(["$", "$L1c", null, { vacancySlug: slug, initialVacancy: data }]))}])</script>`;
+const reply = (status: number, body: string) => async () => new Response(body, { status, headers: { "content-type": "text/html" } });
+const offer = (flag: unknown, extra: object = {}) => ({ published_at: "2026-11-27T14:53:31", is_active: flag, position: "x", ...extra });
 
 test("offerId reads the id of a getmatch.ru vacancy page only", () => {
   assert.equal(offerId("https://getmatch.ru/vacancies/37057-backend-lead"), 37057);
@@ -25,15 +29,27 @@ test("offerId reads the id of a getmatch.ru vacancy page only", () => {
   for (const u of [null, undefined, "", "https://evil.example/vacancies/1-x", "https://getmatch.ru/vacancies/abc", "http://getmatch.ru/vacancies/1"]) assert.equal(offerId(u), null, String(u));
 });
 
-test("fetchListing: only is_active or a 404 is an answer; anything else is a failed read", async () => {
-  assert.equal(await fetchListing(1, reply(200, { is_active: true, position: "x" }) as typeof fetch), "open");
-  assert.equal(await fetchListing(1, reply(200, { is_active: false }) as typeof fetch), "closed");
-  assert.equal(await fetchListing(1, reply(404, { detail: "Vacancy not found" }) as typeof fetch), "closed");
-  await assert.rejects(fetchListing(1, reply(500, "oops") as typeof fetch));
-  await assert.rejects(fetchListing(1, reply(401, { detail: "no" }) as typeof fetch));
-  await assert.rejects(fetchListing(1, reply(200, { position: "x" }) as typeof fetch), /no is_active/);
-  await assert.rejects(fetchListing(1, reply(200, { is_active: "false" }) as typeof fetch), /no is_active/);
-  await assert.rejects(fetchListing(1, reply(200, "<html>") as typeof fetch));
+test("fetchListing: only the offer's own is_active flag is an answer; anything else is a failed read", async () => {
+  const read = (status: number, body: string) => fetchListing(101, reply(status, body) as typeof fetch);
+  assert.equal(await read(200, page("101-backend-lead", offer(true))), "open");
+  assert.equal(await read(200, page("101", offer(false))), "closed");
+  for (const status of [401, 404, 410, 500]) await assert.rejects(read(status, page("101", offer(false))), new RegExp(`HTTP ${status}`));
+  // A missing offer is a 200 page without the data; so is a changed layout.
+  await assert.rejects(read(200, "<html>Vacancy</html>"), /no is_active/);
+  await assert.rejects(read(200, page("101", { position: "x" })), /no is_active/);
+  await assert.rejects(read(200, page("101", offer("false"))), /no is_active/);
+  // Another offer's flag, a nested object's flag, and text quoting the flag do not count.
+  await assert.rejects(read(200, page("1011-other", offer(false))), /no is_active/);
+  await assert.rejects(read(200, page("101", { company: { is_active: false } })), /no is_active/);
+  await assert.rejects(read(200, page("101", { position: 'say ,"is_active":false' })), /no is_active/);
+  assert.equal(await read(200, page("101", { position: 'say ,"is_active":false', is_active: true })), "open");
+  await assert.rejects(read(200, " ".repeat(3_000_001) + page("101", offer(true))), /too large/);
+});
+
+test("fetchListing reads the public vacancy page, never /api/", async () => {
+  const asked: string[] = [];
+  await fetchListing(101, (async (u: string) => { asked.push(u); return new Response(page("101", offer(true))); }) as unknown as typeof fetch);
+  assert.deepEqual(asked, ["https://getmatch.ru/vacancies/101"]);
 });
 
 test("a failed read is unknown, never closed, and keeps an earlier answer", async () => {
