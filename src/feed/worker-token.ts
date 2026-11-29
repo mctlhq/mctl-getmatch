@@ -74,10 +74,14 @@ export interface TokenStatus {
   lastError: string | null;
 }
 
+const warn = (error: string) => console.error(JSON.stringify({ level: "warn", msg: "worker token", error }));
+
 const iso = (s: number) => new Date(s * 1000).toISOString();
 
 export class WorkerTokenKeeper {
   private tok: WorkerToken | null;
+  /** A seed that is not a readable JWT is still sent as-is; it is just never renewed. */
+  private readonly opaqueSeed: string | null;
   private readonly file: string | null;
   private readonly renewUrl: string;
   private readonly fetchFn: RenewFetch;
@@ -88,6 +92,8 @@ export class WorkerTokenKeeper {
 
   constructor(opts: { seed: string | null; stateDir: string | null; mcpUrl: string; fetch?: RenewFetch }) {
     this.tok = parseToken(opts.seed);
+    this.opaqueSeed = !this.tok && opts.seed?.trim() ? opts.seed.trim() : null;
+    if (this.opaqueSeed) warn("TG_WORKER_TOKEN is not a readable JWT; it is used as-is and not renewed");
     this.file = opts.stateDir ? join(opts.stateDir, "tg-worker-token") : null;
     const u = new URL(opts.mcpUrl);
     this.renewUrl = `${u.protocol}//${u.host}/api/mcp/worker-token/renew`;
@@ -100,14 +106,16 @@ export class WorkerTokenKeeper {
     let saved: WorkerToken | null = null;
     try {
       saved = parseToken(await readFile(this.file, "utf8"));
+      if (!saved) warn("saved worker token is not a readable JWT; ignored");
     } catch (err) {
-      if ((err as NodeJS.ErrnoException).code !== "ENOENT") this.lastError = `state file unreadable: ${(err as Error).message}`;
+      // Not a renewal failure: the seed is still in use, so /healthz stays green.
+      if ((err as NodeJS.ErrnoException).code !== "ENOENT") warn(`saved worker token unreadable: ${(err as Error).message}`);
     }
     this.tok = newer(this.tok, saved);
   }
 
   token(): string {
-    return this.tok?.raw ?? "";
+    return this.tok?.raw ?? this.opaqueSeed ?? "";
   }
 
   status(): TokenStatus {
@@ -160,7 +168,7 @@ export class WorkerTokenKeeper {
         await writeFile(tmp, next.raw + "\n", { mode: 0o600 });
         await rename(tmp, this.file);
       } catch (err) {
-        await rm(tmp, { force: true });
+        await rm(tmp, { force: true }).catch(() => undefined);
         saveError = `renewed jti=${next.jti ?? "-"} but cannot save it: ${(err as Error).message}`;
         this.fail(saveError);
       }
@@ -173,7 +181,7 @@ export class WorkerTokenKeeper {
 
   private fail(message: string): void {
     this.lastError = message;
-    console.error(JSON.stringify({ level: "warn", msg: "worker token", error: message }));
+    warn(message);
   }
 
   start(intervalMs = 3_600_000): void {

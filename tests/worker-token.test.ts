@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtemp, readFile, stat, writeFile, chmod } from "node:fs/promises";
+import { mkdtemp, readFile, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parseToken, WorkerTokenKeeper, type RenewFetch } from "../src/feed/worker-token.ts";
@@ -98,13 +98,24 @@ test("an expired token is not sent for renewal", async () => {
 });
 
 test("a renewal that cannot be saved is still used, and reported", async () => {
+  // A state dir under a regular file cannot be created, even by root.
   const d = await dir();
-  await chmod(d, 0o500);
+  await writeFile(join(d, "file"), "x");
   const fresh = tok(T0 + 21 * DAY, T0);
   const f = fakeFetch(() => ({ status: 200, body: JSON.stringify({ worker_token: fresh }) }));
-  const k = new WorkerTokenKeeper({ seed: tok(T0), stateDir: d, mcpUrl: "https://tg.example/mcp", fetch: f.fn });
+  const k = new WorkerTokenKeeper({ seed: tok(T0), stateDir: join(d, "file", "state"), mcpUrl: "https://tg.example/mcp", fetch: f.fn });
   await k.check(T0 + 21 * DAY);
-  await chmod(d, 0o700);
   assert.equal(k.token(), fresh);
   assert.match(k.status().lastError ?? "", /cannot save/);
+});
+
+test("an opaque seed is still sent, and an unreadable state file is not a renewal failure", async () => {
+  const k = new WorkerTokenKeeper({ seed: "opaque-token", stateDir: null, mcpUrl: "https://tg.example/mcp" });
+  assert.equal(k.token(), "opaque-token");
+  const d = await dir();
+  await writeFile(join(d, "tg-worker-token"), "garbage");
+  const k2 = new WorkerTokenKeeper({ seed: tok(T0), stateDir: d, mcpUrl: "https://tg.example/mcp" });
+  await k2.load();
+  assert.equal(k2.token(), tok(T0));
+  assert.equal(k2.status().lastError, null);
 });
