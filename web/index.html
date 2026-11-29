@@ -34,14 +34,19 @@
       <a class="btn primary" href="#match" id="hero-try"><span class="l en">Try a sample profile</span><span class="l ru">Попробовать на примере</span></a>
       <a class="btn" href="#match" id="hero-match"><span class="l en">Match my resume</span><span class="l ru">Подобрать под резюме</span></a>
       <a class="btn" href="#connect" id="hero-connect"><span class="l en">Set up in ChatGPT or Claude</span><span class="l ru">Подключить к ChatGPT или Claude</span></a>
-      <a class="btn" href="#demo" id="hero-demo"><span class="l en">Watch the demo</span><span class="l ru">Смотреть демо</span></a>
     </div>
   </section>
 
   <figure class="demo" id="demo">
+    <div class="walk" id="walk" aria-label="Live walkthrough: a sample profile ranked against the feed right now" aria-live="off">
+      <div class="walk-head"><span class="walk-dot" aria-hidden="true"></span><span class="walk-label"><span class="l en">Live · sample profile, ranked against the feed now</span><span class="l ru">Вживую · пример профиля, подобранный по ленте сейчас</span></span><span class="walk-host">Claude / ChatGPT / web</span></div>
+    </div>
+    <figcaption><span class="l en">One candidate, live feed: paste a profile, see which roles pass your conditions and which are close, open the role on getmatch.ru.</span><span class="l ru">Один кандидат, живая лента: вставить профиль, увидеть, какие роли проходят ваши условия, а какие близки, и открыть вакансию на getmatch.ru.</span></figcaption>
+    <details class="demo-video">
+      <summary><span class="l en">Watch the recorded video</span><span class="l ru">Смотреть запись</span></summary>
     <div class="l en"><video controls muted playsinline preload="none" poster="/static/demo-en.jpg?v=2" width="1280" height="720" aria-label="Demo: matching a resume to live roles and opening one on getmatch.ru"><source src="/static/demo-en.mp4?v=2" type="video/mp4"></video></div>
     <div class="l ru"><video controls muted playsinline preload="none" poster="/static/demo-ru.jpg?v=2" width="1280" height="720" aria-label="Демо: подбор под резюме по живой ленте и переход к вакансии на getmatch.ru"><source src="/static/demo-ru.mp4?v=2" type="video/mp4"></video></div>
-    <figcaption><span class="l en">One candidate, live feed: paste a profile, see which roles pass your conditions and which are close, open the role on getmatch.ru.</span><span class="l ru">Один кандидат, живая лента: вставить профиль, увидеть, какие роли проходят ваши условия, а какие близки, и открыть вакансию на getmatch.ru.</span></figcaption>
+    </details>
   </figure>
 
   <div class="visit-banner" id="visit-banner" role="status" hidden>
@@ -135,6 +140,10 @@
       </div>
     </div>
 
+    <div class="gm-root" id="surface" aria-live="off">
+      <noscript><p class="l en">The dashboard needs JavaScript. The MCP endpoint and catalog work without it.</p><p class="l ru">Дашборду нужен JavaScript. MCP-эндпоинт и каталог работают и без него.</p></noscript>
+    </div>
+
     <details class="box match" id="match">
       <summary><span class="l en">Match a resume to these vacancies</span><span class="l ru">Подобрать вакансии под резюме</span></summary>
       <form id="match-form" autocomplete="off">
@@ -151,10 +160,6 @@
       <div class="bench" id="bench" hidden></div>
       <ol class="match-list" id="match-list"></ol>
     </details>
-
-    <div class="gm-root" id="surface" aria-live="off">
-      <noscript><p class="l en">The dashboard needs JavaScript. The MCP endpoint and catalog work without it.</p><p class="l ru">Дашборду нужен JavaScript. MCP-эндпоинт и каталог работают и без него.</p></noscript>
-    </div>
 
     <section class="connect" id="connect" aria-labelledby="connect-title">
       <p class="eyebrow"><span class="l en">In your chat</span><span class="l ru">В вашем чате</span></p>
@@ -231,5 +236,6 @@
 <script src="/static/renderer.js"></script>
 <script src="/static/host-shim.js"></script>
 <script src="/static/app.js"></script>
+<script src="/static/walkthrough.js"></script>
 </body>
 </html>

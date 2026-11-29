@@ -211,12 +211,49 @@ body.gm-theme { background: var(--bg); color: var(--text); font: 16px/1.55 var(-
 .demo { margin: 0 0 40px; display: grid; gap: 10px; }
 .demo video { display: block; width: 100%; max-width: 100%; height: auto; aspect-ratio: 16 / 9; border: 1px solid var(--border); border-radius: var(--mctl-radius-md); background: var(--surface); }
 .demo figcaption { font-size: 13px; color: var(--text-3); }
+.demo-video summary { cursor: pointer; font-size: 13px; color: var(--text-2); }
+.demo-video[open] summary { margin-bottom: 10px; }
+/* Hero walkthrough: a chat played in a loop, built from the MCTL tokens above. */
+.walk { border: 1px solid var(--border); border-radius: var(--mctl-radius-lg); background: var(--surface); padding: 16px; min-height: 420px; display: grid; align-content: start; gap: 12px; }
+.walk-head { display: flex; gap: 8px; align-items: center; font: 500 11px/1 var(--mono); letter-spacing: 0.08em; text-transform: uppercase; color: var(--text-3); padding-bottom: 12px; border-bottom: 1px solid var(--border); }
+.walk-host { margin-left: auto; }
+.walk.stale .walk-dot { background: var(--text-3); }
+.walk.stale .walk-label { color: var(--warn-ink); }
+.walk-dot { width: 8px; height: 8px; border-radius: var(--mctl-radius-pill); background: var(--accent); }
+.walk-stage { display: grid; gap: 10px; }
+.walk-stage > * { opacity: 0; transform: translateY(6px); transition: opacity .4s ease, transform .4s ease; }
+.walk-stage > .on { opacity: 1; transform: none; }
+.walk-msg.me { justify-self: end; max-width: 80%; background: var(--text); color: var(--bg); border-radius: var(--mctl-radius-xl); border-bottom-right-radius: var(--mctl-radius-sm); padding: 10px 14px; font-size: 14px; line-height: 1.5; }
+.walk-tool { font: 400 12px/1.4 var(--mono); color: var(--text-3); }
+.walk-card { border: 1px solid var(--border); border-radius: var(--mctl-radius-md); background: var(--surface-2); padding: 10px 14px; display: grid; gap: 3px; }
+.walk-card h3 { margin: 0 0 2px; font-size: 15px; font-weight: 600; color: var(--text); display: flex; flex-wrap: wrap; gap: 0 6px; align-items: baseline; }
+.walk-card h3 span { font-weight: 400; color: var(--text-2); }
+.walk-score { margin-left: auto; font: 500 12px var(--mono); color: var(--text-3); }
+.walk-reason { margin: 0; font-size: 13px; color: var(--text-2); }
+.walk-reason.ok::before { content: "+ "; color: var(--accent-ink); }
+.walk-reason.no::before { content: "− "; color: var(--text-3); }
+.walk-reason.unsure::before { content: "? "; color: var(--text-3); }
+.walk-go { justify-self: start; margin-top: 6px; font-size: 13px; font-weight: 600; color: var(--accent-ink); border: 1px solid var(--accent); border-radius: var(--mctl-radius-pill); padding: 3px 12px; text-decoration: none; }
+.walk.done .walk-card.pick { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.walk.done .walk-go { background: var(--accent); color: var(--accent-fg); }
+.walk-note { margin: 0; color: var(--text-2); font-size: 14px; }
+@media (prefers-reduced-motion: reduce) { .walk-stage > * { transition: none; } }
+@media (max-width: 600px) { .walk { min-height: 0; } .walk-msg.me { max-width: 100%; } }
 .connect-clients { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 24px; margin-top: 24px; }
 .connect-clients .box > h3 { margin: 0 0 4px; }
 .connect-clients .steps { grid-template-columns: 1fr; gap: 12px; }
 .connect-clients .steps > li { padding-top: 12px; }
 .connect-clients .steps > li::before { margin-bottom: 8px; }
 .steps > li.connect-auth b { color: var(--accent-ink); }
+/* Side by side, step N of each client sits on the same row: the boxes share the
+   parent's rows through subgrid, and the list's items become the box's grid items. */
+@supports (grid-template-rows: subgrid) {
+  @media (min-width: 720px) {
+    .connect-clients { grid-template-columns: 1fr 1fr; grid-template-rows: auto repeat(3, auto); column-gap: 40px; row-gap: 0; }
+    .connect-clients > .box { display: grid; grid-row: span 4; grid-template-rows: subgrid; row-gap: 12px; counter-reset: step; }
+    .connect-clients > .box > .steps { display: contents; }
+  }
+}
 .connect-note { margin: 20px 0 0; color: var(--text-2); line-height: 1.6; }
 .connect-note .preview-link { margin-left: 8px; }
 

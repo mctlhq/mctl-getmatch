@@ -574,7 +574,7 @@
   function showRole(id) {
     const card = renderer.reveal(id);
     if (!card) {
-      matchNote(tr("This role is not in the list below right now: a filter or the layout hides it. Clear the filters, or open it in the bot.", "Этой вакансии сейчас нет в списке ниже: её скрывает фильтр или раскладка. Сбросьте фильтры или откройте её в боте."));
+      matchNote(tr("This role is not in the list above right now: a filter or the layout hides it. Clear the filters, or open it in the bot.", "Этой вакансии сейчас нет в списке выше: её скрывает фильтр или раскладка. Сбросьте фильтры или откройте её в боте."));
       return;
     }
     card.classList.add("gm-reveal");
@@ -661,7 +661,7 @@
       const show = document.createElement("button");
       show.type = "button";
       show.className = "linkbtn match-show";
-      show.textContent = tr("Show in the list ↓", "Показать в списке ↓");
+      show.textContent = tr("Show in the list ↑", "Показать в списке ↑");
       show.addEventListener("click", () => showRole(m.id));
       // The role's own getmatch.ru page when its post linked one (same allowlist as the
       // cards), and no link otherwise: the bot chat has no public per-post links.
