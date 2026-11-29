@@ -12,6 +12,7 @@
   let shim = null;
   let shimReady = null;
   let mirroredOnHello = false;
+  let adminState = null; // last session seen, so the owner status line can be re-read in the new language
   try { if (localStorage.getItem("gm-lang") === "ru") lang = "ru"; } catch (_) { /* private mode */ }
   const renderer = GmA2UI.create($("surface"), { lang, onError: (e) => console.warn("[a2ui]", e.code, e.message) });
   function setLang(l) {
@@ -24,6 +25,7 @@
     setPlaceholder();
     if (typeof setMatchPlaceholder === "function" && $("match-input")) setMatchPlaceholder();
     if (shim) shim.contextChanged();
+    if (adminState) renderAdmin(adminState);
   }
   setLang(lang);
   $("lang-toggle").addEventListener("click", () => setLang(lang === "ru" ? "en" : "ru"));
@@ -157,6 +159,7 @@
   }
   // ---- owner controls: /share and /unshare as buttons ---------------------------------
   function renderAdmin(m) {
+    adminState = m;
     const admin = !!(m && m.user && m.user.admin);
     $("admin-bar").hidden = !admin;
     if (!admin) return;
@@ -246,11 +249,11 @@
   // The server ranks with fixed rules and returns reasons; they are shown as
   // text, never markup. Each reason comes in English and Russian.
   const SAMPLE = {
-    en: "Senior Python developer, 6 years. FastAPI, Django, PostgreSQL, Kafka, Redis, Docker, Kubernetes, CI/CD. Looking for remote or relocation, from 5000 EUR a month. English B2.",
-    ru: "Senior Python-разработчик, 6 лет. FastAPI, Django, PostgreSQL, Kafka, Redis, Docker, Kubernetes, CI/CD. Ищу удалёнку или релокацию, от 5000 EUR в месяц. Английский B2.",
+    en: "Senior Python developer, 6 years. FastAPI, Django, PostgreSQL, Kafka, Redis, Docker, Kubernetes, CI/CD. Looking for relocation, from 5000 EUR a month. English B2.",
+    ru: "Senior Python-разработчик, 6 лет. FastAPI, Django, PostgreSQL, Kafka, Redis, Docker, Kubernetes, CI/CD. Ищу релокацию, от 5000 EUR в месяц. Английский B2.",
   };
   function setMatchPlaceholder() {
-    $("match-input").placeholder = tr("Paste a resume, or just: Go, Kubernetes, Kafka, 7 years, remote, from 6000 EUR, English B2", "Вставьте резюме или просто: Go, Kubernetes, Kafka, 7 лет, удалёнка, от 6000 EUR, английский B2");
+    $("match-input").placeholder = tr("Paste a resume, or just: Go, Kubernetes, Kafka, 7 years, relocation, from 6000 EUR, English B2", "Вставьте резюме или просто: Go, Kubernetes, Kafka, 7 лет, релокация, от 6000 EUR, английский B2");
   }
   setMatchPlaceholder();
   function matchNote(text, err) { const n = $("match-note"); n.textContent = text || ""; n.classList.toggle("err", !!err); }
@@ -266,8 +269,8 @@
     if (p.relocation) bits.push(tr("relocation", "релокация"));
     if (p.english) bits.push("English " + p.english);
     matchNote(tr("Profile read as: ", "Профиль распознан как: ") + bits.join(" · ") + ". " +
-      (r.matches.length ? tr(`Top ${r.matches.length} of ${r.considered} vacancies.`, `Лучшие ${r.matches.length} из ${r.considered} вакансий.`)
-        : tr(`No vacancy among ${r.considered} shares a skill with this profile.`, `Ни одна из ${r.considered} вакансий не пересекается с профилем по навыкам.`)) +
+      (r.matches.length ? tr(`Top ${r.matches.length} of ${r.considered} vacancies posted in the last 12 months.`, `Лучшие ${r.matches.length} из ${r.considered} вакансий за последние 12 месяцев.`)
+        : tr(`No vacancy posted in the last 12 months (${r.considered}) shares a skill with this profile.`, `Ни одна из ${r.considered} вакансий за 12 месяцев не пересекается с профилем по навыкам.`)) +
       (r.feed && r.feed.status !== "ok" ? " " + tr("The feed is not up to date: these come from an older snapshot.", "Лента сейчас не обновляется: результаты по более старому снимку.") : ""));
     for (const m of r.matches) {
       const li = document.createElement("li");
@@ -288,6 +291,19 @@
       const title = document.createElement("div");
       title.className = "match-title";
       title.textContent = `${m.title} @ ${m.company}`;
+      const when = document.createElement("div");
+      when.className = "match-when";
+      const posted = Date.parse(m.date);
+      if (!Number.isNaN(posted)) {
+        const days = Math.floor((Date.now() - posted) / 86400000);
+        const day = new Date(posted).toLocaleDateString(lang === "ru" ? "ru-RU" : "en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
+        if (days <= 7) { const b = document.createElement("span"); b.className = "gm-meta gm-flag gm-flag-new"; b.textContent = tr("New", "Новая"); when.append(b, " "); }
+        when.append(tr("Posted ", "Опубликована ") + day);
+        if (m.deadline) {
+          const end = new Date(Date.parse(m.deadline)).toLocaleDateString(lang === "ru" ? "ru-RU" : "en-GB", { day: "numeric", month: "short", timeZone: "UTC" });
+          when.append(" · " + tr("apply by ", "отклик до ") + end);
+        }
+      }
       const reasons = document.createElement("div");
       reasons.className = "match-reasons";
       for (const x of m.reasons || []) {
@@ -296,7 +312,7 @@
         s.textContent = (lang === "ru" && x.textRu) || x.text;
         reasons.appendChild(s);
       }
-      body.append(title, reasons);
+      body.append(title, when, reasons);
       li.append(score, body);
       list.appendChild(li);
     }

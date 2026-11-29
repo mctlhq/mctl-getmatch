@@ -32,7 +32,14 @@ export interface Vacancy {
   english: string | null;
   tasks: string;
   about: string;
+  /** Earlier posts of the same role (same title and company) folded into this one. */
   reposts: number;
+  /** Date of the oldest post of this role; equals date when it was posted once. */
+  firstPosted: string;
+  /** Last day to apply, end of that day UTC, when a post names one ("заявки до 23 ноября"). */
+  deadline: string | null;
+  /** True for a hiring-campaign post ("Mayflower ищет Senior QA ...") rather than a vacancy card. */
+  campaign: boolean;
 }
 
 export type OtherCategory = "survey" | "promo" | "other";
@@ -152,6 +159,9 @@ export function parseVacancy(post: RawPost): Vacancy | null {
     tasks: "",
     about: "",
     reposts: 0,
+    firstPosted: post.date,
+    deadline: deadlineOf(text, post.date),
+    campaign: false,
   };
 
   const seen = new Set<string>();
@@ -208,6 +218,71 @@ export function parseVacancy(post: RawPost): Vacancy | null {
   return v;
 }
 
+const MONTHS: Array<[RegExp, number]> = [
+  [/^январ/, 0], [/^феврал/, 1], [/^март/, 2], [/^апрел/, 3], [/^ма[йя]/, 4], [/^июн/, 5],
+  [/^июл/, 6], [/^август/, 7], [/^сентябр/, 8], [/^октябр/, 9], [/^ноябр/, 10], [/^декабр/, 11],
+];
+const DEADLINE = /(?:заявк\S*|отклик\S*|подавайте|подать|приём|прием|принимаются)[^\n]{0,40}?(?:^|\s)до\s+(\d{1,2})\s+([а-яё]+)/i;
+
+/**
+ * "Заявки принимаются до 23 ноября" -> the end of 23 November UTC. The year is
+ * the post's, or the next one when that date would already be past at posting.
+ */
+export function deadlineOf(text: string, postDate: string): string | null {
+  const m = DEADLINE.exec(text);
+  if (!m) return null;
+  const day = Number(m[1]);
+  const month = MONTHS.find(([re]) => re.test(m[2]!.toLowerCase()))?.[1];
+  const posted = Date.parse(postDate);
+  if (month === undefined || day < 1 || day > 31 || Number.isNaN(posted)) return null;
+  let year = new Date(posted).getUTCFullYear();
+  if (Date.UTC(year, month, day, 23, 59, 59) < posted) year += 1;
+  const end = new Date(Date.UTC(year, month, day, 23, 59, 59));
+  if (end.getUTCDate() !== day) return null; // "31 февраля"
+  return end.toISOString().replace(/\.\d{3}Z$/, "Z");
+}
+
+// "Mayflower ищет Senior QA Full-stack: ..." / "... с опытом от 4 лет".
+const CAMPAIGN = /(?:^|[\n.!?]\s*)(\p{Lu}[\p{L}\p{N}.&'’-]*(?:\s\p{Lu}[\p{L}\p{N}.&'’-]*){0,2})\s+ищет\s+([^\n:;,.!?]{3,80}?)(?=\s*(?:[:;,.!?\n]|\s+с\s+опытом|\s+для\s|\s+в\s+команд|$))/u;
+const ROLE_WORD = /[A-Za-z]{2,}|разработчик|инженер|аналитик|тестировщик|руководител|архитектор|дизайнер|менеджер/i;
+const ENGLISH_ANY = /английск\S*\s+(?:от|не ниже|минимум)?\s*([ABC][12]\+?)/i;
+
+/**
+ * A hiring-campaign post names a role and a company in prose instead of the
+ * vacancy card format. Only the role, company, deadline and the yes/no facts
+ * are kept; the prose itself is dropped like every other non-card post.
+ */
+export function parseCampaign(post: RawPost): Vacancy | null {
+  const text = stripWrapper(post.text);
+  const m = CAMPAIGN.exec(text);
+  if (!m) return null;
+  const company = m[1]!.trim();
+  const title = m[2]!.replace(/\s+/g, " ").trim();
+  if (!ROLE_WORD.test(title) || /^(?:вас|тебя|вы|ты|людей|специалист\S*)$/i.test(title)) return null;
+  const english = ENGLISH_ANY.exec(text);
+  return {
+    id: post.id,
+    date: post.date,
+    title,
+    company,
+    salaryMin: null,
+    salaryMax: null,
+    currency: null,
+    location: "",
+    places: [],
+    format: "unknown",
+    relocation: /релокац|переезд/i.test(text),
+    stack: [],
+    english: english ? english[1]!.toUpperCase() : null,
+    tasks: "",
+    about: "",
+    reposts: 0,
+    firstPosted: post.date,
+    deadline: deadlineOf(text, post.date),
+    campaign: true,
+  };
+}
+
 export function classifyOther(text: string): OtherCategory {
   const t = stripWrapper(text).toLowerCase();
   if (/опрос|исследован|survey/.test(t)) return "survey";
@@ -215,9 +290,30 @@ export function classifyOther(text: string): OtherCategory {
   return "other";
 }
 
+/** One role at one company: what the bot reposts. */
+export function roleKey(v: Pick<Vacancy, "title" | "company">): string {
+  return [v.title, v.company].map((x) => x.toLowerCase().replace(/\s+/g, " ").trim()).join("|");
+}
+
 /**
- * Parses a page of posts. Reposts of the same vacancy (same title, company and
- * salary) collapse into the newest one with a repost counter.
+ * Folds an older post of the same role into the newer one kept on screen. The
+ * newer post's terms win; a campaign post borrows the card's details, which it
+ * never states itself. An older deadline only carries over if it was still
+ * ahead when the newer post went out.
+ */
+function fold(keep: Vacancy, older: Vacancy): void {
+  keep.reposts += 1 + older.reposts;
+  if (older.firstPosted < keep.firstPosted) keep.firstPosted = older.firstPosted;
+  if (keep.deadline === null && older.deadline !== null && older.deadline >= keep.date) keep.deadline = older.deadline;
+  if (keep.campaign && !older.campaign) {
+    const { id, date, reposts, firstPosted, deadline } = keep;
+    Object.assign(keep, older, { id, date, reposts, firstPosted, deadline, campaign: false });
+  }
+}
+
+/**
+ * Parses a page of posts. Every post of one role (same title and company)
+ * collapses into the newest, with a repost counter and the first post date.
  */
 export function parseFeed(posts: RawPost[]): ParsedFeed {
   const other: Record<OtherCategory, number> = { survey: 0, promo: 0, other: 0 };
@@ -225,14 +321,14 @@ export function parseFeed(posts: RawPost[]): ParsedFeed {
   const sorted = [...posts].sort((a, b) => b.id - a.id);
   for (const post of sorted) {
     if (typeof post.text !== "string" || post.text.trim() === "") continue;
-    const v = parseVacancy(post);
+    const v = parseVacancy(post) ?? parseCampaign(post);
     if (!v) {
       other[classifyOther(post.text)] += 1;
       continue;
     }
-    const key = [v.title, v.company, v.salaryMin, v.salaryMax, v.currency].join("|").toLowerCase();
+    const key = roleKey(v);
     const existing = byKey.get(key);
-    if (existing) existing.reposts += 1;
+    if (existing) fold(existing, v);
     else byKey.set(key, v);
   }
   return { vacancies: [...byKey.values()], other };

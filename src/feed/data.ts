@@ -35,5 +35,10 @@ export function feedSummary(s: FeedSnapshot): string {
     .sort((a, b) => a - b);
   const median = eur.length ? Math.round(eur[Math.floor(eur.length / 2)]!) : null;
   const stale = s.status === "stale" ? " The last refresh failed; figures are from " + s.fetchedAt + "." : "";
-  return `${n} vacancies from ${s.source}. Top stack: ${top.join(", ") || "n/a"}. Median salary ≈ ${median ?? "n/a"} EUR/month (fixed demo FX).${stale}`;
+  const now = Date.now();
+  const age = (v: { date: string }) => (now - Date.parse(v.date)) / 86_400_000;
+  const open = (v: { deadline: string | null }) => !(v.deadline && Date.parse(v.deadline) < now);
+  const fresh = s.vacancies.filter((v) => age(v) <= 30 && open(v)).length;
+  const week = s.vacancies.filter((v) => age(v) <= 7 && open(v)).length;
+  return `${n} vacancies from ${s.source}; ${fresh} posted in the last 30 days, ${week} in the last 7. Top stack: ${top.join(", ") || "n/a"}. Median salary ≈ ${median ?? "n/a"} EUR/month (fixed demo FX).${stale}`;
 }

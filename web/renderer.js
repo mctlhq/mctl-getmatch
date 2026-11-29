@@ -6,6 +6,13 @@
 
   const CATALOG_ID = "https://getmatch.mctl.ai/a2ui/v1/catalog.json";
   const SERIES = 3; // categorical slots that validate all-pairs in both schemes
+  // Freshness, by the newest post of a role. The list shows "current" roles and
+  // keeps the rest one click away; metrics and charts describe the last year.
+  const NEW_DAYS = 7;
+  const CURRENT_DAYS = 30;
+  const MARKET_DAYS = 365;
+  const DAY = 86400000;
+  const BOT_URL = "https://t.me/g_jobbot";
 
   const I18N = {
     en: {
@@ -20,6 +27,10 @@
       from: "from", upTo: "up to", perMonth: "/mo", vacancies: "vacancies", yes: "yes", no: "no",
       ago: { m: "min ago", h: "h ago", d: "d ago" }, salaryAxis: "€/month, approx.",
       prev: "Previous", next: "Next", of: "of", page: "Vacancies page", posted: "Posted",
+      isNew: "New", closed: "Closed", campaign: "Hiring campaign", applyBy: "Apply by", left: "d left",
+      since: "since", older: "older", showOlder: "Show older vacancies", hideOlder: "Hide older vacancies",
+      noCurrent: "Nothing posted in the last 30 days.", openBot: "Open in @g_jobbot",
+      currentNote: "posted in the last 30 days",
     },
     ru: {
       loading: "Загружаю ленту…",
@@ -33,6 +44,10 @@
       from: "от", upTo: "до", perMonth: "/мес", vacancies: "вакансий", yes: "да", no: "нет",
       ago: { m: "мин назад", h: "ч назад", d: "дн назад" }, salaryAxis: "€/мес, примерно",
       prev: "Назад", next: "Дальше", of: "из", page: "Страница вакансий", posted: "Опубликовано",
+      isNew: "Новая", closed: "Закрыта", campaign: "Кампания найма", applyBy: "Отклик до", left: "дн осталось",
+      since: "с", older: "старше", showOlder: "Показать более старые", hideOlder: "Скрыть более старые",
+      noCurrent: "За последние 30 дней новых вакансий нет.", openBot: "Открыть в @g_jobbot",
+      currentNote: "опубликованы за последние 30 дней",
     },
   };
   const SYM = { RUB: "₽", EUR: "€", USD: "$" };
@@ -105,6 +120,25 @@
   }
   const ci = (a, b) => str(a).toLowerCase().includes(str(b).toLowerCase());
 
+  function ageDays(v, now) {
+    const ms = Date.parse(str(v.date));
+    return Number.isNaN(ms) ? Infinity : (now - ms) / DAY;
+  }
+  function isClosed(v, now) {
+    const d = Date.parse(str(v.deadline));
+    return !Number.isNaN(d) && d < now;
+  }
+  /** "new" (a week), "current" (a month), or "archive" (older, or past its deadline). */
+  function freshness(v, now) {
+    if (isClosed(v, now)) return "archive";
+    const a = ageDays(v, now);
+    return a <= NEW_DAYS ? "new" : a <= CURRENT_DAYS ? "current" : "archive";
+  }
+  /** The roles market figures describe: posted within a year and still open. */
+  function inMarket(v, now) {
+    return ageDays(v, now) <= MARKET_DAYS && !isClosed(v, now);
+  }
+
   function applyFilters(vacancies, f, fx) {
     return vacancies.filter((v) => {
       if (f.stack && f.stack.length) {
@@ -165,6 +199,8 @@
     const pct = (k) => (vac.length ? Math.round((100 * k) / vac.length) + "%" : "—");
     switch (name) {
       case "count": return fmtN(vac.length);
+      case "newThisWeek": { const now = Date.now(); return fmtN(vac.filter((v) => freshness(v, now) === "new").length); }
+      case "openNow": { const now = Date.now(); return fmtN(vac.filter((v) => freshness(v, now) !== "archive").length); }
       case "companies": return fmtN(new Set(vac.map((v) => v.company)).size);
       case "medianSalaryEUR": { const m = median(vac.map((v) => salaryEUR(v, fx)).filter((x) => x !== null)); return m === null ? "—" : "€" + fmtN(m); }
       case "medianSalaryRUB": { const m = median(vac.filter((v) => v.currency === "RUB").map(salaryNative).filter((x) => x !== null)); return m === null ? "—" : fmtN(m) + " ₽"; }
@@ -192,6 +228,13 @@
     const min = Math.max(0, ((now || Date.now()) - ms) / 60000);
     if (min < 60) return Math.max(1, Math.round(min)) + " " + t.ago.m;
     if (min < 2880) return Math.round(min / 60) + " " + t.ago.h;
+    return dayText(date, lang, now);
+  }
+
+  /** "20 Nov", or "20 Nov 2024" outside the current year; UTC, like the tooltips. */
+  function dayText(date, lang, now) {
+    const ms = Date.parse(date);
+    if (Number.isNaN(ms)) return "";
     const d = new Date(ms);
     const sameYear = d.getUTCFullYear() === new Date(now || Date.now()).getUTCFullYear();
     return d.toLocaleDateString(lang === "ru" ? "ru-RU" : "en-GB", sameYear ? { day: "numeric", month: "short", timeZone: "UTC" } : { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
@@ -223,6 +266,7 @@
     let lang = options.lang === "ru" ? "ru" : "en";
     let local = {}; // viewer-local filters from FilterBar chips (not saved)
     let pages = {}; // viewer-local page per VacancyList id (not saved); filters reset it
+    let older = {}; // viewer-local: VacancyList ids showing roles older than CURRENT_DAYS
     let tip = null;
 
     function error(code, message, surfaceId) {
@@ -256,7 +300,7 @@
       render();
     }
 
-    function reset() { surfaces.clear(); local = {}; pages = {}; render(); }
+    function reset() { surfaces.clear(); local = {}; pages = {}; older = {}; render(); }
     function setLang(l) { lang = l === "ru" ? "ru" : "en"; render(); }
 
     function text(v, data) {
@@ -311,7 +355,11 @@
       const vac = applyFilters(all, filters, data.fx || {});
       if (ui.sort === "salary") vac.sort((a, b) => (salaryEUR(b, data.fx) ?? -1) - (salaryEUR(a, data.fx) ?? -1));
       else vac.sort((a, b) => (str(a.date) < str(b.date) ? 1 : -1));
-      const ctx = { s, data, vac, all, known, seen: new Set() };
+      const now = Date.now();
+      // Metrics, charts and filter chips describe the last year; the list decides its own window.
+      const market = vac.filter((v) => inMarket(v, now));
+      const allMarket = all.filter((v) => inMarket(v, now));
+      const ctx = { s, data, vac, market, all: allMarket, known, now, seen: new Set() };
       const root = s.components.get("root");
       if (root) host.appendChild(node(root, ctx));
     }
@@ -331,7 +379,8 @@
 
     function build(c, ctx) {
       const t = I18N[lang];
-      const { data, vac, known } = ctx;
+      const { data, known } = ctx;
+      const vac = ctx.market;
       switch (c.component) {
         case "Column":
         case "Row": {
@@ -381,7 +430,8 @@
     }
 
     function bars(c, ctx) {
-      const { data, vac, known } = ctx;
+      const { data, known } = ctx;
+      const vac = ctx.market;
       const vertical = c.orientation === "vertical";
       const n = el("figure", "gm-bars " + (vertical ? "vertical" : "horizontal") + " size-" + (c.size || "m"));
       const title = text(c.title, data);
@@ -408,7 +458,8 @@
 
     function histogram(c, ctx) {
       const t = I18N[lang];
-      const { data, vac, known } = ctx;
+      const { data, known } = ctx;
+      const vac = ctx.market;
       const n = el("figure", "gm-hist size-" + (c.size || "m"));
       const title = text(c.title, data);
       if (title) n.appendChild(el("figcaption", "gm-chart-title", title));
@@ -425,11 +476,14 @@
       const slot = (k) => { const i = groups.indexOf(k); return i >= 0 ? i + 1 : 0; };
       const sorted = pts.map((p) => p.e).sort((a, b) => a - b);
       const top = sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * 0.95))];
-      const bins = c.bins || 8;
-      const step = Math.max(250, Math.ceil(top / bins / 250) * 250);
+      // Round steps (€0.5k, 1k, 2k, 2.5k, 5k…) so every bin edge is a readable label.
+      const want = c.bins || 8;
+      const step = [500, 1000, 2000, 2500, 5000, 10000, 20000].find((x) => top / x <= want - 1) || 50000;
+      const firstBin = Math.floor(sorted[0] / step);
+      const bins = Math.max(2, Math.min(want, Math.floor(top / step) + 2 - firstBin));
       const cells = Array.from({ length: bins }, () => new Map());
       for (const p of pts) {
-        const i = Math.min(bins - 1, Math.floor(p.e / step));
+        const i = Math.max(0, Math.min(bins - 1, Math.floor(p.e / step) - firstBin));
         const g = slot(by(p.v));
         cells[i].set(g, (cells[i].get(g) || 0) + 1);
       }
@@ -454,10 +508,11 @@
           seg.style.flexGrow = String(k);
           stack.appendChild(seg);
         }
-        const lo = i * step, hi = (i + 1) * step;
-        const range = i === bins - 1 ? `€${(lo / 1000).toFixed(1)}k+` : `€${(lo / 1000).toFixed(1)}–${(hi / 1000).toFixed(1)}k`;
+        const lo = (i + firstBin) * step, hi = lo + step;
+        const k = (x) => (x / 1000).toLocaleString("en-GB", { maximumFractionDigits: 1 }) + "k";
+        const range = i === bins - 1 ? `€${k(lo)}+` : `€${k(lo)}–${k(hi)}`;
         attachTip(col, `${range}: ${total} ${t.vacancies}`);
-        col.append(el("span", "gm-hist-n", total || ""), stack, el("span", "gm-hist-x", i % 2 === 0 ? `${(lo / 1000).toFixed(0)}k` : ""));
+        col.append(el("span", "gm-hist-n", total || ""), stack, el("span", "gm-hist-x", i === bins - 1 ? k(lo) + "+" : k(lo)));
         plot.appendChild(col);
       });
       n.appendChild(plot);
@@ -484,20 +539,33 @@
 
     function list(c, ctx) {
       const t = I18N[lang];
-      const { data, vac, known } = ctx;
+      const { data, vac, known, now } = ctx;
       const layout = ["cards", "table", "compact"].includes(c.layout) ? c.layout : "cards";
       const fields = arr(c.fields).length ? arr(c.fields) : ["company", "salary", "location", "stack"];
       const n = el("section", "gm-list layout-" + layout);
       n.dataset.gmList = str(c.id);
+      // Current roles first; older ones (or past their deadline) only on request.
+      const current = vac.filter((v) => freshness(v, now) !== "archive");
+      const archived = vac.filter((v) => freshness(v, now) === "archive");
+      const showOlder = !!older[c.id];
+      const rows = showOlder ? current.concat(archived) : current;
       const title = text(c.title, data);
-      if (title) { const h = el("h3", "gm-card-title", title); h.appendChild(el("span", "gm-count", known ? ` ${vac.length}` : "")); n.appendChild(h); }
+      if (title) {
+        const h = el("h3", "gm-card-title", title);
+        if (known) {
+          h.appendChild(el("span", "gm-count", ` ${current.length}`));
+          h.appendChild(el("span", "gm-list-note", " " + t.currentNote));
+        }
+        n.appendChild(h);
+      }
       if (!known) { n.appendChild(el("div", "gm-empty", "—")); return n; }
-      const pg = pageOf(vac, c.limit || 24, pages[c.id]);
+      const pg = pageOf(rows, c.limit || 24, pages[c.id]);
       const shown = pg.rows;
-      if (!shown.length) { n.appendChild(el("div", "gm-empty", t.none)); return n; }
+      pager(n, c, pg, rows.length, "top");
+      if (!shown.length) n.appendChild(el("div", "gm-empty", vac.length ? t.noCurrent : t.none));
       // Every row shows when it was posted, whether or not "date" is a chosen field.
       const withDate = fields.includes("date") ? fields : fields.concat("date");
-      if (layout === "table") {
+      if (shown.length && layout === "table") {
         const wrap = el("div", "gm-table-wrap");
         const table = el("table", "gm-table");
         const head = el("tr");
@@ -506,8 +574,11 @@
         const thead = el("thead"); thead.appendChild(head); table.appendChild(thead);
         const tbody = el("tbody");
         for (const v of shown) {
-          const tr = el("tr");
-          tr.appendChild(el("td", "gm-role", v.title));
+          const fr = freshness(v, now);
+          const tr = el("tr", fr === "archive" ? "gm-archived" : "");
+          const role = el("td", "gm-role", v.title);
+          badges(v, fr, now).forEach((b) => role.appendChild(b));
+          tr.appendChild(role);
           for (const f of withDate.filter((f) => f !== "tasks" && f !== "about")) {
             const td = el("td", f === "date" ? "gm-nowrap" : "", field(v, f));
             if (f === "date") td.title = str(v.date).slice(0, 16).replace("T", " ") + " UTC";
@@ -516,45 +587,103 @@
           tbody.appendChild(tr);
         }
         table.appendChild(tbody); wrap.appendChild(table); n.appendChild(wrap);
-        pager(n, c, pg, vac.length);
-        return n;
+      } else if (shown.length) {
+        const grid = el("div", "gm-vac-grid");
+        for (const v of shown) grid.appendChild(card(v, fields, withDate, layout, now));
+        n.appendChild(grid);
       }
-      const grid = el("div", "gm-vac-grid");
-      for (const v of shown) {
-        const card = el("article", "gm-vac");
-        card.appendChild(el("h4", "gm-vac-title", v.title));
-        const meta = el("div", "gm-vac-meta");
-        for (const f of withDate) {
-          if (layout === "compact" && (f === "tasks" || f === "about")) continue;
-          const val = field(v, f);
-          if (!val || (f === "english" && !v.english)) continue;
-          if (f === "tasks" || f === "about") { card.appendChild(el("p", "gm-vac-text", val)); continue; }
-          if (f === "stack") { const chips = el("div", "gm-chips"); for (const s of arr(v.stack).slice(0, 8)) chips.appendChild(el("span", "gm-chip", s)); card.appendChild(chips); continue; }
-          const item = el("span", "gm-meta gm-meta-" + f, val);
-          item.title = f === "date" ? t.posted + ": " + str(v.date).slice(0, 16).replace("T", " ") + " UTC" : t.fields[f];
-          meta.appendChild(item);
-        }
-        if (v.relocation && !fields.includes("relocation")) meta.appendChild(el("span", "gm-meta gm-badge", t.relocation));
-        if (v.reposts > 0) meta.appendChild(el("span", "gm-meta gm-muted", `${t.reposts} ${v.reposts + 1}×`));
-        card.insertBefore(meta, card.children[1] || null);
-        grid.appendChild(card);
+      pager(n, c, pg, rows.length, "bottom");
+      if (archived.length) {
+        const b = el("button", "gm-fchip gm-older", showOlder ? t.hideOlder : `${t.showOlder} (${archived.length})`);
+        b.type = "button";
+        b.setAttribute("aria-expanded", String(showOlder));
+        b.addEventListener("click", () => { older[c.id] = !showOlder; pages[c.id] = 0; render(); });
+        n.appendChild(b);
       }
-      n.appendChild(grid);
-      pager(n, c, pg, vac.length);
       return n;
     }
 
-    function pager(n, c, pg, total) {
+    /** Status chips for one role: new, deadline or closed, hiring campaign. */
+    function badges(v, fr, now) {
+      const t = I18N[lang];
+      const out = [];
+      const closed = isClosed(v, now);
+      if (closed) out.push(el("span", "gm-meta gm-flag gm-flag-closed", t.closed));
+      else if (fr === "new") out.push(el("span", "gm-meta gm-flag gm-flag-new", t.isNew));
+      if (!closed && str(v.deadline)) {
+        const end = Date.parse(v.deadline);
+        const left = Math.max(0, Math.ceil((end - now) / DAY));
+        out.push(el("span", "gm-meta gm-flag gm-flag-deadline", `${t.applyBy} ${dayText(v.deadline, lang, now)} · ${left} ${t.left}`));
+      }
+      if (v.campaign) out.push(el("span", "gm-meta gm-flag", t.campaign));
+      return out;
+    }
+
+    /** "posted 3× since 12 Mar": the bot kept reposting this role. */
+    function repostNote(v) {
+      if (!(v.reposts > 0)) return null;
+      const t = I18N[lang];
+      const first = Date.parse(str(v.firstPosted));
+      const since = !Number.isNaN(first) && v.firstPosted !== v.date ? ` ${t.since} ${dayText(v.firstPosted, lang)}` : "";
+      return el("span", "gm-meta gm-muted", `${t.reposts} ${v.reposts + 1}×${since}`);
+    }
+
+    function card(v, fields, withDate, layout, now) {
+      const t = I18N[lang];
+      const fr = freshness(v, now);
+      const node = el("article", "gm-vac" + (fr === "archive" ? " gm-archived" : ""));
+      node.appendChild(el("h4", "gm-vac-title", v.title));
+      const meta = el("div", "gm-vac-meta");
+      badges(v, fr, now).forEach((b) => meta.appendChild(b));
+      for (const f of withDate) {
+        if (layout === "compact" && (f === "tasks" || f === "about")) continue;
+        const val = field(v, f);
+        // A fact the post does not state is left out, not shown as "n/a".
+        if (!val || val === t.unknown || (f === "english" && !v.english)) continue;
+        if (f === "tasks" || f === "about") { node.appendChild(el("p", "gm-vac-text", val)); continue; }
+        if (f === "stack") {
+          const chips = el("div", "gm-chips");
+          const st = arr(v.stack);
+          for (const x of st.slice(0, 6)) chips.appendChild(el("span", "gm-chip", x));
+          if (st.length > 6) { const more = el("span", "gm-chip gm-muted", `+${st.length - 6}`); more.title = st.slice(6).join(", "); chips.appendChild(more); }
+          node.appendChild(chips);
+          continue;
+        }
+        const item = el("span", "gm-meta gm-meta-" + f, val);
+        item.title = f === "date" ? t.posted + ": " + str(v.date).slice(0, 16).replace("T", " ") + " UTC" : t.fields[f];
+        meta.appendChild(item);
+      }
+      if (v.relocation && !fields.includes("relocation")) meta.appendChild(el("span", "gm-meta gm-badge", t.relocation));
+      const rn = repostNote(v);
+      if (rn) meta.appendChild(rn);
+      node.insertBefore(meta, node.children[1] || null);
+      const foot = el("div", "gm-vac-foot");
+      const a = el("a", "gm-cta", t.openBot + " ↗");
+      a.href = BOT_URL; a.target = "_blank"; a.rel = "noopener noreferrer";
+      foot.appendChild(a);
+      node.appendChild(foot);
+      return node;
+    }
+
+    function pager(n, c, pg, total, pos) {
       if (pg.pages < 2) return;
       const t = I18N[lang];
-      const nav = el("nav", "gm-pager");
+      const nav = el("nav", "gm-pager gm-pager-" + pos);
       nav.setAttribute("aria-label", t.page);
+      const sel = '[data-gm-list="' + c.id + '"] .gm-pager-' + pos;
       const go = (p) => {
+        const before = nav.getBoundingClientRect().top;
         pages[c.id] = p;
         render();
-        // Keep the list's top in view when the new page is shorter or the list scrolled away.
-        const top = host.querySelector('[data-gm-list="' + c.id + '"]');
-        if (top && top.getBoundingClientRect().top < 0) top.scrollIntoView({ block: "start" });
+        const list = host.querySelector('[data-gm-list="' + c.id + '"]');
+        if (pos === "top") {
+          // Keep the top pager under the pointer, so Previous/Next can be clicked again in place.
+          const again = host.querySelector(sel);
+          if (again) window.scrollBy(0, again.getBoundingClientRect().top - before);
+        } else if (list && list.getBoundingClientRect().top < 0) {
+          // From the bottom pager, start reading the new page at its head.
+          list.scrollIntoView({ block: "start" });
+        }
       };
       const btn = (label, p, disabled) => {
         const b = el("button", "gm-fchip", label);
@@ -614,5 +743,5 @@
     return { process, reset, setLang, render, state: () => surfaces };
   }
 
-  globalThis.GmA2UI = { create, CATALOG_ID, _test: { applyFilters, groupCounts, metric, salaryEUR, ptrSet, ptrGet, postedText, pageOf } };
+  globalThis.GmA2UI = { create, CATALOG_ID, _test: { applyFilters, groupCounts, metric, salaryEUR, ptrSet, ptrGet, postedText, pageOf, freshness, inMarket } };
 })();

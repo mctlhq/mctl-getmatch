@@ -3,10 +3,13 @@ import assert from "node:assert/strict";
 import type { Vacancy } from "../src/feed/parse.ts";
 import { rank, readProfile } from "../src/match/rank.ts";
 
+// Relative to the clock: rank() only considers the last 12 months.
+const RECENT = new Date(Date.now() - 86_400_000).toISOString();
+
 function vac(id: number, title: string, stack: string[], extra: Partial<Vacancy> = {}): Vacancy {
   return {
-    id, date: "2026-11-01", title, company: `Co${id}`, salaryMin: null, salaryMax: null, currency: null,
-    location: "", places: [], format: "unknown", relocation: false, stack, english: null, tasks: "", about: "", reposts: 0, ...extra,
+    id, date: RECENT, title, company: `Co${id}`, salaryMin: null, salaryMax: null, currency: null,
+    location: "", places: [], format: "unknown", relocation: false, stack, english: null, tasks: "", about: "", reposts: 0, firstPosted: "2026-11-01T00:00:00Z", deadline: null, campaign: false, ...extra,
   };
 }
 
@@ -77,4 +80,23 @@ test("an empty feed is reported as unread, not as no matches", () => {
   const r = rank([], "Go");
   assert.equal(r.considered, 0);
   assert.equal(r.matches.length, 0);
+});
+
+test("rank: only the last 12 months and open roles are ranked", () => {
+  const now = Date.parse("2026-11-29T12:00:00Z");
+  const feed = [
+    vac(1, "Go developer", ["Go"], { date: "2026-11-20T00:00:00Z" }),
+    vac(2, "Go developer", ["Go"], { date: "2024-02-01T00:00:00Z" }),
+    vac(3, "Go developer", ["Go"], { date: "2026-11-10T00:00:00Z", deadline: "2026-11-23T23:59:59Z" }),
+  ];
+  const r = rank(feed, "Go", 10, now);
+  assert.deepEqual(r.matches.map((m) => m.id), [1]);
+  assert.equal(r.considered, 1);
+  assert.equal(r.matches[0]!.date, "2026-11-20T00:00:00Z");
+});
+
+test("rank: an unstated format is not scored as 'not remote'", () => {
+  const now = Date.parse("2026-11-29T12:00:00Z");
+  const r = rank([vac(1, "Go developer", ["Go"], { date: "2026-11-20T00:00:00Z", format: "unknown" })], "Go, remote", 10, now);
+  assert.ok(!r.matches[0]!.reasons.some((x) => x.kind === "format"));
 });
