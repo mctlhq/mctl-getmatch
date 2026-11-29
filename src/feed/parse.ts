@@ -24,6 +24,8 @@ export interface Vacancy {
   salaryMax: number | null;
   currency: Currency | null;
   location: string;
+  /** Normalised places for grouping: city or country, no metro, no country suffix. */
+  places: string[];
   format: WorkFormat;
   relocation: boolean;
   stack: string[];
@@ -46,6 +48,31 @@ const WRAPPER = /<\/?telegram-content(?:\s+[\w:-]+(?:="[^"]*")?)*\s*>/g;
 
 export function stripWrapper(text: string): string {
   return text.replace(WRAPPER, "").trim();
+}
+
+// Spelling variants seen in the feed, mapped to one form.
+const SPELLING: Array<[RegExp, string]> = [
+  [/Лимасол/g, "Лимассол"],
+  [/Объединенные Арабские Эмираты|Объединённые Арабские Эмираты/g, "ОАЭ"],
+];
+
+export function fixSpelling(s: string): string {
+  return SPELLING.reduce((acc, [re, to]) => acc.replace(re, to), s).replace(/\s+/g, " ").trim();
+}
+
+/**
+ * "Москва (м. Парк культуры), Лимассол (Кипр), Сербия" -> ["Москва", "Лимассол", "Сербия"].
+ * Metro stations and country suffixes are dropped so one city counts once.
+ */
+export function normalizePlaces(location: string): string[] {
+  const out: string[] = [];
+  for (const part of fixSpelling(location).split(/[,;]/)) {
+    const place = part.replace(/\([^)]*\)/g, "").replace(/\s+/g, " ").trim();
+    if (!place) continue;
+    const canon = place.charAt(0).toUpperCase() + place.slice(1);
+    if (!out.some((p) => p.toLowerCase() === canon.toLowerCase())) out.push(canon);
+  }
+  return out;
 }
 
 const TITLE_LINE = /^(.{2,160}?)\s+@\s+(.{1,80})$/;
@@ -113,6 +140,7 @@ export function parseVacancy(post: RawPost): Vacancy | null {
     salaryMax: null,
     currency: null,
     location: "",
+    places: [],
     format: "unknown",
     relocation: /\[relocat/i.test(first),
     stack: [],
@@ -146,7 +174,8 @@ export function parseVacancy(post: RawPost): Vacancy | null {
       continue;
     }
     if (line.startsWith("📍")) {
-      v.location = line.replace("📍", "").trim();
+      v.location = fixSpelling(line.replace("📍", "").trim());
+      v.places = normalizePlaces(v.location);
       continue;
     }
     if (line.startsWith("🏢")) {

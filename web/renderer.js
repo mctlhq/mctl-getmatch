@@ -131,7 +131,12 @@
     for (const v of vacancies) {
       switch (dataset) {
         case "byStack": for (const s of arr(v.stack)) add(str(s)); break;
-        case "byLocation": add(str(v.location).split(/[,;]/)[0].trim() || t.unknown); break;
+        case "byLocation": {
+          const places = arr(v.places).map(str).filter(Boolean);
+          if (places.length) for (const p of places) add(p);
+          else add(str(v.location).split(/[,;]/)[0].trim() || t.unknown);
+          break;
+        }
         case "byCompany": add(str(v.company) || t.unknown); break;
         case "byFormat": add(t.formats[v.format] || t.unknown); break;
         case "byCurrency": add(v.currency || t.unknown); break;
