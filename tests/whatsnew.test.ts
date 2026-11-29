@@ -6,6 +6,7 @@ import { SurfaceStore } from "../src/a2ui/surfaces.ts";
 import { loadConfig } from "../src/config.ts";
 import { FeedStore, type FeedSnapshot } from "../src/feed/store.ts";
 import { feedData } from "../src/feed/data.ts";
+import { COVERAGE } from "../src/mcp/coverage.ts";
 import { WHATS_NEW_URI, resolveSince, resourceIds, whatsNew, whatsNewText } from "../src/feed/whatsnew.ts";
 import { watchNewRoles } from "../src/mcp/server.ts";
 import { createApp } from "../src/server.ts";
@@ -158,12 +159,15 @@ test("MCP: jobfeed_whats_new over HTTP, and a listen subscription hears a new ro
     assert.ok(!res.isError);
     const sc = res.structuredContent as { state: string; roles: Array<{ score: number }> };
     assert.equal(sc.state, "ok");
+    assert.equal((res.structuredContent as { coverage?: string }).coverage, COVERAGE);
+    assert.ok((res.content as Array<{ text: string }>)[0]!.text.includes(COVERAGE));
     for (const v of sc.roles) assert.ok(v.score >= 1);
     const bad = await client.callTool({ name: "jobfeed_whats_new", arguments: { since: "2999-01-01" } });
     assert.equal(bad.isError, true);
 
     const read = await client.readResource({ uri: WHATS_NEW_URI });
     assert.equal(read.contents[0]?.mimeType, "application/json");
+    assert.equal((JSON.parse((read.contents[0] as { text: string }).text) as { coverage?: string }).coverage, COVERAGE);
 
     const heard = new Promise<string>((resolve) => {
       client.setNotificationHandler("notifications/resources/updated", (n) => resolve(n.params.uri));

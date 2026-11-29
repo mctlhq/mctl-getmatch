@@ -18,6 +18,7 @@ body.gm-theme { margin: 0; background: transparent; color: var(--text); }
 .app-suggest { display: flex; flex-wrap: wrap; gap: 6px; margin: -2px 0 10px; }
 .app-suggest button { font: 12px var(--font); border: 1px solid var(--border); background: var(--surface); color: var(--text); border-radius: 999px; padding: 4px 10px; cursor: pointer; }
 .app-suggest button:hover { border-color: var(--accent); }
+.app-coverage { font: 12px/1.4 var(--font); color: var(--text-2); margin: 10px 0 0; }
 </style>
 </head>
 <body class="gm-theme gm-embed">
@@ -29,6 +30,7 @@ body.gm-theme { margin: 0; background: transparent; color: var(--text); }
   <div class="app-note" id="note" role="status"></div>
   <div class="app-suggest" id="suggest" hidden></div>
   <div class="gm-root" id="surface"></div>
+  <p class="app-coverage"><span class="l en">A sample: only what the Telegram bot @g_jobbot sent to one chat, not the full getmatch.ru catalog.</span><span class="l ru">Это выборка: только то, что Telegram-бот @g_jobbot прислал в один чат, а не весь каталог getmatch.ru.</span></p>
 </div>
 <script>/*INLINE:renderer.js*/</script>
 <script>/*INLINE:mcp-app.js*/</script>

@@ -7,6 +7,7 @@ import { loadConfig } from "../src/config.ts";
 import { FeedStore } from "../src/feed/store.ts";
 import { createApp } from "../src/server.ts";
 import { fixturePosts, ScriptedSource } from "./helpers.ts";
+import { COVERAGE } from "../src/mcp/coverage.ts";
 
 let server: Server;
 let base = "";
@@ -104,6 +105,15 @@ test("MCP: tools take no peer, render the ui:// view and apply edits", async () 
     const mr = matched.structuredContent as { considered: number; feed?: { status: string }; matches: Array<{ matched: string[] }> };
     assert.ok(mr.considered > 0 && mr.feed?.status);
     for (const m of mr.matches) assert.ok(m.matched.length > 0);
+    // Every answer that lists or counts roles says the feed is a sample.
+    const covered = (r: unknown, what: string) => {
+      const a = r as { content: Array<{ text: string }>; structuredContent: { coverage?: string } };
+      assert.ok(a.content[0]!.text.includes(COVERAGE), `${what} text`);
+      assert.equal(a.structuredContent.coverage, COVERAGE, `${what} structuredContent`);
+    };
+    assert.match(COVERAGE, /sample[\s\S]*not the full getmatch\.ru catalog/);
+    assert.ok(client.getInstructions()?.includes(COVERAGE), "instructions");
+    covered(matched, "match");
 
     // Short, neutral tool descriptions: ChatGPT's tool classifier flagged the full
     // component spec as "Suspicious Instruction"; the spec is served by /help instead.
@@ -117,6 +127,7 @@ test("MCP: tools take no peer, render the ui:// view and apply edits", async () 
     const help = await client.callTool({ name: "jobfeed_edit_dashboard", arguments: { dashboard_id: "m:00000000000000000000000000000000", command: "/help" } });
     assert.match((help.content as Array<{ text: string }>)[0]!.text, /Component catalog[\s\S]*ui\.filters keys/, "/help carries the component reference");
     const stale = await client.readResource({ uri: "ui://mctl-jobfeed/dashboard-0123456789ab.html" });
+    assert.match((res.contents[0] as { text: string }).text, /class="app-coverage"[\s\S]*not the full getmatch\.ru catalog/, "the view says it too");
     assert.equal(stale.contents[0]?.uri, "ui://mctl-jobfeed/dashboard-0123456789ab.html");
     assert.equal(stale.contents[0]?.mimeType, "text/html;profile=mcp-app");
     assert.equal((stale.contents[0] as { text: string }).text, (res.contents[0] as { text: string }).text, "an earlier hashed URI serves the current view");
@@ -125,12 +136,14 @@ test("MCP: tools take no peer, render the ui:// view and apply edits", async () 
     const sc = shown.structuredContent as { dashboardId: string; version: string; a2ui: unknown[] };
     assert.match(sc.dashboardId, /^m:[0-9a-f]{32}$/);
     assert.equal(sc.a2ui.length, 1);
+    covered(shown, "dashboard");
 
     const same = await client.callTool({ name: "jobfeed_feed_dashboard", arguments: { dashboard_id: sc.dashboardId, since_version: sc.version } });
     assert.equal((same.structuredContent as { unchanged?: boolean }).unchanged, true);
 
     const edited = await client.callTool({ name: "jobfeed_edit_dashboard", arguments: { dashboard_id: sc.dashboardId, command: "/filter stack:Go" } });
     assert.ok(!edited.isError);
+    covered(edited, "edit");
     assert.notEqual((edited.structuredContent as { version: string }).version, sc.version);
 
     const bad = await client.callTool({ name: "jobfeed_edit_dashboard", arguments: { dashboard_id: sc.dashboardId, surface: { components: [{ id: "root", component: "Iframe" }], ui: {} } } });
