@@ -66,7 +66,7 @@ export function resolveSince(opts: { since?: string; days?: number }, now: numbe
   return now - Math.min(Math.max(days, 0), MAX_DAYS) * 86_400_000;
 }
 
-function salaryText(v: Vacancy): string | null {
+export function salaryText(v: Vacancy): string | null {
   if (!v.currency || (v.salaryMin === null && v.salaryMax === null)) return null;
   const f = (n: number) => n.toLocaleString("en-GB");
   const range = v.salaryMin !== null && v.salaryMax !== null ? `${f(v.salaryMin)}–${f(v.salaryMax)}` : v.salaryMin !== null ? `from ${f(v.salaryMin)}` : `up to ${f(v.salaryMax!)}`;
@@ -74,7 +74,7 @@ function salaryText(v: Vacancy): string | null {
 }
 
 /** Roles posted after sinceMs and not past a stated deadline, newest first; uncapped. */
-function freshVacancies(all: Vacancy[], sinceMs: number, now: number): Vacancy[] {
+export function freshVacancies(all: Vacancy[], sinceMs: number, now: number): Vacancy[] {
   return all
     .filter((v) => Date.parse(v.date) > sinceMs && !(v.deadline && Date.parse(v.deadline) < now))
     .sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : b.id - a.id));

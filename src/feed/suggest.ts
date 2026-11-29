@@ -26,7 +26,7 @@ const MIN_ROLES = 3;
 const MAX = 4;
 
 /** Same rule as the renderer: midpoint of the posted range, in EUR at the demo rates. */
-function salaryEUR(v: Vacancy): number | null {
+export function salaryEUR(v: Vacancy): number | null {
   if (!v.currency || (v.salaryMin === null && v.salaryMax === null)) return null;
   const mid = ((v.salaryMin ?? v.salaryMax)! + (v.salaryMax ?? v.salaryMin)!) / 2;
   const rate = FX_EUR[v.currency];

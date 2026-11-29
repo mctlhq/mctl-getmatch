@@ -1,6 +1,6 @@
 {
   "name": "mctl-getmatch",
-  "version": "0.12.0",
+  "version": "0.13.0",
   "private": true,
   "type": "module",
   "description": "Concept demo: a Telegram job feed rendered as an A2UI dashboard on the web and as an MCP App, editable by prompt.",
