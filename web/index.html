@@ -24,17 +24,22 @@
     <button class="btn" id="lang-toggle" type="button" aria-label="Switch language / Сменить язык">RU</button>
   </header>
   <p class="lead">
-    <span class="l en">The getmatch vacancy bot in Telegram, read live through an MCP connector and turned from a chat into a dashboard. The layout is an A2UI v1.0 description<span class="signed-out-only">: sign in and reshape it with a prompt or a slash command</span><span class="signed-in-only">: reshape it with a prompt or a slash command</span>, and every open tab follows.</span>
-    <span class="l ru">Бот вакансий getmatch в Telegram: лента читается вживую через MCP-коннектор и превращается из чата в дашборд. Раскладка описана в A2UI v1.0<span class="signed-out-only">. Войдите и перестройте её промптом или слэш-командой</span><span class="signed-in-only">. Перестройте её промптом или слэш-командой</span>, все открытые вкладки обновятся сразу.</span>
+    <span class="l en">The getmatch vacancy bot in Telegram, read live through an MCP connector and turned from a chat into a dashboard. The layout is an A2UI v1.0 description<span class="signed-out-only">: sign in and reshape it with a prompt or a slash command</span><span class="signed-in-only">: reshape it with a prompt or a slash command</span>.</span>
+    <span class="l ru">Бот вакансий getmatch в Telegram: лента читается вживую через MCP-коннектор и превращается из чата в дашборд. Раскладка описана в A2UI v1.0<span class="signed-out-only">. Войдите и перестройте её промптом или слэш-командой</span><span class="signed-in-only">. Перестройте её промптом или слэш-командой</span>.</span>
   </p>
 
-  <aside class="connect-banner" aria-labelledby="connect-title">
+  <details class="connect-banner">
+    <summary id="connect-title"><span class="l en">Get this same dashboard inside Claude or ChatGPT</span><span class="l ru">Этот же дашборд — прямо в Claude или ChatGPT</span></summary>
     <div class="connect-text">
-      <h2 id="connect-title"><span class="l en">Get this same dashboard inside Claude or ChatGPT</span><span class="l ru">Этот же дашборд — прямо в Claude или ChatGPT</span></h2>
       <p><span class="l en">Add a custom connector with the URL below (no sign-in needed), then ask “show the getmatch job feed dashboard”. The chat renders it as an MCP App, and the chat model edits it when you ask, e.g. “group salaries by currency”.</span><span class="l ru">Добавьте кастомный коннектор с этим URL (вход не нужен) и попросите «покажи дашборд вакансий getmatch». Чат отрисует его как MCP App, а править его будет сама модель чата по вашей просьбе, например «сгруппируй зарплаты по валютам».</span></p>
       <div class="copy"><code id="mcp-url">https://getmatch.mctl.ai/mcp</code><button class="btn primary" id="copy-mcp" type="button"><span class="l en">Copy URL</span><span class="l ru">Скопировать URL</span></button><a class="preview-link" href="#preview" id="preview-link"><span class="l en">See how it looks there →</span><span class="l ru">Как это выглядит там →</span></a></div>
     </div>
-  </aside>
+  </details>
+
+  <div class="visit-banner" id="visit-banner" role="status" hidden>
+    <span id="visit-text"></span>
+    <button class="btn" type="button" id="visit-close" aria-label="Close / Закрыть">×</button>
+  </div>
 
   <nav class="tabs" role="tablist" aria-label="Views">
     <button class="tab" role="tab" id="tab-dash" aria-controls="panel-dash" aria-selected="true"><span class="l en">Dashboard</span><span class="l ru">Дашборд</span></button>
@@ -48,8 +53,8 @@
         <button class="btn primary" id="prompt-send" type="submit"><span class="l en">Apply</span><span class="l ru">Применить</span></button>
       </form>
       <div class="signin-cta" id="signin-cta">
-        <span class="l en">Change this dashboard with a prompt or a slash command. Anyone can watch; editing needs a sign-in, and your layout is yours (kept in memory until the server restarts).</span>
-        <span class="l ru">Меняйте дашборд промптом или слэш-командой. Смотреть может любой, для правки нужен вход. Ваша раскладка видна только вам и живёт в памяти до перезапуска сервера.</span>
+        <span class="l en">Try the commands below: no sign-in, they change only your view and the link in the address bar. Sign in to write your own prompts and keep a layout of your own.</span>
+        <span class="l ru">Попробуйте команды ниже: без входа они меняют только ваш вид и ссылку в адресной строке. Войдите, чтобы писать свои промпты и держать собственную раскладку.</span>
         <a class="btn primary" id="cta-signin" href="/auth/login" hidden><span class="l en">Sign in to edit</span><span class="l ru">Войти, чтобы править</span></a>
         <a class="btn primary" id="cta-devlogin" href="/auth/dev-login" hidden><span class="l en">Dev sign-in to edit</span><span class="l ru">Dev-вход для правки</span></a>
       </div>
@@ -83,10 +88,13 @@
         <div class="match-actions">
           <button class="btn primary" type="submit"><span class="l en">Rank vacancies</span><span class="l ru">Ранжировать вакансии</span></button>
           <button class="btn" type="button" id="match-sample"><span class="l en">Try a sample profile</span><span class="l ru">Пример профиля</span></button>
-          <span class="match-privacy"><span class="l en">Ranked in memory by explainable rules: no LLM sees it, nothing is stored or logged.</span><span class="l ru">Ранжируется в памяти по объяснимым правилам: модель его не видит, ничего не сохраняется и не логируется.</span></span>
+          <span class="match-privacy"><span class="l en">Ranked on this server by explainable rules: the text never reaches an LLM and is not stored or logged.</span><span class="l ru">Ранжируется на этом сервере по объяснимым правилам: текст не уходит в LLM, не сохраняется и не логируется.</span></span>
         </div>
+        <label class="match-remember"><input type="checkbox" id="match-remember"> <span class="l en">Remember it on this device, to show what is new for me next time</span><span class="l ru">Запомнить на этом устройстве, чтобы в следующий раз показать новое под меня</span></label>
+        <button class="linkbtn" type="button" id="forget-me" hidden><span class="l en">Forget me on this device</span><span class="l ru">Забыть меня на этом устройстве</span></button>
       </form>
       <div class="prompt-note" id="match-note" role="status" aria-live="polite"></div>
+      <div class="bench" id="bench" hidden></div>
       <ol class="match-list" id="match-list"></ol>
     </details>
 
