@@ -1,4 +1,5 @@
-// In-memory surface store (demo: lost on restart, the page says so).
+// In-memory surface store. Personal layouts are lost on restart (the page says
+// so); the server also saves the published shared layout to disk (shared-file.ts).
 //
 // Keys: "shared" (what anonymous visitors see), "u:<google sub>" (a signed-in
 // site user), "m:<random><mac>" (an MCP client's surface, 24 h). Every write is

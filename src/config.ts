@@ -12,6 +12,8 @@ export interface Config {
   sessionSecret: string | null;
   adminSub: string | null;
   adminEmail: string | null;
+  /** Directory for the published (/share) layout; null keeps it in memory only. */
+  stateDir: string | null;
   anthropic: { apiKey: string; model: string } | null;
   nebius: { apiKey: string; model: string; baseUrl: string } | null;
   devLogin: boolean;
@@ -48,6 +50,7 @@ export function loadConfig(): Config {
     sessionSecret,
     adminSub: env("ADMIN_GOOGLE_SUB"),
     adminEmail: env("ADMIN_GOOGLE_EMAIL"),
+    stateDir: env("STATE_DIR"),
     anthropic: apiKey ? { apiKey, model: env("CLAUDE_MODEL") ?? "claude-opus-5-5" } : null,
     nebius: nebiusKey
       ? {

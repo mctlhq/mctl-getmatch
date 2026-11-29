@@ -63,6 +63,17 @@
         <button type="button" data-text="/undo">/undo</button>
       </div>
       <div class="prompt-note" id="prompt-note" role="status" aria-live="polite"></div>
+      <div class="admin-bar" id="admin-bar" hidden>
+        <div class="admin-text">
+          <b><span class="l en">Owner controls</span><span class="l ru">Управление для владельца</span></b>
+          <span><span class="l en">Visitors who are not signed in see the published layout. Arrange the dashboard above, then publish it.</span><span class="l ru">Посетители без входа видят опубликованную раскладку. Настройте дашборд выше и опубликуйте его.</span></span>
+          <span class="admin-status" id="admin-status"></span>
+        </div>
+        <div class="admin-actions">
+          <button class="btn primary" type="button" id="admin-share"><span class="l en">Publish my layout for everyone</span><span class="l ru">Опубликовать мою раскладку для всех</span></button>
+          <button class="btn" type="button" id="admin-unshare"><span class="l en">Restore the default for everyone</span><span class="l ru">Вернуть всем стандартную</span></button>
+        </div>
+      </div>
     </div>
 
     <details class="box match" id="match">
@@ -108,12 +119,15 @@
       </div>
     </div>
     <h3 id="preview"><span class="l en">Preview: the MCP App as a chat client renders it</span><span class="l ru">Превью: MCP App так, как его отрисует чат-клиент</span></h3>
-    <p class="lead"><span class="l en">This page plays the chat host: it loads the <code>ui://mctl-getmatch/dashboard.html</code> view into a sandboxed iframe over the MCP Apps protocol, exactly as Claude or ChatGPT would after you add the connector. Edits made on the Dashboard tab show up here too.</span><span class="l ru">Здесь страница играет роль чат-хоста: загружает view <code>ui://mctl-getmatch/dashboard.html</code> в изолированный iframe по протоколу MCP Apps — ровно так, как это сделают Claude или ChatGPT после подключения коннектора. Правки со вкладки «Дашборд» видны и здесь.</span></p>
+    <p class="lead"><span class="l en">This page plays the chat host: it loads the <code>ui://mctl-getmatch/dashboard.html</code> view into a sandboxed iframe over the MCP Apps protocol, exactly as Claude or ChatGPT would after you add the connector. It is the same dashboard as on the first tab, so it is folded away; open it to compare. Edits made on the Dashboard tab show up here too.</span><span class="l ru">Здесь страница играет роль чат-хоста: загружает view <code>ui://mctl-getmatch/dashboard.html</code> в изолированный iframe по протоколу MCP Apps — ровно так, как это сделают Claude или ChatGPT после подключения коннектора. Это тот же дашборд, что на первой вкладке, поэтому он свёрнут: раскройте, чтобы сравнить. Правки со вкладки «Дашборд» видны и здесь.</span></p>
+    <details class="preview-box" id="preview-box">
+    <summary><span class="l en">Show the live preview (a second copy of the dashboard, rendered the way a chat client does)</span><span class="l ru">Показать живое превью (вторая копия дашборда, отрисованная так, как это делает чат-клиент)</span></summary>
     <div id="mcp-mode">
       <div class="shim-bar"><span class="l en">Host shim · MCP Apps 2026-01-26</span><span class="l ru">Хост-шим · MCP Apps 2026-01-26</span><span id="shim-note"></span></div>
       <div id="shim"></div>
       <details><summary><span class="l en">JSON-RPC between host and view</span><span class="l ru">JSON-RPC между хостом и view</span></summary><div class="log" id="shim-log"></div></details>
     </div>
+    </details>
 
     <h3><span class="l en">Live A2UI messages</span><span class="l ru">A2UI-сообщения вживую</span></h3>
     <p class="lead"><span class="l en">The last messages this page received, newest first. Catalog: </span><span class="l ru">Последние сообщения, полученные этой страницей, новые сверху. Каталог: </span><a href="/a2ui/v1/catalog.json"><code>/a2ui/v1/catalog.json</code></a></p>

@@ -176,6 +176,12 @@ body.gm-theme { background: var(--bg); color: var(--text); font: 15px/1.5 var(--
 .connect-banner p { margin: 0 0 10px; color: var(--text-2); font-size: 14px; max-width: 72ch; }
 .connect-banner .copy code { background: var(--surface); }
 .preview-link { font-size: 14px; color: var(--accent-ink); margin-left: 4px; }
+.admin-bar { display: flex; gap: 12px 16px; align-items: center; flex-wrap: wrap; margin-top: 12px; padding: 10px 12px; border: 1px dashed var(--accent); border-radius: var(--mctl-radius-md); font-size: 14px; color: var(--text-2); }
+.admin-text { flex: 1 1 360px; display: flex; flex-direction: column; gap: 2px; }
+.admin-text b { color: var(--text); }
+.admin-status { color: var(--accent-ink); }
+.admin-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.preview-box > summary { cursor: pointer; color: var(--accent-ink); font-size: 14px; margin: 4px 0 12px; }
 .inspector-wrap { position: relative; }
 .copy-json { position: absolute; top: 8px; right: 8px; font-size: 12px; padding: 3px 10px; }
 .examples { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 12px; }

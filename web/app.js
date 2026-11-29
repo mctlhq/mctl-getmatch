@@ -38,7 +38,7 @@
       $("panel-" + t).hidden = !on;
     }
     try { history.replaceState(null, "", name === "dash" ? location.pathname : "#" + name); } catch (_) { /* ignore */ }
-    if (name === "how") showPreview();
+    if (name === "how" && $("preview-box").open) showPreview();
   }
   for (const t of tabs) $("tab-" + t).addEventListener("click", () => openTab(t));
   $("panel-dash").parentElement.addEventListener("keydown", (e) => {
@@ -83,15 +83,19 @@
     const id = shim.dashboardId();
     (me && me.user && id ? postEdit({ mirror: true, dashboard_id: id }) : Promise.resolve()).then(() => shim.refresh()).catch(() => {});
   }
+  // The preview is a second copy of the dashboard: folded by default, mounted when opened.
+  $("preview-box").addEventListener("toggle", () => { if ($("preview-box").open) showPreview(); });
   $("preview-link").addEventListener("click", (e) => {
     e.preventDefault();
     openTab("how");
+    $("preview-box").open = true;
     $("preview").scrollIntoView({ behavior: "smooth", block: "start" });
   });
 
   // #preview links to the preview; #mcp is the old link to the same place.
   if (location.hash === "#how" || location.hash === "#mcp" || location.hash === "#preview") {
     openTab("how");
+    if (location.hash !== "#how") $("preview-box").open = true;
     if (location.hash !== "#how") setTimeout(() => $("preview").scrollIntoView({ block: "start" }), 0);
   } else openTab("dash");
 
@@ -139,6 +143,7 @@
     $("cta-devlogin").hidden = f.google || !f.devLogin;
     $("prompt-send").disabled = !signedIn;
     setPlaceholder();
+    renderAdmin(m);
     // A deep link to the preview mounts the view before the session is known; mirror
     // now, once: applyMe runs again on every SSE reconnect and must not overwrite
     // edits made to the view since.
@@ -150,6 +155,40 @@
       });
     }
   }
+  // ---- owner controls: /share and /unshare as buttons ---------------------------------
+  function renderAdmin(m) {
+    const admin = !!(m && m.user && m.user.admin);
+    $("admin-bar").hidden = !admin;
+    if (!admin) return;
+    const sh = m.shared || {};
+    let text;
+    if (sh.publishedAt) {
+      const when = new Date(sh.publishedAt).toLocaleString(lang === "ru" ? "ru-RU" : "en-GB", { dateStyle: "medium", timeStyle: "short" });
+      text = tr("Now visitors see your layout published " + when + ".", "Сейчас посетители видят вашу раскладку, опубликованную " + when + ".");
+    } else text = tr("Now visitors see the default layout.", "Сейчас посетители видят стандартную раскладку.");
+    if (!sh.persistent) text += " " + tr("(Kept in memory only: a restart resets it.)", "(Только в памяти: перезапуск её сбросит.)");
+    $("admin-status").textContent = text;
+  }
+  async function adminCommand(cmd) {
+    const buttons = [$("admin-share"), $("admin-unshare")];
+    buttons.forEach((b) => (b.disabled = true));
+    note("…");
+    try {
+      const { res, body } = await postEdit({ input: cmd });
+      note(res.ok ? body.message || "OK" : body.error || "HTTP " + res.status, !res.ok);
+    } catch (_) {
+      note(tr("Network error: the result is unknown, reload to check.", "Ошибка сети: результат неизвестен, обновите страницу."), true);
+    }
+    // Refreshing the status is separate: its failure must not rewrite the command's result.
+    try {
+      const r = await fetch("/api/me");
+      if (r.ok) applyMe(await r.json());
+    } catch (_) { /* the status line stays as it was */ }
+    buttons.forEach((b) => (b.disabled = false));
+  }
+  $("admin-share").addEventListener("click", () => adminCommand("/share"));
+  $("admin-unshare").addEventListener("click", () => adminCommand("/unshare"));
+
   function setPlaceholder() {
     const llm = !(me && me.features && me.features.llm === false);
     $("prompt-input").placeholder = llm
