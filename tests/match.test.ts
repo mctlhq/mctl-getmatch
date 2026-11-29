@@ -47,7 +47,7 @@ test("grade in a resume: headline grade, then experience years; Cyrillic stems d
   // Grade words in the body are about other people or dates.
   assert.equal(readProfile("Python developer\nAcme, since mid-2021\nMentored junior developers\n7 years of experience", ["Python"]).grade, "Senior");
   assert.equal(readProfile("Python developer\nAcme\nWorked with the team lead daily", ["Python"]).grade, null);
-  const oneLine = "Python developer at Acme, building payment services and internal tooling for the risk team since 2019, " +
+  const oneLine = "Python developer at Acme, building payment services, settlement reports and internal tooling for the risk and compliance teams since 2019, " +
     "owning the reconciliation pipeline end to end. Mentored junior developers. 7 years of experience.";
   assert.equal(readProfile(oneLine, ["Python"]).grade, "Senior");
 });
