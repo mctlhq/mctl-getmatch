@@ -150,7 +150,7 @@
       shim = GmHostShim.mount({
         container: $("shim"),
         log: $("shim-log"),
-        theme: () => (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light"),
+        theme: pageTheme,
         onNote: shimNote,
         // Start the view from the signed-in user's own layout, so the preview shows
         // the same dashboard as the Dashboard tab.
@@ -185,6 +185,40 @@
   } else openTab("dash");
 
   $("mcp-url").textContent = location.origin + "/mcp";
+  // The hero sits above both tabs, its targets inside the dashboard: switch to it first,
+  // then scroll (openTab rewrites the hash, so the anchor alone would not move).
+  const heroTo = (id, before) => (e) => {
+    e.preventDefault();
+    openTab("dash");
+    if (before) before();
+    $(id).scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "start" });
+  };
+  $("hero-connect").addEventListener("click", heroTo("connect"));
+  $("hero-match").addEventListener("click", heroTo("match", () => { $("match").open = true; }));
+
+  // ---- theme: auto (follows the system) -> light -> dark; chosen before paint by theme.js
+  const THEMES = ["auto", "light", "dark"];
+  function pageTheme() {
+    const t = document.documentElement.dataset.theme;
+    return t === "light" || t === "dark" ? t : matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+  }
+  function showTheme() {
+    const t = document.documentElement.dataset.theme || "auto";
+    const names = { auto: tr("Auto", "Авто"), light: tr("Light", "Светлая"), dark: tr("Dark", "Тёмная") };
+    $("theme-label").textContent = names[t];
+  }
+  $("theme-toggle").addEventListener("click", () => {
+    const cur = document.documentElement.dataset.theme || "auto";
+    const next = THEMES[(THEMES.indexOf(cur) + 1) % THEMES.length];
+    if (next === "auto") delete document.documentElement.dataset.theme;
+    else document.documentElement.dataset.theme = next;
+    try { if (next === "auto") localStorage.removeItem("gm-theme"); else localStorage.setItem("gm-theme", next); } catch (_) { /* private mode */ }
+    showTheme();
+    if (shim) shim.contextChanged();
+  });
+  matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => { if (shim) shim.contextChanged(); });
+  showTheme();
+  langHooks.push(showTheme);
   const copyFrom = (btn, get) => btn.addEventListener("click", async () => {
     try {
       await navigator.clipboard.writeText(get());
@@ -532,6 +566,19 @@
   }
   setMatchPlaceholder();
   function matchNote(text, err) { const n = $("match-note"); n.textContent = text || ""; n.classList.toggle("err", !!err); }
+  /** Scroll to a ranked role's card in the dashboard and mark it for a moment. */
+  function showRole(id) {
+    const card = renderer.reveal(id);
+    if (!card) {
+      matchNote(tr("This role is not in the list below right now: a filter or the layout hides it. Clear the filters, or open it in the bot.", "Этой вакансии сейчас нет в списке ниже: её скрывает фильтр или раскладка. Сбросьте фильтры или откройте её в боте."));
+      return;
+    }
+    card.classList.add("gm-reveal");
+    card.setAttribute("tabindex", "-1");
+    card.scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "center" });
+    card.focus({ preventScroll: true });
+    setTimeout(() => card.classList.remove("gm-reveal"), 2400);
+  }
   function renderMatches(r) {
     const list = $("match-list");
     list.replaceChildren();
@@ -564,9 +611,12 @@
       meter.appendChild(bar);
       score.appendChild(meter);
       const body = document.createElement("div");
-      const title = document.createElement("div");
+      // The title opens the role's card in the dashboard below (full excerpt, salary, stack).
+      const title = document.createElement("button");
+      title.type = "button";
       title.className = "match-title";
       title.textContent = `${m.title} @ ${m.company}`;
+      title.addEventListener("click", () => showRole(m.id));
       const when = document.createElement("div");
       when.className = "match-when";
       const posted = Date.parse(m.date);
@@ -588,7 +638,20 @@
         s.textContent = (lang === "ru" && x.textRu) || x.text;
         reasons.appendChild(s);
       }
-      body.append(title, when, reasons);
+      const links = document.createElement("div");
+      links.className = "match-links";
+      const show = document.createElement("button");
+      show.type = "button";
+      show.className = "linkbtn match-show";
+      show.textContent = tr("Show in the list ↓", "Показать в списке ↓");
+      show.addEventListener("click", () => showRole(m.id));
+      // A bot chat has no public per-post links: this opens the bot, where the post is.
+      const bot = document.createElement("a");
+      bot.className = "gm-cta";
+      bot.href = "https://t.me/g_jobbot"; bot.target = "_blank"; bot.rel = "noopener noreferrer";
+      bot.textContent = tr("Open in @g_jobbot ↗", "Открыть в @g_jobbot ↗");
+      links.append(show, bot);
+      body.append(title, when, reasons, links);
       li.append(score, body);
       list.appendChild(li);
     }

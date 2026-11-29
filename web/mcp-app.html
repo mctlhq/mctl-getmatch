@@ -8,7 +8,7 @@
 :root { color-scheme: light dark; }
 :root[data-host-theme="dark"] { color-scheme: dark; }
 :root[data-host-theme="light"] { color-scheme: light; }
-body.gm-theme { margin: 0; background: var(--bg); color: var(--text); }
+body.gm-theme { margin: 0; background: transparent; color: var(--text); }
 .app { padding: 12px; }
 .app-bar { display: flex; gap: 8px; align-items: center; margin-bottom: 10px; }
 .app-bar input { flex: 1; min-width: 0; font: 14px/1.4 var(--font); padding: 7px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--text); }
@@ -20,7 +20,7 @@ body.gm-theme { margin: 0; background: var(--bg); color: var(--text); }
 .app-suggest button:hover { border-color: var(--accent); }
 </style>
 </head>
-<body class="gm-theme">
+<body class="gm-theme gm-embed">
 <div class="app">
   <form class="app-bar" id="bar" autocomplete="off">
     <input id="cmd" maxlength="200" placeholder="/filter stack:Go, /sort salary, /theme dark, /help ... or ask in words" aria-label="Change the dashboard">
