@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createServer } from "node:http";
 import { CALLBACK_ERROR_OPENAI, EVENT_NAME, EventsHub, parseFilter } from "../src/events/hub.ts";
-import { checkCallbackUrl, decodeSecret, isPublicAddress, makePublicLookup, sign, verifyCallback, type WebhookSender } from "../src/events/webhook.ts";
+import { checkCallbackUrl, decodeSecret, isPublicAddress, makePublicLookup, sign, withDeadline, verifyCallback, type WebhookSender } from "../src/events/webhook.ts";
 import type { FeedSnapshot } from "../src/feed/store.ts";
 import type { Vacancy } from "../src/feed/parse.ts";
 import { SurfaceStore } from "../src/a2ui/surfaces.ts";
@@ -77,6 +77,22 @@ test("the connection's own lookup refuses a name with any non-public address", a
   assert.equal((await lookupWith(["93.184.216.34", "10.0.0.5"])).err?.code, "ENOTPUBLIC", "one private answer is enough to refuse");
   assert.equal((await lookupWith(["169.254.169.254"])).err?.code, "ENOTPUBLIC");
   assert.equal((await lookupWith([])).err?.code, "ENOTPUBLIC");
+});
+
+test("a callback that never answers cannot hold a subscribe open", async () => {
+  const hang: WebhookSender = () => new Promise(() => undefined);
+  const t0 = Date.now();
+  assert.equal(await verifyCallback(hang, "https://h.example.com/x", decodeSecret(SECRET)!, "s", 50), "timeout");
+  assert.ok(Date.now() - t0 < 1000);
+  await assert.rejects(withDeadline(new Promise(() => undefined), 20), /timed out/);
+});
+
+test("verification attempts per callback host are capped", async () => {
+  const hub = new EventsHub({ stateDir: null, publicUrl: "https://gm.example", send: receiver({ echo: false }).send, now: () => NOW });
+  const codes: number[] = [];
+  for (let i = 0; i < 12; i++) await hub.subscribe(sub({ query: `q${i}` }, "https://relay.example.com/x")).catch((e) => codes.push(e.code));
+  assert.deepEqual(codes.slice(0, 10), Array(10).fill(CALLBACK_ERROR_OPENAI));
+  assert.deepEqual(codes.slice(10), [-32000, -32000], "after 10 attempts the server stops posting to that host");
 });
 
 test("verification: the callback must echo the challenge, signed", async () => {

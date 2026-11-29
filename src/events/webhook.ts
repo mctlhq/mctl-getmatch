@@ -116,18 +116,49 @@ export const safePost: WebhookSender = (raw, headers, body) =>
       },
       (res) => {
         let got = "";
+        const done = () => {
+          clearTimeout(deadline);
+          resolve({ status: res.statusCode ?? 0, body: got });
+        };
         res.setEncoding("utf8");
         res.on("data", (c: string) => {
-          if (got.length < 4096) got += c.slice(0, 4096 - got.length);
+          got += c.slice(0, 4096 - got.length);
+          // Enough read: stop, so a callback cannot keep the socket busy with a long body.
+          if (got.length >= 4096) {
+            res.removeAllListeners("end");
+            res.destroy();
+            done();
+          }
         });
-        res.on("end", () => resolve({ status: res.statusCode ?? 0, body: got }));
-        res.on("error", reject);
+        res.on("end", done);
+        res.on("error", (err) => {
+          clearTimeout(deadline);
+          reject(err);
+        });
       },
     );
+    // Wall clock, not idle time: a callback that trickles bytes is cut off too.
+    const deadline = setTimeout(() => req.destroy(new Error("callback timed out")), POST_DEADLINE_MS);
     req.on("timeout", () => req.destroy(new Error("callback timed out")));
-    req.on("error", reject);
+    req.on("error", (err) => {
+      clearTimeout(deadline);
+      reject(err);
+    });
     req.end(body);
   });
+
+const POST_DEADLINE_MS = 10_000;
+
+/** Whatever the sender does, the caller has an answer within the deadline. */
+export function withDeadline<T>(p: Promise<T>, ms: number): Promise<T> {
+  let t: NodeJS.Timeout;
+  return Promise.race([
+    p,
+    new Promise<never>((_, reject) => {
+      t = setTimeout(() => reject(new Error("callback timed out")), ms);
+    }),
+  ]).finally(() => clearTimeout(t));
+}
 
 export function headersFor(key: Buffer, id: string, subscriptionId: string, body: string, now = Date.now()): Record<string, string> {
   const ts = Math.floor(now / 1000);
@@ -142,12 +173,12 @@ export function headersFor(key: Buffer, id: string, subscriptionId: string, body
 export type VerifyFailure = "challenge_failed" | "timeout" | "unreachable" | "redirect" | "rejected";
 
 /** Before any delivery: the callback must echo a single-use challenge. */
-export async function verifyCallback(send: WebhookSender, url: string, key: Buffer, subscriptionId: string): Promise<VerifyFailure | null> {
+export async function verifyCallback(send: WebhookSender, url: string, key: Buffer, subscriptionId: string, deadlineMs = POST_DEADLINE_MS + 1_000): Promise<VerifyFailure | null> {
   const challenge = randomBytes(24).toString("base64url");
   const body = JSON.stringify({ type: "verification", challenge });
   let r: PostResult;
   try {
-    r = await send(url, headersFor(key, `msg_verification_${randomBytes(8).toString("hex")}`, subscriptionId, body), body);
+    r = await withDeadline(send(url, headersFor(key, `msg_verification_${randomBytes(8).toString("hex")}`, subscriptionId, body), body), deadlineMs);
   } catch (err) {
     return /timed out/.test((err as Error).message) ? "timeout" : "unreachable";
   }

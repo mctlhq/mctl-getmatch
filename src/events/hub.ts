@@ -23,7 +23,8 @@ import type { Vacancy } from "../feed/parse.ts";
 import type { FeedSnapshot } from "../feed/store.ts";
 import { matchesFilters, salaryEUR } from "../feed/suggest.ts";
 import { freshVacancies, salaryText } from "../feed/whatsnew.ts";
-import { CallbackUrlError, checkCallbackUrl, decodeSecret, headersFor, safePost, verifyCallback, type WebhookSender } from "./webhook.ts";
+import { RateLimiter } from "../limits.ts";
+import { CallbackUrlError, checkCallbackUrl, decodeSecret, headersFor, safePost, verifyCallback, withDeadline, type WebhookSender } from "./webhook.ts";
 
 export const EVENT_NAME = "vacancy.posted";
 export const SEP_EXTENSION = "io.modelcontextprotocol/events";
@@ -41,6 +42,9 @@ const MAX_PER_HOST = 50;
 const MAX_DELIVERIES_PER_HOUR = 60;
 /** Roles counted as "already posted"; a role older than the window cannot come back as new. */
 const SEEN_WINDOW_DAYS = 14;
+/** Each verification is one outbound POST: bound them so the server is no free POST relay. */
+const VERIFY_PER_HOST_PER_HOUR = 10;
+const VERIFY_PER_HOUR = 200;
 const RETRY_DELAYS = [30_000, 2 * 60_000, 10 * 60_000, HOUR];
 
 export class EventsError extends Error {
@@ -249,6 +253,8 @@ export class EventsHub {
   private saving: Promise<void> = Promise.resolve();
   private counters = { delivered: 0, failed: 0, dropped: 0 };
   private stateUnreadable = false;
+  private readonly verifyLimit = new RateLimiter(VERIFY_PER_HOST_PER_HOUR, HOUR);
+  private readonly verifyGlobal = new RateLimiter(VERIFY_PER_HOUR, HOUR);
 
   constructor(opts: HubOptions) {
     this.file = opts.stateDir ? join(opts.stateDir, "event-subscriptions.json") : null;
@@ -341,19 +347,20 @@ export class EventsHub {
     const id = this.idFor(args, url.href);
     this.expire();
     const existing = this.subs.get(id);
-    if (!existing) {
-      if (this.subs.size >= MAX_SUBSCRIPTIONS) throw new EventsError(-32000, "subscription limit reached on this server");
-      const sameHost = [...this.subs.values()].filter((s) => new URL(s.url).host === url.host).length;
-      if (sameHost >= MAX_PER_HOST) throw new EventsError(-32000, "subscription limit reached for this callback host");
-    }
+    if (!existing) this.checkCaps(url);
     // A new subscription, or a new secret, proves again that the callback wants these deliveries.
     if (!existing || existing.secret !== secret) {
+      if (!this.verifyLimit.take(url.host, this.now()) || !this.verifyGlobal.take("all", this.now())) {
+        throw new EventsError(-32000, "too many subscription attempts; try again later");
+      }
       const failure = await verifyCallback(this.send, url.href, key!, id);
       if (failure) {
         log("info", "events: callback verification failed", { host: url.host, reason: failure });
         throw new EventsError(dialect === "sep" ? CALLBACK_ERROR_SEP : CALLBACK_ERROR_OPENAI, "callback verification failed", { reason: failure });
       }
     }
+    // Checked again: other subscribes may have completed while this one was verifying.
+    if (!this.subs.has(id)) this.checkCaps(url);
     const ttlRaw = params.ttlMs;
     const ttl = typeof ttlRaw === "number" && Number.isFinite(ttlRaw) ? Math.min(Math.max(ttlRaw, MIN_TTL), MAX_TTL) : ttlRaw === null ? MAX_TTL : DEFAULT_TTL;
     const refreshBefore = this.now() + ttl;
@@ -371,6 +378,12 @@ export class EventsHub {
     log("info", existing ? "events: subscription refreshed" : "events: subscribed", { id, host: url.host, filters: Object.keys(args) });
     // No replay: a subscription hears about roles posted after it starts.
     return { resultType: "complete", id, refreshBefore: new Date(refreshBefore).toISOString(), cursor: null, truncated: false };
+  }
+
+  private checkCaps(url: URL): void {
+    if (this.subs.size >= MAX_SUBSCRIPTIONS) throw new EventsError(-32000, "subscription limit reached on this server");
+    const sameHost = [...this.subs.values()].filter((s) => new URL(s.url).host === url.host).length;
+    if (sameHost >= MAX_PER_HOST) throw new EventsError(-32000, "subscription limit reached for this callback host");
   }
 
   async unsubscribe(params: Record<string, unknown>) {
@@ -441,7 +454,7 @@ export class EventsHub {
     let error: string | null = null;
     try {
       // Same eventId on every attempt; timestamp and signature are fresh.
-      status = (await this.send(sub.url, headersFor(key, job.eventId, sub.id, job.body, this.now()), job.body)).status;
+      status = (await withDeadline(this.send(sub.url, headersFor(key, job.eventId, sub.id, job.body, this.now()), job.body), 11_000)).status;
     } catch (err) {
       error = (err as Error).message;
     }
