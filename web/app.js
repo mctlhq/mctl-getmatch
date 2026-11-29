@@ -595,7 +595,18 @@
         : r.considered && !r.open ? tr(`The feed has ${r.considered} vacancies, but none was posted in the last 12 months and is still open.`, `В ленте ${r.considered} вакансий, но ни одна не опубликована за последние 12 месяцев или не открыта.`)
         : tr(`No vacancy posted in the last 12 months (${r.open}) shares a skill with this profile.`, `Ни одна из ${r.open} вакансий за 12 месяцев не пересекается с профилем по навыкам.`)) +
       (r.feed && r.feed.status !== "ok" ? " " + tr("The feed is not up to date: these come from an older snapshot.", "Лента сейчас не обновляется: результаты по более старому снимку.") : ""));
-    for (const m of r.matches) {
+    // Roles whose posts confirm every condition the profile states (salary, remote,
+    // relocation, English) come first; the rest are close options, labelled with what
+    // they miss or what their post does not say.
+    const { stated, meets, close } = GmA2UI.matchGroups(r.matches, p);
+    const UNMET = { salary: tr("salary", "зарплата"), format: tr("format", "формат"), relocation: tr("relocation", "релокация"), english: tr("English", "английский") };
+    // A heading row, not a list entry: screen readers do not count it as an item.
+    const head = (text) => { const h = document.createElement("li"); h.className = "match-group"; h.setAttribute("role", "presentation"); h.textContent = text; list.appendChild(h); };
+    const groups = stated ? [[meets, tr(`Meet your conditions (${meets.length})`, `Проходят ваши условия (${meets.length})`)], [close, tr(`Close options (${close.length}): miss a condition you set, or the post does not say`, `Близкие варианты (${close.length}): не проходят условие или в посте о нём не сказано`)]] : [[r.matches, ""]];
+    for (const [group, label] of groups) {
+    if (!group.length) continue;
+    if (label) head(label);
+    for (const m of group) {
       const li = document.createElement("li");
       li.className = "match-item";
       const score = document.createElement("div");
@@ -632,6 +643,9 @@
       }
       const reasons = document.createElement("div");
       reasons.className = "match-reasons";
+      if (m.weak) { const w = document.createElement("span"); w.className = "weak"; w.textContent = tr("weak match", "слабое совпадение"); reasons.appendChild(w); }
+      if (m.unmet && m.unmet.length) { const u = document.createElement("span"); u.className = "no"; u.textContent = tr("misses: ", "не проходит: ") + m.unmet.map((k) => UNMET[k] || k).join(", "); reasons.appendChild(u); }
+      if (stated && m.unstated && m.unstated.length) { const u = document.createElement("span"); u.className = "no"; u.textContent = tr("post does not state: ", "в посте не указано: ") + m.unstated.map((k) => UNMET[k] || k).join(", "); reasons.appendChild(u); }
       for (const x of m.reasons || []) {
         const s = document.createElement("span");
         s.className = x.ok ? "ok" : "no";
@@ -645,15 +659,18 @@
       show.className = "linkbtn match-show";
       show.textContent = tr("Show in the list ↓", "Показать в списке ↓");
       show.addEventListener("click", () => showRole(m.id));
-      // A bot chat has no public per-post links: this opens the bot, where the post is.
-      const bot = document.createElement("a");
-      bot.className = "gm-cta";
-      bot.href = "https://t.me/g_jobbot"; bot.target = "_blank"; bot.rel = "noopener noreferrer";
-      bot.textContent = tr("Open in @g_jobbot ↗", "Открыть в @g_jobbot ↗");
-      links.append(show, bot);
+      // The role's own getmatch.ru page when its post linked one (same allowlist as the
+      // cards); otherwise the bot, since a bot chat has no public per-post links.
+      const page = GmA2UI.vacancyHref(m.url);
+      const out = document.createElement("a");
+      out.className = "gm-cta";
+      out.href = page || "https://t.me/g_jobbot"; out.target = "_blank"; out.rel = "noopener noreferrer";
+      out.textContent = page ? tr("Open on getmatch.ru ↗", "Открыть на getmatch.ru ↗") : tr("Open in @g_jobbot ↗", "Открыть в @g_jobbot ↗");
+      links.append(show, out);
       body.append(title, when, reasons, links);
       li.append(score, body);
       list.appendChild(li);
+    }
     }
   }
   // ---- salary benchmark ---------------------------------------------------------------

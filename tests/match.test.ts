@@ -111,3 +111,46 @@ test("a read feed with nothing open is not reported as unreadable", () => {
   assert.match(t, /was read \(1 vacancies\)/);
   assert.match(matchText(rank([], "Go", 10, now)), /could not be read/);
 });
+
+test("a role that misses a stated condition is a close option, named by what it misses", () => {
+  const feed = [
+    vac(901, "Senior Go Engineer", ["Go", "Kafka"], { salaryMin: 5000, salaryMax: 7000, currency: "EUR", relocation: true }),
+    vac(902, "Senior Go Engineer", ["Go", "Kafka"], { salaryMin: 3000, salaryMax: 4000, currency: "EUR", relocation: false }),
+  ];
+  const r = rank(feed, "Go, Kafka, relocation, from 6000 EUR");
+  const meets = r.matches.find((m) => m.id === 901)!;
+  const close = r.matches.find((m) => m.id === 902)!;
+  assert.deepEqual(meets.unmet, []);
+  assert.deepEqual(close.unmet.sort(), ["relocation", "salary"]);
+  const text = matchText(r);
+  assert.match(text, /Senior Go Engineer[^\n]*\[meets the stated conditions\]/);
+  assert.match(text, /\[close option, misses: (salary, relocation|relocation, salary)\]/);
+});
+
+test("skills and grade are fit, not conditions: a missing skill leaves unmet empty", () => {
+  const r = rank([vac(903, "Senior Go Engineer", ["Go", "Rust", "Kafka", "Postgres"])], "Go");
+  assert.equal(r.matches.length, 1);
+  assert.deepEqual(r.matches[0]!.unmet, []);
+  assert.match(matchText(r), /weak match/, "one skill of four scores under the weak line");
+});
+
+test("a condition the post does not state is not a pass: the role is a close option", () => {
+  const r = rank([vac(904, "Senior Go Engineer", ["Go", "Kafka"], { relocation: true })], "Go, Kafka, relocation, from 6000 EUR, English B2");
+  const m = r.matches[0]!;
+  assert.deepEqual(m.unmet, []);
+  assert.deepEqual(m.unstated.sort(), ["english", "salary"]);
+  assert.match(matchText(r), /close option, the post does not state: (salary, english|english, salary)/);
+  assert.doesNotMatch(matchText(r), /meets the stated conditions/);
+});
+
+test("weak is set by the server from one threshold", () => {
+  const r = rank([vac(905, "Senior Go Engineer", ["Go", "Rust", "Kafka", "Postgres"]), vac(906, "Senior Go Engineer", ["Go"])], "Go, senior");
+  assert.equal(r.matches.find((m) => m.id === 905)!.weak, true);
+  assert.equal(r.matches.find((m) => m.id === 906)!.weak, false);
+});
+
+test("a profile with no conditions is not told every role meets them", () => {
+  const text = matchText(rank([vac(907, "Senior Go Engineer", ["Go"])], "Go"));
+  assert.match(text, /\[no conditions stated\]/);
+  assert.doesNotMatch(text, /meets the stated conditions/);
+});

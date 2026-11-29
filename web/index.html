@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Telegram jobs, matched by AI · MCTL</title>
+<title>Telegram jobs, matched to you · MCTL</title>
 <meta name="description" content="Concept demo: the @g_jobbot Telegram vacancy feed rendered as a live, prompt-editable dashboard. One A2UI v1.0 description, shown on the web and as an MCP App inside Claude or ChatGPT.">
 <meta name="robots" content="noindex">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -28,7 +28,7 @@
 
   <section class="hero">
     <p class="eyebrow"><span class="l en">Job intelligence · live from Telegram</span><span class="l ru">Аналитика вакансий · вживую из Telegram</span></p>
-    <h1 class="hero-title"><span class="l en">Telegram jobs.<br><em>Matched by AI.</em></span><span class="l ru">Вакансии из Telegram.<br><em>Подбор с помощью ИИ.</em></span></h1>
+    <h1 class="hero-title"><span class="l en">Telegram jobs.<br><em>Matched to you.</em></span><span class="l ru">Вакансии из Telegram.<br><em>Под ваш профиль.</em></span></h1>
     <p class="hero-sub"><span class="l en">Explore live vacancies, salaries and stacks here, or open the same dashboard right inside ChatGPT or Claude and ask which roles fit you.</span><span class="l ru">Смотрите живые вакансии, зарплаты и стек здесь или откройте этот же дашборд прямо в ChatGPT или Claude и спросите, какие вакансии вам подходят.</span></p>
     <div class="hero-actions">
       <a class="btn primary" href="#connect" id="hero-connect"><span class="l en">Use it in ChatGPT or Claude</span><span class="l ru">Открыть в ChatGPT или Claude</span></a>
@@ -88,7 +88,7 @@
       <div class="examples" id="examples">
         <button type="button" data-text="/filter stack:Go">/filter stack:Go</button>
         <button type="button" data-text="/sort salary">/sort salary</button>
-        <button type="button" data-text="/theme dark">/theme dark</button>
+        <button type="button" data-text="/theme dark" title="Dark dashboard only; the page theme is the switch in the header"><span class="l en">/theme dark (dashboard only)</span><span class="l ru">/theme dark (только дашборд)</span></button>
         <button type="button" data-text="/layout table">/layout table</button>
         <button type="button" data-text="Make the salary histogram large and group it by currency" data-text-ru="Сделай гистограмму зарплат крупной и сгруппируй по валютам"><span class="l en">group salaries by currency</span><span class="l ru">зарплаты по валютам</span></button>
         <button type="button" data-text="Put the vacancy list first and show only jobs with relocation" data-text-ru="Поставь список вакансий первым и покажи только вакансии с релокацией"><span class="l en">list first + relocation</span><span class="l ru">список первым + релокация</span></button>
@@ -151,13 +151,27 @@
     <section class="connect" id="connect" aria-labelledby="connect-title">
       <p class="eyebrow"><span class="l en">In your chat</span><span class="l ru">В вашем чате</span></p>
       <h2 class="section-title" id="connect-title"><span class="l en">The same dashboard inside ChatGPT or Claude</span><span class="l ru">Этот же дашборд — в ChatGPT или Claude</span></h2>
-      <ol class="steps">
-        <li><b><span class="l en">Add a custom connector</span><span class="l ru">Добавьте кастомный коннектор</span></b><span class="l en">with this URL. No sign-in needed.</span><span class="l ru">с этим URL. Вход не нужен.</span>
-          <div class="copy"><code id="mcp-url">https://gm.mctl.ai/mcp</code><button class="btn" id="copy-mcp" type="button"><span class="l en">Copy URL</span><span class="l ru">Скопировать URL</span></button></div></li>
-        <li class="connect-auth"><b><span class="l en">Authentication: No authentication</span><span class="l ru">Authentication: No authentication</span></b><span class="l en">The default “OAuth or no authentication” and “OAuth” do not connect: the server has no OAuth.</span><span class="l ru">С вариантом по умолчанию «OAuth or no authentication» и с «OAuth» подключение не работает: OAuth у сервера нет.</span></li>
-        <li><b><span class="l en">Ask for it</span><span class="l ru">Попросите</span></b><span class="l en">“Show the IT job feed dashboard”. The chat renders it as an MCP App, and the chat model edits it when you ask, e.g. “group salaries by currency”.</span><span class="l ru">«Покажи дашборд IT-вакансий». Чат отрисует его как MCP App, а править его будет сама модель чата по вашей просьбе, например «сгруппируй зарплаты по валютам».</span>
-          <a class="preview-link" href="#preview" id="preview-link"><span class="l en">See how it looks there →</span><span class="l ru">Как это выглядит там →</span></a></li>
-      </ol>
+      <div class="copy"><code id="mcp-url">https://gm.mctl.ai/mcp</code><button class="btn" id="copy-mcp" type="button"><span class="l en">Copy URL</span><span class="l ru">Скопировать URL</span></button></div>
+      <div class="connect-clients">
+        <div class="box">
+          <h3>Claude</h3>
+          <ol class="steps">
+            <li><span class="l en">Settings → Connectors → Add custom connector.</span><span class="l ru">Settings → Connectors → Add custom connector.</span></li>
+            <li><span class="l en">Paste the URL. Leave the OAuth fields under Advanced settings empty: no sign-in is needed.</span><span class="l ru">Вставьте URL. Поля OAuth в Advanced settings оставьте пустыми: вход не нужен.</span></li>
+            <li><span class="l en">In a chat, turn the connector on and ask: “Show the IT job feed dashboard”.</span><span class="l ru">В чате включите коннектор и попросите: «Покажи дашборд IT-вакансий».</span></li>
+          </ol>
+        </div>
+        <div class="box">
+          <h3>ChatGPT</h3>
+          <ol class="steps">
+            <li><span class="l en">Create a custom app (connector) with this URL. Custom apps need developer mode, which depends on your plan; in a workspace an admin may have to allow them.</span><span class="l ru">Создайте своё приложение (коннектор) с этим URL. Для своих приложений нужен режим разработчика, он зависит от тарифа; в рабочем пространстве их может понадобиться разрешить администратору.</span></li>
+            <li class="connect-auth"><span class="l en">Authentication: <b>No authentication</b>. The default “OAuth or no authentication” and “OAuth” do not connect: the server has no OAuth.</span><span class="l ru">Authentication: <b>No authentication</b>. С вариантом по умолчанию «OAuth or no authentication» и с «OAuth» подключение не работает: OAuth у сервера нет.</span></li>
+            <li><span class="l en">Ask: “Show the IT job feed dashboard”.</span><span class="l ru">Попросите: «Покажи дашборд IT-вакансий».</span></li>
+          </ol>
+        </div>
+      </div>
+      <p class="connect-note"><span class="l en">The chat renders it as an MCP App, and the chat model edits it when you ask, e.g. “group salaries by currency”.</span><span class="l ru">Чат отрисует его как MCP App, а править его будет сама модель чата по вашей просьбе, например «сгруппируй зарплаты по валютам».</span>
+        <a class="preview-link" href="#preview" id="preview-link"><span class="l en">See how it looks there →</span><span class="l ru">Как это выглядит там →</span></a></p>
     </section>
   </section>
 

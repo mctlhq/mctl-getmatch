@@ -12,7 +12,7 @@ export const HELP = [
   "/filter stack:Go,Python location:Cyprus format:office currency:EUR relocation:yes min:4000 q:backend",
   "/filter clear",
   "/sort salary | date",
-  "/theme dark | light | auto",
+  "/theme dark | light | auto  (the dashboard only; the page theme is the header switch)",
   "/accent " + ACCENTS.join(" | "),
   "/density compact | comfortable",
   "/layout cards | table | compact",
