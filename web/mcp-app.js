@@ -21,6 +21,14 @@
   let pollTimer = null;
   let polling = false;
 
+  // The page's CSS picks the .l.en / .l.ru spans by the root's data-lang.
+  function markLang() {
+    document.documentElement.dataset.lang = lang;
+    document.documentElement.lang = lang;
+    $("lang").textContent = lang === "ru" ? "EN" : "RU";
+  }
+  markLang();
+
   function setNote(text, err) { note.textContent = text || ""; note.classList.toggle("err", !!err); }
   function post(msg) { window.parent.postMessage(Object.assign({ jsonrpc: "2.0" }, msg), "*"); }
   function request(method, params, timeoutMs) {
@@ -128,6 +136,7 @@
     if (typeof ctx.locale === "string") {
       // The host chose the language; a second toggle inside the view would only disagree with it.
       lang = ctx.locale.startsWith("ru") ? "ru" : "en";
+      markLang();
       renderer.setLang(lang);
       drawSuggestions();
       $("lang").hidden = true;
@@ -164,7 +173,7 @@
   });
 
   $("bar").addEventListener("submit", (e) => { e.preventDefault(); const i = $("cmd"); submit(i.value); i.value = ""; });
-  $("lang").addEventListener("click", () => { lang = lang === "ru" ? "en" : "ru"; renderer.setLang(lang); $("lang").textContent = lang === "ru" ? "EN" : "RU"; drawSuggestions(); sizeChanged(); });
+  $("lang").addEventListener("click", () => { lang = lang === "ru" ? "en" : "ru"; markLang(); renderer.setLang(lang); drawSuggestions(); sizeChanged(); });
   new ResizeObserver(sizeChanged).observe(document.body);
 
   (async function init() {
