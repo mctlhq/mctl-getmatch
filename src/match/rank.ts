@@ -231,7 +231,12 @@ export function scoreAll(all: Vacancy[], text: string, now = Date.now()): MatchR
     if (profile.salaryEur !== null && top !== null) {
       const ok = top >= profile.salaryEur;
       parts.push(ok ? 1 : top >= profile.salaryEur * 0.85 ? 0.5 : 0);
-      reasons.push({ kind: "salary", ok, text: ok ? `pays up to €${Math.round(top)}, expectation €${profile.salaryEur}` : `pays up to €${Math.round(top)}, below €${profile.salaryEur}`, textRu: ok ? `платят до €${Math.round(top)}, ожидание €${profile.salaryEur}` : `платят до €${Math.round(top)}, ниже €${profile.salaryEur}` });
+      const eur = `€${Math.round(top)}`;
+      // A post that states only a lower bound ("from €5,500") is open-ended: "up to" would misstate it.
+      const fromOnly = v.salaryMax === null;
+      const pay = fromOnly ? `pays from ${eur}` : `pays up to ${eur}`;
+      const payRu = fromOnly ? `платят от ${eur}` : `платят до ${eur}`;
+      reasons.push({ kind: "salary", ok, text: ok ? `${pay}, expectation €${profile.salaryEur}` : `${pay}, below €${profile.salaryEur}`, textRu: ok ? `${payRu}, ожидание €${profile.salaryEur}` : `${payRu}, ниже €${profile.salaryEur}` });
     }
     // A post that does not state the format is not "not remote": leave it out.
     if (profile.remote && v.format !== "unknown") {

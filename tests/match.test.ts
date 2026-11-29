@@ -154,3 +154,15 @@ test("a profile with no conditions is not told every role meets them", () => {
   assert.match(text, /\[no conditions stated\]/);
   assert.doesNotMatch(text, /meets the stated conditions/);
 });
+
+test("a salary with only a lower bound reads 'from', not 'up to'", () => {
+  const feed = [
+    vac(951, "Senior Python Engineer", ["Python"], { salaryMin: 5500, currency: "EUR" }),
+    vac(952, "Senior Python Engineer", ["Python"], { salaryMin: 3000, salaryMax: 5500, currency: "EUR" }),
+  ];
+  const r = rank(feed, "Senior Python, from 6000 EUR", 10);
+  const pay = (id: number) => r.matches.find((m) => m.id === id)!.reasons.find((x) => x.kind === "salary")!;
+  assert.equal(pay(951).text, "pays from €5500, below €6000");
+  assert.equal(pay(951).textRu, "платят от €5500, ниже €6000");
+  assert.equal(pay(952).text, "pays up to €5500, below €6000");
+});
