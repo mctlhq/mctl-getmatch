@@ -9,7 +9,7 @@ const RECENT = new Date(Date.now() - 86_400_000).toISOString();
 function vac(id: number, title: string, stack: string[], extra: Partial<Vacancy> = {}): Vacancy {
   return {
     id, date: RECENT, title, company: `Co${id}`, salaryMin: null, salaryMax: null, currency: null,
-    location: "", places: [], format: "unknown", relocation: false, stack, english: null, tasks: "", about: "", reposts: 0, firstPosted: "2026-11-01T00:00:00Z", deadline: null, campaign: false, ...extra,
+    location: "", places: [], countries: [], format: "unknown", relocation: false, stack, english: null, tasks: "", about: "", reposts: 0, firstPosted: "2026-11-01T00:00:00Z", deadline: null, campaign: false, ...extra,
   };
 }
 

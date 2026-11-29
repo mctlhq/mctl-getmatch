@@ -201,7 +201,7 @@
         // The feed's spellings were unified server-side; keep this map in step
         // with SPELLING in src/feed/parse.ts so old spellings still match.
         const want = str(f.location).replace(/Лимасол/gi, "Лимассол").replace(/Объедин[её]нные Арабские Эмираты/gi, "ОАЭ");
-        if (!ci(v.location, want) && !arr(v.places).some((p) => ci(p, want))) return false;
+        if (!ci(v.location, want) && !arr(v.places).some((p) => ci(p, want)) && !arr(v.countries).some((p) => ci(p, want))) return false;
       }
       if (f.company && !ci(v.company, f.company)) return false;
       if (f.format && v.format !== f.format) return false;
@@ -225,6 +225,14 @@
       switch (dataset) {
         case "byStack": for (const s of arr(v.stack)) add(str(s)); break;
         case "byLocation": {
+          // By country: "Кипр" and "Лимассол (Кипр)" are one market.
+          const countries = arr(v.countries).map(str).filter(Boolean);
+          const places = countries.length ? countries : arr(v.places).map(str).filter(Boolean);
+          if (places.length) for (const p of places) add(p);
+          else add(str(v.location).split(/[,;]/)[0].trim() || t.unknown);
+          break;
+        }
+        case "byCity": {
           const places = arr(v.places).map(str).filter(Boolean);
           if (places.length) for (const p of places) add(p);
           else add(str(v.location).split(/[,;]/)[0].trim() || t.unknown);

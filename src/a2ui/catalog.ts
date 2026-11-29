@@ -15,7 +15,7 @@ export const A2UI_VERSION = "1.0";
 export const CATALOG_ID = "https://gm.mctl.ai/a2ui/v1/catalog.json";
 
 export const DATASETS = [
-  "byStack", "byLocation", "byCompany", "byFormat", "byCurrency", "byMonth", "byEnglish", "bySeniority",
+  "byStack", "byLocation", "byCity", "byCompany", "byFormat", "byCurrency", "byMonth", "byEnglish", "bySeniority",
 ] as const;
 export const METRICS = [
   "count", "companies", "medianSalaryEUR", "medianSalaryRUB", "maxSalaryEUR", "relocationShare",
@@ -369,7 +369,7 @@ export function defaultSurface(surfaceId: string): Surface {
       { id: "salary_hist", component: "Histogram", groupBy: "currency", bins: 8, size: "m" },
       { id: "c_stack", component: "Card", child: "stack_bar", title: t("Stack, last 12 months", "Стек за 12 месяцев"), weight: 1 },
       { id: "stack_bar", component: "BarChart", dataset: "byStack", limit: 10, orientation: "horizontal", size: "m" },
-      { id: "c_loc", component: "Card", child: "loc_bar", title: t("Locations, last 12 months", "Локации за 12 месяцев"), weight: 1 },
+      { id: "c_loc", component: "Card", child: "loc_bar", title: t("Countries, last 12 months", "Страны за 12 месяцев"), weight: 1 },
       { id: "loc_bar", component: "BarChart", dataset: "byLocation", limit: 8, orientation: "horizontal", size: "m" },
       {
         id: "jobs",
@@ -416,7 +416,7 @@ export function catalogSummary(): string {
     `Component catalog ${CATALOG_ID} (closed):`,
     catalogList(),
     `Text value: a string, {"@call":"localize","args":{"en":"...","ru":"..."}} or {"@path": ${DATA_PATHS.join("|")}}.`,
-    `Datasets: ${DATASETS.join(", ")}. Metrics: ${METRICS.join(", ")}.`,
+    `Datasets: ${DATASETS.join(", ")} (byLocation groups by country, byCity by city). Metrics: ${METRICS.join(", ")}.`,
     `Vacancy fields: ${VACANCY_FIELDS.join(", ")}. FilterBar fields: ${FILTER_FIELDS.join(", ")}.`,
     "ui.filters keys: stack (string list), location, format (office|hybrid|remote), company, currency (RUB|EUR|USD), relocation (boolean), minSalaryEUR (number), query.",
   ].join("\n");

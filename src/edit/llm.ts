@@ -27,9 +27,9 @@ Component catalog ${CATALOG_ID} (closed: no other components, props or functions
 ${catalogList()}
 
 Text value: a plain string; or {"@call":"localize","args":{"en":"English text","ru":"Russian text"}} (always use this for new titles); or a binding {"@path":"..."} where the path is one of ${DATA_PATHS.join(", ")}.
-Datasets: ${DATASETS.join(", ")}. Metrics: ${METRICS.join(", ")} (computed from the filtered vacancies posted in the last 12 months and not past their deadline; newThisWeek counts the last 7 days, openNow the last 30; salaries are monthly, converted to EUR where a metric says EUR). Charts use the same 12-month window. VacancyList shows roles posted in the last 30 days and offers older ones behind a toggle.
+Datasets: ${DATASETS.join(", ")} (byLocation groups by country, byCity by city). Metrics: ${METRICS.join(", ")} (computed from the filtered vacancies posted in the last 12 months and not past their deadline; newThisWeek counts the last 7 days, openNow the last 30; salaries are monthly, converted to EUR where a metric says EUR). Charts use the same 12-month window. VacancyList shows roles posted in the last 30 days and offers older ones behind a toggle.
 Vacancy fields: ${VACANCY_FIELDS.join(", ")}. FilterBar fields: ${FILTER_FIELDS.join(", ")}.
-ui.filters keys (all optional): stack (list of strings, e.g. ["Go","Python"]), location (substring), format (office|hybrid|remote), company (substring), currency (RUB|EUR|USD), relocation (boolean), minSalaryEUR (number), query (substring over title, tasks and about).
+ui.filters keys (all optional): stack (list of strings, e.g. ["Go","Python"]), location (a country or city as the chips show it, e.g. Кипр, Лимассол; English names such as Cyprus are mapped; substring), format (office|hybrid|remote), company (substring), currency (RUB|EUR|USD), relocation (boolean), minSalaryEUR (number), query (substring over title, tasks and about).
 
 Rules:
 - Exactly one component has id "root". Keep ids of components you keep. New ids: lowercase letters, digits and underscores, starting with a letter (no hyphens).
