@@ -6,6 +6,8 @@
 export interface Config {
   port: number;
   publicUrl: string;
+  /** Old host names answered with a 308 to publicUrl (same path and query). */
+  redirectHosts: string[];
   production: boolean;
   feed: { mcpUrl: string; token: string | null; fixture: string | null; pollSeconds: number };
   google: { clientId: string; clientSecret: string } | null;
@@ -39,6 +41,7 @@ export function loadConfig(): Config {
   return {
     port: Number(env("PORT") ?? 8080),
     publicUrl,
+    redirectHosts: (env("REDIRECT_HOSTS") ?? "").split(",").map((h) => h.trim().toLowerCase()).filter(Boolean),
     production,
     feed: {
       mcpUrl: env("TG_MCP_URL") ?? "https://tg.mctl.ai/mcp",

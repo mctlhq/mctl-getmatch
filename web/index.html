@@ -24,15 +24,15 @@
     <button class="btn" id="lang-toggle" type="button" aria-label="Switch language / Сменить язык">RU</button>
   </header>
   <p class="lead">
-    <span class="l en">The getmatch vacancy bot in Telegram, read live through an MCP connector and turned from a chat into a dashboard. The layout is an A2UI v1.0 description<span class="signed-out-only">: sign in and reshape it with a prompt or a slash command</span><span class="signed-in-only">: reshape it with a prompt or a slash command</span>.</span>
-    <span class="l ru">Бот вакансий getmatch в Telegram: лента читается вживую через MCP-коннектор и превращается из чата в дашборд. Раскладка описана в A2UI v1.0<span class="signed-out-only">. Войдите и перестройте её промптом или слэш-командой</span><span class="signed-in-only">. Перестройте её промптом или слэш-командой</span>.</span>
+    <span class="l en">The public vacancy feed of the @g_jobbot Telegram bot, read live through an MCP connector and turned from a chat into a dashboard. The layout is an A2UI v1.0 description<span class="signed-out-only">: sign in and reshape it with a prompt or a slash command</span><span class="signed-in-only">: reshape it with a prompt or a slash command</span>.</span>
+    <span class="l ru">Публичная лента вакансий Telegram-бота @g_jobbot читается вживую через MCP-коннектор и превращается из чата в дашборд. Раскладка описана в A2UI v1.0<span class="signed-out-only">. Войдите и перестройте её промптом или слэш-командой</span><span class="signed-in-only">. Перестройте её промптом или слэш-командой</span>.</span>
   </p>
 
   <details class="connect-banner">
     <summary id="connect-title"><span class="l en">Get this same dashboard inside Claude or ChatGPT</span><span class="l ru">Этот же дашборд — прямо в Claude или ChatGPT</span></summary>
     <div class="connect-text">
-      <p><span class="l en">Add a custom connector with the URL below (no sign-in needed), then ask “show the getmatch job feed dashboard”. The chat renders it as an MCP App, and the chat model edits it when you ask, e.g. “group salaries by currency”.</span><span class="l ru">Добавьте кастомный коннектор с этим URL (вход не нужен) и попросите «покажи дашборд вакансий getmatch». Чат отрисует его как MCP App, а править его будет сама модель чата по вашей просьбе, например «сгруппируй зарплаты по валютам».</span></p>
-      <div class="copy"><code id="mcp-url">https://getmatch.mctl.ai/mcp</code><button class="btn primary" id="copy-mcp" type="button"><span class="l en">Copy URL</span><span class="l ru">Скопировать URL</span></button><a class="preview-link" href="#preview" id="preview-link"><span class="l en">See how it looks there →</span><span class="l ru">Как это выглядит там →</span></a></div>
+      <p><span class="l en">Add a custom connector with the URL below (no sign-in needed), then ask “show the IT job feed dashboard”. The chat renders it as an MCP App, and the chat model edits it when you ask, e.g. “group salaries by currency”.</span><span class="l ru">Добавьте кастомный коннектор с этим URL (вход не нужен) и попросите «покажи дашборд IT-вакансий». Чат отрисует его как MCP App, а править его будет сама модель чата по вашей просьбе, например «сгруппируй зарплаты по валютам».</span></p>
+      <div class="copy"><code id="mcp-url">https://gm.mctl.ai/mcp</code><button class="btn primary" id="copy-mcp" type="button"><span class="l en">Copy URL</span><span class="l ru">Скопировать URL</span></button><a class="preview-link" href="#preview" id="preview-link"><span class="l en">See how it looks there →</span><span class="l ru">Как это выглядит там →</span></a></div>
     </div>
   </details>
 
@@ -154,7 +154,7 @@
     <div class="flow">
       <div class="node"><b>Telegram</b><span class="l en">@g_jobbot posts</span><span class="l ru">посты @g_jobbot</span></div>
       <div class="node"><b>tg.mctl.ai/mcp</b><span class="l en">read-only worker token, one allowlisted peer</span><span class="l ru">read-only токен воркера, один разрешённый чат</span></div>
-      <div class="node hl"><b>getmatch server</b><span class="l en">parses vacancies, drops every other post's text, keeps the A2UI surface</span><span class="l ru">разбирает вакансии, выбрасывает текст остальных постов, хранит A2UI-поверхность</span></div>
+      <div class="node hl"><b>jobfeed server</b><span class="l en">parses vacancies, drops every other post's text, keeps the A2UI surface</span><span class="l ru">разбирает вакансии, выбрасывает текст остальных постов, хранит A2UI-поверхность</span></div>
       <div class="node"><b>A2UI v1.0</b><span class="l en">createSurface / updateComponents / updateDataModel over SSE</span><span class="l ru">createSurface / updateComponents / updateDataModel по SSE</span></div>
       <div class="node"><b><span class="l en">Renderers</span><span class="l ru">Рендереры</span></b><span class="l en">this page, and the MCP App view in Claude or ChatGPT</span><span class="l ru">эта страница и MCP App-view в Claude или ChatGPT</span></div>
     </div>
@@ -165,7 +165,7 @@
       </div>
       <div class="box">
         <h3><span class="l en">Inside a chat</span><span class="l ru">Внутри чата</span></h3>
-        <p><span class="l en">In Claude or ChatGPT the host model is the editor: it reads the catalog from <code>getmatch_edit_dashboard</code>'s description and sends a command or a surface. No API key on our side, no sign-in. The view polls <code>getmatch_feed_dashboard</code> with <code>since_version</code> to pick up those edits.</span><span class="l ru">В Claude или ChatGPT редактор — модель хоста: она читает каталог из описания <code>getmatch_edit_dashboard</code> и присылает команду или поверхность. Ни нашего API-ключа, ни входа. View опрашивает <code>getmatch_feed_dashboard</code> с <code>since_version</code> и подхватывает эти правки.</span></p>
+        <p><span class="l en">In Claude or ChatGPT the host model is the editor: it reads the catalog from <code>jobfeed_edit_dashboard</code>'s description and sends a command or a surface. No API key on our side, no sign-in. The view polls <code>jobfeed_feed_dashboard</code> with <code>since_version</code> to pick up those edits.</span><span class="l ru">В Claude или ChatGPT редактор — модель хоста: она читает каталог из описания <code>jobfeed_edit_dashboard</code> и присылает команду или поверхность. Ни нашего API-ключа, ни входа. View опрашивает <code>jobfeed_feed_dashboard</code> с <code>since_version</code> и подхватывает эти правки.</span></p>
       </div>
       <div class="box">
         <h3><span class="l en">Honest about missing data</span><span class="l ru">Честно о пропусках</span></h3>
@@ -173,7 +173,7 @@
       </div>
     </div>
     <h3 id="preview"><span class="l en">Preview: the MCP App as a chat client renders it</span><span class="l ru">Превью: MCP App так, как его отрисует чат-клиент</span></h3>
-    <p class="lead"><span class="l en">This page plays the chat host: it loads the <code>ui://mctl-getmatch/dashboard.html</code> view into a sandboxed iframe over the MCP Apps protocol, exactly as Claude or ChatGPT would after you add the connector. It is the same dashboard as on the first tab, so it is folded away; open it to compare. Edits made on the Dashboard tab show up here too.</span><span class="l ru">Здесь страница играет роль чат-хоста: загружает view <code>ui://mctl-getmatch/dashboard.html</code> в изолированный iframe по протоколу MCP Apps — ровно так, как это сделают Claude или ChatGPT после подключения коннектора. Это тот же дашборд, что на первой вкладке, поэтому он свёрнут: раскройте, чтобы сравнить. Правки со вкладки «Дашборд» видны и здесь.</span></p>
+    <p class="lead"><span class="l en">This page plays the chat host: it loads the <code>ui://mctl-jobfeed/dashboard.html</code> view into a sandboxed iframe over the MCP Apps protocol, exactly as Claude or ChatGPT would after you add the connector. It is the same dashboard as on the first tab, so it is folded away; open it to compare. Edits made on the Dashboard tab show up here too.</span><span class="l ru">Здесь страница играет роль чат-хоста: загружает view <code>ui://mctl-jobfeed/dashboard.html</code> в изолированный iframe по протоколу MCP Apps — ровно так, как это сделают Claude или ChatGPT после подключения коннектора. Это тот же дашборд, что на первой вкладке, поэтому он свёрнут: раскройте, чтобы сравнить. Правки со вкладки «Дашборд» видны и здесь.</span></p>
     <details class="preview-box" id="preview-box">
     <summary><span class="l en">Show the live preview (a second copy of the dashboard, rendered the way a chat client does)</span><span class="l ru">Показать живое превью (вторая копия дашборда, отрисованная так, как это делает чат-клиент)</span></summary>
     <div id="mcp-mode">
@@ -189,8 +189,8 @@
   </section>
 
   <footer>
-    <span class="l en">Concept demo by MCTL. Not affiliated with or endorsed by getmatch. Only vacancy posts are shown; the text of every other post in the feed is dropped. Salaries in euros use fixed approximate exchange rates.</span>
-    <span class="l ru">Концепт-демо от MCTL. Не связано с getmatch и не одобрено им. Показываются только посты-вакансии; текст остальных постов ленты отбрасывается. Зарплаты в евро пересчитаны по фиксированным примерным курсам.</span>
+    <span class="l en">Concept demo by MCTL. It reads the public vacancy feed of the @g_jobbot Telegram bot (getmatch). Not affiliated with, endorsed or sponsored by getmatch; getmatch is a trademark of its owner. Vacancy texts are shortened excerpts: open the bot for the full post. Only vacancy posts are shown; the text of every other post in the feed is dropped. Salaries in euros use fixed approximate exchange rates.</span>
+    <span class="l ru">Концепт-демо от MCTL. Читает публичную ленту вакансий Telegram-бота @g_jobbot (getmatch). Не связано с getmatch, не одобрено и не спонсируется им; getmatch — товарный знак его владельца. Тексты вакансий — короткие выдержки, полный пост открывайте в боте. Показываются только посты-вакансии; текст остальных постов ленты отбрасывается. Зарплаты в евро пересчитаны по фиксированным примерным курсам.</span>
   </footer>
 </div>
 <script src="/static/renderer.js"></script>

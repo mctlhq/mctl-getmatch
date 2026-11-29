@@ -4,8 +4,8 @@
 (function () {
   "use strict";
   const PROTOCOL = "2026-01-26";
-  const TOOL_SHOW = "getmatch_feed_dashboard";
-  const TOOL_EDIT = "getmatch_edit_dashboard";
+  const TOOL_SHOW = "jobfeed_feed_dashboard";
+  const TOOL_EDIT = "jobfeed_edit_dashboard";
   const $ = (id) => document.getElementById(id);
   const note = $("note");
   const renderer = GmA2UI.create($("surface"), { lang: navigator.language && navigator.language.startsWith("ru") ? "ru" : "en" });
@@ -70,9 +70,9 @@
       } catch (e) { setNote(String(e.message || e), true); }
       return;
     }
-    // Free text goes to the host model, which edits the dashboard with getmatch_edit_dashboard.
+    // Free text goes to the host model, which edits the dashboard with jobfeed_edit_dashboard.
     try {
-      await request("ui/message", { role: "user", content: { type: "text", text: `Change the getmatch dashboard ${dashboardId || ""}: ${input}` } });
+      await request("ui/message", { role: "user", content: { type: "text", text: `Change the job feed dashboard ${dashboardId || ""}: ${input}` } });
       setNote("Sent to the chat.");
     } catch (e) { setNote("The host did not accept the message: " + (e.message || e), true); }
   }
@@ -140,7 +140,7 @@
   (async function init() {
     try {
       const r = await request("ui/initialize", {
-        appInfo: { name: "mctl-getmatch dashboard", version: "0.1.0" },
+        appInfo: { name: "mctl-jobfeed dashboard", version: "0.1.0" },
         appCapabilities: { availableDisplayModes: ["inline", "fullscreen"] },
         protocolVersion: PROTOCOL,
       }, 10000);

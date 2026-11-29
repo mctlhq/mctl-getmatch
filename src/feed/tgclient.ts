@@ -31,7 +31,7 @@ export class TgMcpClient implements TgFeedSource {
 
   private async connect(): Promise<Client> {
     if (this.client) return this.client;
-    const client = new Client({ name: "mctl-getmatch", version: "0.1.0" });
+    const client = new Client({ name: "mctl-jobfeed", version: "0.1.0" });
     const transport = new StreamableHTTPClientTransport(this.url, {
       authProvider: { token: async () => this.token() },
     });

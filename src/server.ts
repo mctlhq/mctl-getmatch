@@ -1,4 +1,4 @@
-// getmatch.mctl.ai: one process serves the site, its SSE stream, the edit API,
+// gm.mctl.ai: one process serves the site, its SSE stream, the edit API,
 // Google sign-in and the public MCP endpoint.
 
 import { rank } from "./match/rank.ts";
@@ -90,7 +90,7 @@ async function readBody(req: IncomingMessage, max: number): Promise<string> {
 export function isViewPoll(msg: unknown): boolean {
   if (!msg || typeof msg !== "object" || Array.isArray(msg)) return false;
   const m = msg as { method?: unknown; params?: { name?: unknown; arguments?: { since_version?: unknown } } };
-  return m.method === "tools/call" && m.params?.name === "getmatch_feed_dashboard" && typeof m.params.arguments?.since_version === "string";
+  return m.method === "tools/call" && m.params?.name === "jobfeed_feed_dashboard" && typeof m.params.arguments?.since_version === "string";
 }
 
 export function clientIp(req: IncomingMessage, trustCf: boolean): string {
@@ -349,7 +349,7 @@ export function createApp(deps: AppDeps) {
     }
     // The page's "MCP App" mode edits the dashboard the embedded view shows. Only
     // minted MCP ids are accepted; anyone holding one can already edit it through
-    // getmatch_edit_dashboard, so this grants nothing new.
+    // jobfeed_edit_dashboard, so this grants nothing new.
     if (target !== undefined && (!surfaces.isMcpKey(target) || surfaces.wasEvicted(target))) {
       return json(res, 404, { error: "unknown or expired dashboard" });
     }
@@ -512,6 +512,12 @@ export function createApp(deps: AppDeps) {
   return async function handler(req: IncomingMessage, res: ServerResponse): Promise<void> {
     const url = new URL(req.url ?? "/", "http://localhost");
     const path = url.pathname;
+    const host = (req.headers.host ?? "").toLowerCase().replace(/:\d+$/, "");
+    if (config.redirectHosts.includes(host) && path !== "/healthz") {
+      // The site moved; 308 keeps the method, so MCP clients that follow redirects keep working.
+      res.writeHead(308, { location: config.publicUrl + path + url.search, "cache-control": "no-store" });
+      return void res.end();
+    }
     try {
       if (path === "/mcp") return await handleMcp(req, res);
       if (path.startsWith("/auth/")) return await auth(req, res, url);

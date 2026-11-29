@@ -5,6 +5,7 @@ import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/cli
 import { SurfaceStore } from "../src/a2ui/surfaces.ts";
 import { loadConfig } from "../src/config.ts";
 import { FeedStore, type FeedSnapshot } from "../src/feed/store.ts";
+import { EXCERPT_ABOUT, EXCERPT_TASKS, feedData } from "../src/feed/data.ts";
 import { WHATS_NEW_URI, resolveSince, resourceIds, whatsNew, whatsNewText } from "../src/feed/whatsnew.ts";
 import { watchNewRoles } from "../src/mcp/server.ts";
 import { createApp } from "../src/server.ts";
@@ -129,7 +130,7 @@ test("a role leaving a window of more than 50 does not make the 51st look new", 
   assert.deepEqual([...b].filter((id) => !a.has(id)), [], "no id appears that was not there before");
 });
 
-test("MCP: getmatch_whats_new over HTTP, and a listen subscription hears a new role", async () => {
+test("MCP: jobfeed_whats_new over HTTP, and a listen subscription hears a new role", async () => {
   process.env.SESSION_SECRET = "test-secret-test-secret-test-secret-00";
   const base = fixturePosts();
   const newer = [...base, post(9002, Date.now() - 60_000, "Principal Go engineer")];
@@ -144,13 +145,13 @@ test("MCP: getmatch_whats_new over HTTP, and a listen subscription hears a new r
   try {
     await client.connect(new StreamableHTTPClientTransport(new URL(url + "/mcp")));
     const { tools } = await client.listTools();
-    assert.ok(tools.some((t) => t.name === "getmatch_whats_new"));
-    const res = await client.callTool({ name: "getmatch_whats_new", arguments: { days: 90, profile: "Go, Kubernetes", min_score: 1 } });
+    assert.ok(tools.some((t) => t.name === "jobfeed_whats_new"));
+    const res = await client.callTool({ name: "jobfeed_whats_new", arguments: { days: 90, profile: "Go, Kubernetes", min_score: 1 } });
     assert.ok(!res.isError);
     const sc = res.structuredContent as { state: string; roles: Array<{ score: number }> };
     assert.equal(sc.state, "ok");
     for (const v of sc.roles) assert.ok(v.score >= 1);
-    const bad = await client.callTool({ name: "getmatch_whats_new", arguments: { since: "2999-01-01" } });
+    const bad = await client.callTool({ name: "jobfeed_whats_new", arguments: { since: "2999-01-01" } });
     assert.equal(bad.isError, true);
 
     const read = await client.readResource({ uri: WHATS_NEW_URI });
@@ -166,6 +167,44 @@ test("MCP: getmatch_whats_new over HTTP, and a listen subscription hears a new r
     await sub.close();
   } finally {
     await client.close();
+    server.closeAllConnections();
+    await new Promise<void>((r) => server.close(() => r()));
+  }
+});
+
+test("vacancy texts leave the server as short excerpts", async () => {
+  const long = "word ".repeat(200);
+  const tpl = fixturePosts()[0]!;
+  const p = { ...tpl, id: 31_000, text: tpl.text.replace(/(Что делать: )[^\n]*/, `$1${long}`) };
+  const snap = await snapOf([p]);
+  assert.ok(snap.vacancies[0]!.tasks.length > EXCERPT_TASKS, "the fixture must carry a long text");
+  for (const v of feedData(snap).vacancies) {
+    assert.ok(v.tasks.length <= EXCERPT_TASKS && v.about.length <= EXCERPT_ABOUT);
+  }
+});
+
+test("an old host name is redirected to PUBLIC_URL with 308; healthz is not", async () => {
+  process.env.SESSION_SECRET = "test-secret-test-secret-test-secret-00";
+  const feed = new FeedStore(new ScriptedSource([fixturePosts()]), "@g_jobbot", 1);
+  await feed.refresh();
+  process.env.PUBLIC_URL = "https://new.example.test";
+  process.env.REDIRECT_HOSTS = "old.example.test";
+  const server = createServer(createApp({ config: loadConfig(), feed, surfaces: new SurfaceStore(), editor: null }));
+  delete process.env.REDIRECT_HOSTS;
+  await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+  const port = (server.address() as { port: number }).port;
+  const { request } = await import("node:http");
+  const get = (host: string, path: string, method = "GET") =>
+    new Promise<{ status: number; location?: string }>((resolve, reject) => {
+      const rq = request({ host: "127.0.0.1", port, path, method, headers: { host } }, (r) => { r.resume(); resolve({ status: r.statusCode!, location: r.headers.location }); });
+      rq.on("error", reject); rq.end();
+    });
+  try {
+    assert.deepEqual(await get("old.example.test", "/mcp?x=1", "POST"), { status: 308, location: "https://new.example.test/mcp?x=1" });
+    assert.equal((await get("OLD.example.test:443", "/")).status, 308);
+    assert.equal((await get("old.example.test", "/healthz")).status, 200);
+    assert.notEqual((await get("new.example.test", "/")).status, 308);
+  } finally {
     server.closeAllConnections();
     await new Promise<void>((r) => server.close(() => r()));
   }

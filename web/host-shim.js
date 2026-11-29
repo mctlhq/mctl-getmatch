@@ -35,7 +35,7 @@
     const state = { seq: 0, session: null, protocol: null, ready: false, lastResult: null, dashboardId: null };
     const frame = document.createElement("iframe");
     frame.className = "frame";
-    frame.title = "MCP App view: getmatch dashboard";
+    frame.title = "MCP App view: job feed dashboard";
     frame.setAttribute("sandbox", "allow-scripts");
     frame.src = "/mcp-app.html";
     container.replaceChildren(frame);
@@ -53,14 +53,14 @@
     const context = () => ({ theme: theme(), displayMode: "inline", locale: document.documentElement.lang || "en", platform: "web" });
 
     async function connect() {
-      const init = await rpc(state, "initialize", { protocolVersion: "2025-11-25", capabilities: {}, clientInfo: { name: "getmatch-host-shim", version: "0.1.0" } });
+      const init = await rpc(state, "initialize", { protocolVersion: "2025-11-25", capabilities: {}, clientInfo: { name: "jobfeed-host-shim", version: "0.1.0" } });
       state.protocol = init.protocolVersion;
       try { await fetch("/mcp", { method: "POST", headers: Object.assign({ "content-type": "application/json", accept: "application/json, text/event-stream", "mcp-protocol-version": state.protocol }, state.session ? { "mcp-session-id": state.session } : {}), body: JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" }) }); } catch (_) { /* optional */ }
-      const r = await rpc(state, "tools/call", { name: "getmatch_feed_dashboard", arguments: {} });
+      const r = await rpc(state, "tools/call", { name: "jobfeed_feed_dashboard", arguments: {} });
       remember(r);
       if (opts.onReady) await opts.onReady(state.dashboardId);
       // onReady may have changed the dashboard (mirroring the user's layout).
-      return state.dashboardId ? rpc(state, "tools/call", { name: "getmatch_feed_dashboard", arguments: { dashboard_id: state.dashboardId } }) : r;
+      return state.dashboardId ? rpc(state, "tools/call", { name: "jobfeed_feed_dashboard", arguments: { dashboard_id: state.dashboardId } }) : r;
     }
     function remember(r) {
       const sc = r && r.structuredContent;
@@ -77,7 +77,7 @@
       trace("view → host", m);
       switch (m.method) {
         case "ui/initialize":
-          toView({ id: m.id, result: { protocolVersion: PROTOCOL, hostInfo: { name: "getmatch.mctl.ai host shim", version: "0.1.0" }, hostCapabilities: { serverTools: {}, openLinks: {} }, hostContext: context() } });
+          toView({ id: m.id, result: { protocolVersion: PROTOCOL, hostInfo: { name: "jobfeed host shim", version: "0.1.0" }, hostCapabilities: { serverTools: {}, openLinks: {} }, hostContext: context() } });
           return;
         case "ui/notifications/initialized":
           try {
@@ -96,7 +96,7 @@
         case "tools/call":
           try {
             const name = m.params && m.params.name;
-            if (name !== "getmatch_feed_dashboard" && name !== "getmatch_edit_dashboard") throw new Error("unknown tool");
+            if (name !== "jobfeed_feed_dashboard" && name !== "jobfeed_edit_dashboard") throw new Error("unknown tool");
             const r = await rpc(state, "tools/call", m.params);
             remember(r);
             toView({ id: m.id, result: r });
@@ -123,7 +123,7 @@
       /** Re-read the dashboard and push it to the view, as a host does after its model edits. */
       async refresh() {
         if (!state.ready || !state.dashboardId) return;
-        const r = await rpc(state, "tools/call", { name: "getmatch_feed_dashboard", arguments: { dashboard_id: state.dashboardId } });
+        const r = await rpc(state, "tools/call", { name: "jobfeed_feed_dashboard", arguments: { dashboard_id: state.dashboardId } });
         state.lastResult = r;
         toView({ method: "ui/notifications/tool-result", params: r });
       },

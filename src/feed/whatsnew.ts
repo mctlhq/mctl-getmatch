@@ -9,7 +9,7 @@ import { scoreAll, type Match, type Profile } from "../match/rank.ts";
 import type { Vacancy } from "./parse.ts";
 import type { FeedSnapshot, FeedStatus } from "./store.ts";
 
-export const WHATS_NEW_URI = "getmatch://vacancies/new";
+export const WHATS_NEW_URI = "jobfeed://vacancies/new";
 /** The subscribable resource covers this many days. */
 export const RESOURCE_DAYS = 7;
 export const DEFAULT_DAYS = 7;
@@ -112,7 +112,7 @@ export function whatsNew(
   if (opts.profile === undefined) {
     return { ...base, roles: fresh.slice(0, limit).map(toRole), truncated: fresh.length > limit };
   }
-  // Scored against every open role, so a score here means what it means in getmatch_match_vacancies.
+  // Scored against every open role, so a score here means what it means in jobfeed_match_vacancies.
   const scored = scoreAll(snap.vacancies, opts.profile, now);
   const byId = new Map<number, Match>(scored.matches.map((m) => [m.id, m]));
   const minScore = Math.min(Math.max(opts.minScore ?? 0, 0), 100);
@@ -158,7 +158,7 @@ export function whatsNewText(r: WhatsNew, publicUrl: string): string {
     lines.push(`- ${score}${v.title} @ ${v.company} (${day(v.date)}${v.repost ? ", reposted" : ""})${bits ? ": " + bits : ""}${v.deadline ? `; apply by ${day(v.deadline)}` : ""}`);
   }
   if (r.truncated) lines.push(`(more not shown; narrow with min_score or a later since)`);
-  lines.push(`Apply through the getmatch bot in Telegram (@g_jobbot). Dashboard: ${publicUrl}`);
+  lines.push(`Apply through the @g_jobbot bot in Telegram. Dashboard: ${publicUrl}`);
   return lines.join("\n");
 }
 
