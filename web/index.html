@@ -6,17 +6,22 @@
 <title>A Telegram job feed as a live dashboard: A2UI v1.0 + MCP Apps</title>
 <meta name="description" content="Concept demo: the @g_jobbot Telegram vacancy feed rendered as a live, prompt-editable dashboard. One A2UI v1.0 description, shown on the web and as an MCP App inside Claude or ChatGPT.">
 <meta name="robots" content="noindex">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap">
 <link rel="stylesheet" href="/static/style.css">
 </head>
 <body class="gm-theme">
 <div class="page">
   <header class="top">
     <div class="brand">Job feed → dashboard <small class="l en">A2UI v1.0 · MCP Apps · live</small><small class="l ru">A2UI v1.0 · MCP Apps · живые данные</small></div>
+    <div class="auth" id="auth" data-pending>
+      <span id="who" class="who"></span>
+      <a class="btn primary" id="signin" href="/auth/login" hidden><span class="l en">Sign in with Google</span><span class="l ru">Войти через Google</span></a>
+      <a class="btn" id="devlogin" href="/auth/dev-login" hidden title="Local development only"><span class="l en">Dev sign-in</span><span class="l ru">Dev-вход</span></a>
+      <button class="btn" id="signout" type="button" hidden><span class="l en">Sign out</span><span class="l ru">Выйти</span></button>
+    </div>
     <button class="btn" id="lang-toggle" type="button" aria-label="Switch language / Сменить язык">RU</button>
-    <span id="who" class="mono"></span>
-    <a class="btn primary" id="signin" href="/auth/login" hidden><span class="l en">Sign in with Google</span><span class="l ru">Войти через Google</span></a>
-    <a class="btn" id="devlogin" href="/auth/dev-login" hidden>Dev login</a>
-    <button class="btn" id="signout" type="button" hidden><span class="l en">Sign out</span><span class="l ru">Выйти</span></button>
   </header>
   <p class="lead">
     <span class="l en">The getmatch vacancy bot in Telegram, read live through an MCP connector and turned from a chat into a dashboard. The layout is an A2UI v1.0 description: sign in and reshape it with a prompt or a slash command, and every open tab follows.</span>

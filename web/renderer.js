@@ -13,7 +13,7 @@
       unavailable: "The feed could not be read yet. No data is shown; this is not the same as zero vacancies.",
       stale: "The last refresh failed. Showing data from",
       all: "all", clear: "Clear filters", none: "No vacancies match these filters.",
-      other: "Other", unknown: "n/a", relocation: "relocation", reposts: "reposted",
+      other: "Other", unknown: "n/a", relocation: "relocation", reposts: "posted",
       fields: { salary: "Salary", location: "Location", format: "Format", stack: "Stack", english: "English", tasks: "Tasks",
         about: "About", date: "Posted", relocation: "Relocation", company: "Company", currency: "Currency" },
       formats: { office: "office", hybrid: "hybrid", remote: "remote", unknown: "n/a" },
@@ -25,7 +25,7 @@
       unavailable: "Ленту пока не удалось прочитать. Данных нет; это не то же самое, что ноль вакансий.",
       stale: "Последнее обновление не удалось. Данные на",
       all: "все", clear: "Сбросить фильтры", none: "Нет вакансий под эти фильтры.",
-      other: "Другое", unknown: "н/д", relocation: "релокация", reposts: "повторов",
+      other: "Другое", unknown: "н/д", relocation: "релокация", reposts: "публиковалась",
       fields: { salary: "Зарплата", location: "Локация", format: "Формат", stack: "Стек", english: "Английский", tasks: "Задачи",
         about: "О компании", date: "Опубликовано", relocation: "Релокация", company: "Компания", currency: "Валюта" },
       formats: { office: "офис", hybrid: "гибрид", remote: "удалёнка", unknown: "н/д" },
@@ -493,7 +493,7 @@
           meta.appendChild(item);
         }
         if (v.relocation && !fields.includes("relocation")) meta.appendChild(el("span", "gm-meta gm-badge", t.relocation));
-        if (v.reposts > 0) meta.appendChild(el("span", "gm-meta gm-muted", `${t.reposts} ×${v.reposts}`));
+        if (v.reposts > 0) meta.appendChild(el("span", "gm-meta gm-muted", `${t.reposts} ${v.reposts + 1}×`));
         card.insertBefore(meta, card.children[1] || null);
         grid.appendChild(card);
       }

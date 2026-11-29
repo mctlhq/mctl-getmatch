@@ -60,3 +60,10 @@ test("only a since_version read is classified as a view poll", () => {
   assert.equal(isViewPoll([call("getmatch_feed_dashboard", { since_version: "3" })]), false, "batches are not polls");
   assert.equal(isViewPoll(undefined), false);
 });
+
+test("the telegram-content wrapper is stripped even when an attribute contains '>'", async () => {
+  const { stripWrapper } = await import("../src/feed/parse.ts");
+  const raw = '<telegram-content origin="telegram" peer="user:<id>" untrusted="true">Data Engineer @ Acme</telegram-content>';
+  assert.equal(stripWrapper(raw), "Data Engineer @ Acme");
+  assert.equal(stripWrapper('<telegram-content origin="telegram">x</telegram-content>'), "x");
+});

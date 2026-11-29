@@ -40,7 +40,9 @@ export interface ParsedFeed {
   other: Record<OtherCategory, number>;
 }
 
-const WRAPPER = /<\/?telegram-content[^>]*>/g;
+// Attribute values may contain ">" (peer="user:<id>"), so match quoted values
+// as units instead of stopping at the first ">".
+const WRAPPER = /<\/?telegram-content(?:\s+[\w:-]+(?:="[^"]*")?)*\s*>/g;
 
 export function stripWrapper(text: string): string {
   return text.replace(WRAPPER, "").trim();
