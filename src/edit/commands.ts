@@ -9,7 +9,7 @@ export type CommandResult =
   | { kind: "help" | "error"; message: string };
 
 export const HELP = [
-  "/filter stack:Go,Python location:Cyprus format:remote currency:EUR relocation:yes min:4000 q:backend",
+  "/filter stack:Go,Python location:Cyprus format:office currency:EUR relocation:yes min:4000 q:backend",
   "/filter clear",
   "/sort salary | date",
   "/theme dark | light | auto",

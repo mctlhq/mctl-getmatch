@@ -28,7 +28,7 @@ export interface Profile {
 }
 
 export interface Reason {
-  kind: "skill" | "missing" | "grade" | "salary" | "format" | "relocation" | "english";
+  kind: "skill" | "missing" | "grade" | "salary" | "format" | "relocation" | "english" | "deadline";
   ok: boolean;
   text: string;
   /** The same reason in Russian, for the bilingual page. */
@@ -39,6 +39,9 @@ export interface Match {
   id: number;
   title: string;
   company: string;
+  /** Newest post of the role, so the page can say how fresh a match is. */
+  date: string;
+  deadline: string | null;
   score: number;
   matched: string[];
   missing: string[];
@@ -48,8 +51,12 @@ export interface Match {
 export interface MatchResult {
   profile: Profile;
   matches: Match[];
-  /** Vacancies considered; 0 means the feed could not be read, not "no fit". */
+  /** Vacancies in the feed snapshot; 0 means the feed could not be read, not "no fit". */
   considered: number;
+  /** Of those, the ones ranked: posted within windowDays and not past a deadline. 0 with considered > 0 is a read feed with nothing open. */
+  open: number;
+  /** Only roles posted within this many days, and not past their deadline, are ranked. */
+  windowDays?: number;
   /** Which feed snapshot was ranked, so a stale one can be said out loud. */
   feed?: { status: string; fetchedAt: string | null };
 }
@@ -148,7 +155,18 @@ function maxEur(v: Vacancy): number | null {
   return top !== null && v.currency ? top * FX_EUR[v.currency]! : null;
 }
 
-export function rank(vacancies: Vacancy[], text: string, limit = 10): MatchResult {
+/** A match from two years ago is not something to apply to: rank the last year only. */
+export const RANK_WINDOW_DAYS = 365;
+
+/** Posted within the window and not past its deadline. */
+export function isOpen(v: Pick<Vacancy, "date" | "deadline">, now: number, days = RANK_WINDOW_DAYS): boolean {
+  const posted = Date.parse(v.date);
+  if (Number.isNaN(posted) || now - posted > days * 86_400_000) return false;
+  return !(v.deadline && Date.parse(v.deadline) < now);
+}
+
+export function rank(all: Vacancy[], text: string, limit = 10, now = Date.now()): MatchResult {
+  const vacancies = all.filter((v) => isOpen(v, now));
   const df = new Map<string, number>();
   for (const v of vacancies) for (const s of new Set(v.stack.map((x) => x.toLowerCase()))) df.set(s, (df.get(s) ?? 0) + 1);
   const vocab = new Set<string>();
@@ -183,7 +201,8 @@ export function rank(vacancies: Vacancy[], text: string, limit = 10): MatchResul
       parts.push(ok ? 1 : top >= profile.salaryEur * 0.85 ? 0.5 : 0);
       reasons.push({ kind: "salary", ok, text: ok ? `pays up to €${Math.round(top)}, expectation €${profile.salaryEur}` : `pays up to €${Math.round(top)}, below €${profile.salaryEur}`, textRu: ok ? `платят до €${Math.round(top)}, ожидание €${profile.salaryEur}` : `платят до €${Math.round(top)}, ниже €${profile.salaryEur}` });
     }
-    if (profile.remote) {
+    // A post that does not state the format is not "not remote": leave it out.
+    if (profile.remote && v.format !== "unknown") {
       const ok = v.format === "remote";
       parts.push(ok ? 1 : v.format === "hybrid" ? 0.5 : 0);
       reasons.push({ kind: "format", ok, text: ok ? "remote" : `format: ${v.format}`, textRu: ok ? "удалёнка" : `формат: ${FORMAT_RU[v.format]}` });
@@ -199,20 +218,26 @@ export function rank(vacancies: Vacancy[], text: string, limit = 10): MatchResul
     }
     const cond = parts.length ? parts.reduce((a, b) => a + b, 0) / parts.length : 0.5;
 
+    if (v.deadline) {
+      const left = Math.ceil((Date.parse(v.deadline) - now) / 86_400_000);
+      if (left <= 7) reasons.push({ kind: "deadline", ok: true, text: `apply within ${left} d`, textRu: `откликнуться в течение ${left} дн` });
+    }
     reasons.unshift({ kind: "skill", ok: true, text: `has ${matched.join(", ")}`, textRu: `есть ${matched.join(", ")}` });
     if (missing.length) reasons.splice(1, 0, { kind: "missing", ok: false, text: `missing ${missing.slice(0, 3).join(", ")}`, textRu: `не хватает ${missing.slice(0, 3).join(", ")}` });
     matches.push({
       id: v.id,
       title: v.title,
       company: v.company,
+      date: v.date,
+      deadline: v.deadline,
       score: Math.round((0.7 * skill + 0.15 * grade + 0.15 * cond) * 100),
       matched,
       missing,
       reasons,
     });
   }
-  matches.sort((a, b) => b.score - a.score || b.matched.length - a.matched.length || b.id - a.id);
-  return { profile, matches: matches.slice(0, Math.max(1, Math.min(limit, 25))), considered: vacancies.length };
+  matches.sort((a, b) => b.score - a.score || (a.date < b.date ? 1 : a.date > b.date ? -1 : 0) || b.id - a.id);
+  return { profile, matches: matches.slice(0, Math.max(1, Math.min(limit, 25))), considered: all.length, open: vacancies.length, windowDays: RANK_WINDOW_DAYS };
 }
 
 /** Plain-text answer for chat hosts and logs-free API callers. */
@@ -226,8 +251,9 @@ export function matchText(r: MatchResult): string {
       (p.remote ? "; wants remote" : "") + (p.relocation ? "; wants relocation" : "") + (p.english ? `; English ${p.english}` : ""),
   ];
   if (staleNote) head.push(staleNote);
-  if (!r.matches.length) return head.concat(`No vacancy among ${r.considered} shares a skill with this profile.`).join("\n");
+  if (!r.open) return head.concat(`The feed was read (${r.considered} vacancies), but none was posted in the last 12 months and is still open, so there is nothing current to rank.`).join("\n");
+  if (!r.matches.length) return head.concat(`No vacancy posted in the last 12 months (${r.open}) shares a skill with this profile.`).join("\n");
   return head
-    .concat(r.matches.map((m, i) => `${i + 1}. ${m.score}/100 ${m.title} @ ${m.company}: ${m.reasons.map((x) => (x.ok ? "+ " : "- ") + x.text).join("; ")}`))
+    .concat(r.matches.map((m, i) => `${i + 1}. ${m.score}/100 ${m.title} @ ${m.company} (posted ${m.date.slice(0, 10)}${m.deadline ? `, apply by ${m.deadline.slice(0, 10)}` : ""}): ${m.reasons.map((x) => (x.ok ? "+ " : "- ") + x.text).join("; ")}`))
     .join("\n");
 }

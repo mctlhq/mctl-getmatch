@@ -105,6 +105,7 @@ export function buildMcpServer(deps: McpDeps): McpServer {
       title: "Show the getmatch job feed dashboard",
       description:
         "Shows IT vacancies from the getmatch Telegram job bot as a live dashboard (KPIs, salary histogram, stack and location charts, vacancy cards). " +
+        "Figures and charts cover the last 12 months; the list shows roles posted in the last 30 days, newest first, with older ones behind a toggle. " +
         "Pass dashboard_id to reopen an earlier dashboard. since_version lets the view poll cheaply.",
       inputSchema: z.object({
         dashboard_id: z.string().max(40).optional().describe("An id returned by an earlier call, e.g. m:0123..."),
@@ -129,8 +130,8 @@ export function buildMcpServer(deps: McpDeps): McpServer {
     {
       title: "Match a candidate profile to the getmatch vacancies",
       description:
-        "Ranks the current vacancies against a candidate profile: a pasted resume, or just skills, grade and wishes " +
-        "(e.g. \"Senior Go, Kubernetes, Kafka, 7 years, remote, from 6000 EUR, English B2\"). " +
+        "Ranks the vacancies posted in the last 12 months (and not past a stated deadline) against a candidate profile: a pasted resume, or just skills, grade and wishes " +
+        "(e.g. \"Senior Go, Kubernetes, Kafka, 7 years, relocation, from 6000 EUR, English B2\"). " +
         "Deterministic and explainable: each match lists the skills it shares, the ones it misses, and grade, salary, format and English fit. " +
         "The profile is not stored or logged.",
       inputSchema: z.object({

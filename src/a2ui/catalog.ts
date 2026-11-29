@@ -19,7 +19,7 @@ export const DATASETS = [
 ] as const;
 export const METRICS = [
   "count", "companies", "medianSalaryEUR", "medianSalaryRUB", "maxSalaryEUR", "relocationShare",
-  "remoteShare", "topStack", "topLocation", "otherPosts", "lastPostAge",
+  "remoteShare", "topStack", "topLocation", "otherPosts", "lastPostAge", "newThisWeek", "openNow",
 ] as const;
 export const VACANCY_FIELDS = [
   "salary", "location", "format", "stack", "english", "tasks", "about", "date", "relocation", "company",
@@ -358,18 +358,18 @@ export function defaultSurface(surfaceId: string): Surface {
     components: [
       { id: "root", component: "Column", children: ["title", "kpis", "filters", "charts", "jobs"], gap: "m" },
       { id: "title", component: "Text", text: t("IT job feed, live", "IT-вакансии, в реальном времени"), variant: "h1" },
-      { id: "kpis", component: "Row", children: ["k_count", "k_salary", "k_reloc", "k_stack"], gap: "m" },
-      { id: "k_count", component: "KpiTile", metric: "count", label: t("Vacancies", "Вакансий") },
+      { id: "kpis", component: "Row", children: ["k_new", "k_count", "k_salary", "k_stack"], gap: "m" },
+      { id: "k_new", component: "KpiTile", metric: "newThisWeek", label: t("New this week", "Новых за неделю") },
+      { id: "k_count", component: "KpiTile", metric: "count", label: t("Vacancies, 12 months", "Вакансий за 12 мес") },
       { id: "k_salary", component: "KpiTile", metric: "medianSalaryEUR", label: t("Median salary, €/mo", "Медиана, €/мес") },
-      { id: "k_reloc", component: "KpiTile", metric: "relocationShare", label: t("With relocation", "С релокацией") },
       { id: "k_stack", component: "KpiTile", metric: "topStack", label: t("Top stack", "Топ стек") },
       { id: "filters", component: "FilterBar", fields: ["stack", "location", "format"] },
       { id: "charts", component: "Row", children: ["c_salary", "c_stack", "c_loc"], gap: "m" },
-      { id: "c_salary", component: "Card", child: "salary_hist", title: t("Salaries", "Зарплаты"), weight: 2 },
+      { id: "c_salary", component: "Card", child: "salary_hist", title: t("Salaries, last 12 months", "Зарплаты за 12 месяцев"), weight: 2 },
       { id: "salary_hist", component: "Histogram", groupBy: "currency", bins: 8, size: "m" },
-      { id: "c_stack", component: "Card", child: "stack_bar", title: t("Stack", "Стек"), weight: 1 },
+      { id: "c_stack", component: "Card", child: "stack_bar", title: t("Stack, last 12 months", "Стек за 12 месяцев"), weight: 1 },
       { id: "stack_bar", component: "BarChart", dataset: "byStack", limit: 10, orientation: "horizontal", size: "m" },
-      { id: "c_loc", component: "Card", child: "loc_bar", title: t("Locations", "Локации"), weight: 1 },
+      { id: "c_loc", component: "Card", child: "loc_bar", title: t("Locations, last 12 months", "Локации за 12 месяцев"), weight: 1 },
       { id: "loc_bar", component: "BarChart", dataset: "byLocation", limit: 8, orientation: "horizontal", size: "m" },
       {
         id: "jobs",
