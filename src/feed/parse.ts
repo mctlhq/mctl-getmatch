@@ -39,7 +39,9 @@ export interface Vacancy {
   relocation: boolean;
   stack: string[];
   english: string | null;
+  /** Always empty: the posted prose is not kept (see parseVacancy). */
   tasks: string;
+  /** Always empty, like tasks. */
   about: string;
   /** Earlier posts of the same role (same title and company) folded into this one. */
   reposts: number;
@@ -76,8 +78,6 @@ const TITLE_LINE = /^(.{2,160}?)\s+@\s+(.{1,80})$/;
 const STACK_LINE = /^(?:Стек|Stack)\s*:\s*(.+)$/i;
 const SALARY_LINE = /^(от|from)?\s*([\d\s  ]+)(?:\s*[—–-]\s*([\d\s  ]+))?\s*(₽|€|\$|руб|EUR|USD|RUB)/i;
 const ENGLISH_LINE = /^(?:Уровень английского|English level)\s*:\s*(?:минимум|at least)?\s*([ABC][12]\+?)/i;
-const TASKS_LINE = /^(?:Что делать|What to do)\s*:\s*(.+)$/i;
-const ABOUT_LINE = /^(?:О компании|About the company)\s*:\s*(.+)$/i;
 
 function toNumber(raw: string | undefined): number | null {
   if (!raw) return null;
@@ -217,15 +217,8 @@ export function parseVacancy(post: RawPost): Vacancy | null {
       v.english = english[1]!.toUpperCase();
       continue;
     }
-    const tasks = TASKS_LINE.exec(line);
-    if (tasks) {
-      v.tasks = tasks[1]!.slice(0, 600);
-      continue;
-    }
-    const about = ABOUT_LINE.exec(line);
-    if (about) {
-      v.about = about[1]!.slice(0, 600);
-    }
+    // "Что делать" and "О компании" are getmatch's prose (their terms, 3.2): not kept,
+    // not even server-side. tasks and about stay in the model, empty, for saved layouts.
   }
   return v;
 }

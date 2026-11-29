@@ -39,7 +39,7 @@ One A2UI v1.0 surface, rendered in two places:
 The feed is read server to server from tg.mctl.ai with a read-only worker token
 and one allowlisted peer. Only parsed vacancy fields leave `src/feed/parse.ts`, and of those only the facts
 (title, company, salary, place, format, stack, English, dates) leave the server: the
-posted prose ("Что делать", "О компании") is getmatch's content and is not republished;
+posted prose ("Что делать", "О компании") is getmatch's content and is neither kept nor republished;
 the text of every other post is dropped. A feed that could not be read is shown
 as unavailable or stale, never as zero vacancies. A card links the role's page on
 getmatch.ru when the post hides one behind its title (tg.mctl.ai `links`): only

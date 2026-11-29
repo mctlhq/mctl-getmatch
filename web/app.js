@@ -622,7 +622,7 @@
       meter.appendChild(bar);
       score.appendChild(meter);
       const body = document.createElement("div");
-      // The title opens the role's card in the dashboard below (full excerpt, salary, stack).
+      // The title opens the role's card in the dashboard below (salary, stack, the link to its page).
       const title = document.createElement("button");
       title.type = "button";
       title.className = "match-title";
