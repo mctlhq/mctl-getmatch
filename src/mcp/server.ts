@@ -7,6 +7,7 @@
 //
 // No tool takes a Telegram peer: the feed is fixed server side.
 
+import { suggestions, suggestionsText } from "../feed/suggest.ts";
 import { matchText, rank } from "../match/rank.ts";
 import { McpServer, createMcpHandler } from "@modelcontextprotocol/server";
 import { toNodeHandler } from "@modelcontextprotocol/node";
@@ -42,9 +43,13 @@ function dashboardResult(deps: McpDeps, key: string, note?: string) {
   const surface = deps.surfaces.get(key);
   const snap = deps.feed.get();
   const version = versionOf(deps, key);
+  const suggest = suggestions(snap);
+  const filters = surface.ui.filters ?? {};
   const text = [
     note,
     feedSummary(snap),
+    Object.keys(filters).length ? `Saved filters on this dashboard: ${JSON.stringify(filters)} (clear with command "/filter clear").` : null,
+    suggestionsText(suggest),
     `Dashboard id: ${key}. Change it with jobfeed_edit_dashboard (a slash command such as "/filter stack:Go" or a complete A2UI v1.0 surface).`,
     `Same dashboard on the web: ${deps.publicUrl}`,
   ]
@@ -58,8 +63,44 @@ function dashboardResult(deps: McpDeps, key: string, note?: string) {
       catalogId: CATALOG_ID,
       surface: { components: surface.components, ui: surface.ui },
       a2ui: [createSurfaceMessage(surface, feedData(snap))],
+      suggestions: suggest,
     },
   };
+}
+
+/**
+ * One JSON line per tool call: which tool, what it changed, how it ended. Enough
+ * to answer "why is this dashboard empty" from the logs. Profiles are never
+ * logged (the tool descriptions promise it): only their length.
+ */
+export function logTool(fields: Record<string, unknown>): void {
+  console.log(JSON.stringify({ level: "info", msg: "mcp tool", ...fields }));
+}
+
+type Handled = { isError?: boolean; content: Array<{ type: "text"; text: string }> };
+function withLog<A, R extends Handled>(
+  tool: string,
+  fn: (args: A) => Promise<R> | R,
+  fields: (args: A, r: R) => Record<string, unknown> | null,
+): (args: A) => Promise<R> {
+  return async (args: A) => {
+    const t0 = Date.now();
+    try {
+      const r = await fn(args);
+      const f = fields(args, r);
+      if (f) logTool({ tool, outcome: r.isError ? "error" : "ok", ms: Date.now() - t0, ...f, ...(r.isError ? { error: r.content[0]?.text.slice(0, 300) } : {}) });
+      return r;
+    } catch (err) {
+      logTool({ tool, outcome: "exception", ms: Date.now() - t0, error: String((err as Error)?.message ?? err).slice(0, 300) });
+      throw err;
+    }
+  };
+}
+
+/** The dashboard as it is after a call: what the logs need to explain what a viewer sees. */
+function dashboardState(deps: McpDeps, key: string): Record<string, unknown> {
+  const s = deps.surfaces.get(key);
+  return { dashboard: key.slice(0, 14), filters: s.ui.filters ?? {}, sort: s.ui.sort, components: s.components.length };
 }
 
 function resolveKey(deps: McpDeps, id: string | undefined): { key: string; note?: string } {
@@ -133,7 +174,7 @@ export function buildMcpServer(deps: McpDeps): McpServer {
       annotations: { readOnlyHint: false, openWorldHint: false, idempotentHint: true },
       _meta: { ui: { resourceUri: RESOURCE_URI, visibility: ["model", "app"] } },
     },
-    async ({ dashboard_id, since_version }) => {
+    withLog("jobfeed_feed_dashboard", async ({ dashboard_id, since_version }: { dashboard_id?: string; since_version?: string }) => {
       if (since_version && dashboard_id && deps.surfaces.isMcpKey(dashboard_id) && !deps.surfaces.wasEvicted(dashboard_id)) {
         if (versionOf(deps, dashboard_id) === since_version) {
           return { content: [{ type: "text" as const, text: "unchanged" }], structuredContent: { dashboardId: dashboard_id, unchanged: true } };
@@ -141,7 +182,12 @@ export function buildMcpServer(deps: McpDeps): McpServer {
       }
       const { key, note } = resolveKey(deps, dashboard_id);
       return dashboardResult(deps, key, note);
-    },
+    }, (a, r) => {
+      // The view polls every 10 s with since_version; log openings and real changes only.
+      const sc = (r as { structuredContent?: { dashboardId?: string; unchanged?: boolean } }).structuredContent;
+      if (sc?.unchanged || a.since_version) return null;
+      return { requested: a.dashboard_id ? a.dashboard_id.slice(0, 14) : null, ...(sc?.dashboardId ? dashboardState(deps, sc.dashboardId) : {}) };
+    }),
   );
 
   server.registerTool(
@@ -159,11 +205,14 @@ export function buildMcpServer(deps: McpDeps): McpServer {
       }),
       annotations: { readOnlyHint: true, openWorldHint: false, idempotentHint: true },
     },
-    async ({ profile, limit }) => {
+    withLog("jobfeed_match_vacancies", ({ profile, limit }: { profile: string; limit?: number }) => {
       const snap = deps.feed.get();
       const r = { ...rank(snap.vacancies, profile, limit ?? 10), feed: { status: snap.status, fetchedAt: snap.fetchedAt } };
       return { content: [{ type: "text" as const, text: matchText(r) }], structuredContent: r as unknown as Record<string, unknown> };
-    },
+    }, (a, r) => {
+      const sc = r.structuredContent as { matches?: unknown[]; feed?: { status?: string } };
+      return { profileChars: a.profile.length, limit: a.limit ?? 10, results: sc.matches?.length ?? 0, feed: sc.feed?.status };
+    }),
   );
 
   server.registerTool(
@@ -184,7 +233,7 @@ export function buildMcpServer(deps: McpDeps): McpServer {
       }),
       annotations: { readOnlyHint: true, openWorldHint: false, idempotentHint: true },
     },
-    async ({ since, days, profile, min_score, limit }) => {
+    withLog("jobfeed_whats_new", ({ since, days, profile, min_score, limit }: { since?: string; days?: number; profile?: string; min_score?: number; limit?: number }) => {
       try {
         const r = whatsNew(deps.feed.get(), { since, days, profile, minScore: min_score, limit });
         return { content: [{ type: "text" as const, text: whatsNewText(r, deps.publicUrl) }], structuredContent: r as unknown as Record<string, unknown> };
@@ -192,7 +241,10 @@ export function buildMcpServer(deps: McpDeps): McpServer {
         if (err instanceof WhatsNewError) return { content: [{ type: "text" as const, text: err.message }], isError: true };
         throw err;
       }
-    },
+    }, (a, r) => {
+      const sc = (r as { structuredContent?: { state?: string; newCount?: number; matching?: number } }).structuredContent;
+      return { since: a.since, days: a.days, profileChars: a.profile?.length ?? 0, minScore: a.min_score, state: sc?.state, newCount: sc?.newCount, matching: sc?.matching };
+    }),
   );
 
   server.registerPrompt(
@@ -237,7 +289,7 @@ export function buildMcpServer(deps: McpDeps): McpServer {
       annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
       _meta: { ui: { resourceUri: RESOURCE_URI, visibility: ["model", "app"] } },
     },
-    async ({ dashboard_id, command, surface }) => {
+    withLog("jobfeed_edit_dashboard", async ({ dashboard_id, command, surface }: { dashboard_id: string; command?: string; surface?: Record<string, unknown> }) => {
       const fail = (text: string) => ({ content: [{ type: "text" as const, text }], isError: true });
       if ((command === undefined) === (surface === undefined)) return fail("Give exactly one of command or surface.");
       const { key, note } = resolveKey(deps, dashboard_id);
@@ -271,7 +323,15 @@ export function buildMcpServer(deps: McpDeps): McpServer {
         if (err instanceof SurfaceError) return fail("Invalid surface, nothing changed:\n" + err.problems.slice(0, 15).join("\n"));
         throw err;
       }
-    },
+    }, (a, r) => {
+      const sc = (r as { structuredContent?: { dashboardId?: string } }).structuredContent;
+      const key = sc?.dashboardId ?? a.dashboard_id;
+      return {
+        requested: a.dashboard_id?.slice(0, 14),
+        input: a.command !== undefined ? a.command.slice(0, 200) : "surface",
+        ...(key && deps.surfaces.isMcpKey(key) ? dashboardState(deps, key) : {}),
+      };
+    }),
   );
 
   return server;

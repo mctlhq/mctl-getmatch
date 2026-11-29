@@ -21,7 +21,19 @@
   let shareState = null;
   let es = null;
   try { if (localStorage.getItem("gm-lang") === "ru") lang = "ru"; } catch (_) { /* private mode */ }
-  const renderer = GmA2UI.create($("surface"), { lang, onError: (e) => console.warn("[a2ui]", e.code, e.message), onState: writeUrlState });
+  const renderer = GmA2UI.create($("surface"), {
+    lang,
+    onError: (e) => console.warn("[a2ui]", e.code, e.message),
+    onState: writeUrlState,
+    // "Clear" on the saved-filter strip: the saved layout is the signed-in user's own.
+    onCommand: async (cmd) => {
+      if (!(me && me.user)) { note(tr("Sign in to change the saved layout.", "Войдите, чтобы менять сохранённую раскладку."), true); return; }
+      try {
+        const { res, body } = await postEdit({ input: cmd });
+        note(res.ok ? body.message || "OK" : body.error || "HTTP " + res.status, !res.ok);
+      } catch (_) { note(tr("Network error; nothing changed.", "Ошибка сети, ничего не изменилось."), true); }
+    },
+  });
 
   // ---- personal layer: this device only ---------------------------------------------
   // Marks, the previous visit and (if asked) the profile live in localStorage; nothing

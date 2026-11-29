@@ -20,6 +20,7 @@
       unavailable: "The feed could not be read yet. No data is shown; this is not the same as zero vacancies.",
       stale: "The last refresh failed. Showing data from",
       all: "all", clear: "Clear filters", none: "No vacancies match these filters.",
+      saved: "Dashboard filter:", clearSaved: "Clear", search: "search", fromEUR: "from €",
       other: "Other", unknown: "n/a", relocation: "relocation", reposts: "posted",
       fields: { salary: "Salary", location: "Location", format: "Format", stack: "Stack", english: "English", tasks: "Tasks",
         about: "About", date: "Posted", relocation: "Relocation", company: "Company", currency: "Currency" },
@@ -40,6 +41,7 @@
       unavailable: "Ленту пока не удалось прочитать. Данных нет; это не то же самое, что ноль вакансий.",
       stale: "Последнее обновление не удалось. Данные на",
       all: "все", clear: "Сбросить фильтры", none: "Нет вакансий под эти фильтры.",
+      saved: "Фильтр дашборда:", clearSaved: "Сбросить", search: "поиск", fromEUR: "от €",
       other: "Другое", unknown: "н/д", relocation: "релокация", reposts: "публиковалась",
       fields: { salary: "Зарплата", location: "Локация", format: "Формат", stack: "Стек", english: "Английский", tasks: "Задачи",
         about: "О компании", date: "Опубликовано", relocation: "Релокация", company: "Компания", currency: "Валюта" },
@@ -321,6 +323,27 @@
     return t.unknown;
   }
 
+  /**
+   * The saved (server-side) filters in words: "search “AI Infrastructure” · Stack Go".
+   * They narrow every chart and list, so a viewer must be able to see them; the
+   * FilterBar chips show only this viewer's own clicks.
+   */
+  function savedFilterText(f, lang) {
+    const t = I18N[lang];
+    if (!f || typeof f !== "object") return "";
+    const parts = [];
+    for (const [k, v] of Object.entries(f)) {
+      if (v === undefined || v === null || v === "") continue;
+      if (k === "query") parts.push(`${t.search} “${str(v)}”`);
+      else if (k === "minSalaryEUR") parts.push(t.fromEUR + (typeof v === "number" ? String(v) : str(v)));
+      else if (k === "relocation") parts.push(`${t.fields.relocation}: ${v ? t.yes : t.no}`);
+      else if (k === "format") parts.push(`${t.fields.format}: ${t.formats[v] || str(v)}`);
+      else if (Array.isArray(v)) { if (v.length) parts.push(`${t.fields[k] || k}: ${v.map(str).join(", ")}`); }
+      else parts.push(`${t.fields[k] || k}: ${str(v)}`);
+    }
+    return parts.join(" · ");
+  }
+
   // ---- renderer ------------------------------------------------------------------
   function create(host, opts) {
     const options = opts || {};
@@ -459,6 +482,21 @@
       const market = vac.filter((v) => inMarket(v, now));
       const allMarket = all.filter((v) => inMarket(v, now));
       const ctx = { s, data, vac, market, all: allMarket, known, now, seen: new Set() };
+      const saved = savedFilterText(ui.filters, lang);
+      if (saved) {
+        const b = el("div", "gm-saved");
+        b.setAttribute("role", "status");
+        b.appendChild(el("span", "gm-saved-label", t.saved + " "));
+        b.appendChild(el("span", "gm-saved-text", saved));
+        b.appendChild(el("span", "gm-saved-count", ` · ${market.length} ${t.vacancies}`));
+        if (typeof options.onCommand === "function") {
+          const x = el("button", "gm-fclear", t.clearSaved);
+          x.type = "button";
+          x.addEventListener("click", () => options.onCommand("/filter clear"));
+          b.appendChild(x);
+        }
+        host.appendChild(b);
+      }
       const root = s.components.get("root");
       if (root) host.appendChild(node(root, ctx));
     }
@@ -899,5 +937,5 @@
     return { process, reset, setLang, render, setView, setPersonal, state: () => surfaces };
   }
 
-  globalThis.GmA2UI = { create, CATALOG_ID, benchmark, inMarket, freshness, _test: { applyFilters, groupCounts, metric, salaryEUR, ptrSet, ptrGet, postedText, pageOf, freshness, inMarket, benchmark, roleKey } };
+  globalThis.GmA2UI = { create, CATALOG_ID, benchmark, inMarket, freshness, _test: { savedFilterText, applyFilters, groupCounts, metric, salaryEUR, ptrSet, ptrGet, postedText, pageOf, freshness, inMarket, benchmark, roleKey } };
 })();

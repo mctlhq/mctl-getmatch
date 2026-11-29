@@ -177,3 +177,31 @@ test("/api/match ranks a profile for anyone on the site and refuses other origin
   assert.ok(body.considered > 0);
   for (const m of body.matches) assert.ok(m.matched.length > 0, "every match shares a skill");
 });
+
+test("MCP: every tool call leaves one log line with what the dashboard now shows; profiles are never logged", async () => {
+  const lines: Array<Record<string, unknown>> = [];
+  const orig = console.log;
+  console.log = (s: unknown) => { try { const o = JSON.parse(String(s)); if (o.msg === "mcp tool") lines.push(o); } catch { /* not ours */ } };
+  const client = new Client({ name: "test", version: "1.0.0" });
+  try {
+    await client.connect(new StreamableHTTPClientTransport(new URL(base + "/mcp")));
+    const shown = await client.callTool({ name: "jobfeed_feed_dashboard", arguments: {} });
+    const sc = shown.structuredContent as { dashboardId: string; version: string };
+    await client.callTool({ name: "jobfeed_feed_dashboard", arguments: { dashboard_id: sc.dashboardId, since_version: sc.version } });
+    const edited = await client.callTool({ name: "jobfeed_edit_dashboard", arguments: { dashboard_id: sc.dashboardId, command: "/filter q:AI Infrastructure" } });
+    const text = (edited.content as Array<{ text: string }>)[0]!.text;
+    assert.match(text, /Saved filters on this dashboard: \{"query":"AI Infrastructure"\}/, "the host model is told what narrows the view");
+    assert.ok(Array.isArray((edited.structuredContent as { suggestions?: unknown[] }).suggestions));
+    await client.callTool({ name: "jobfeed_edit_dashboard", arguments: { dashboard_id: sc.dashboardId, command: "/nope" } });
+    await client.callTool({ name: "jobfeed_match_vacancies", arguments: { profile: "SECRET-PROFILE Python" } });
+  } finally {
+    console.log = orig;
+    await client.close();
+  }
+  assert.deepEqual(lines.map((l) => l.tool), ["jobfeed_feed_dashboard", "jobfeed_edit_dashboard", "jobfeed_edit_dashboard", "jobfeed_match_vacancies"], "the view's polls are not logged");
+  assert.deepEqual(lines[1]!.filters, { query: "AI Infrastructure" });
+  assert.equal(lines[1]!.input, "/filter q:AI Infrastructure");
+  assert.equal(lines[2]!.outcome, "error");
+  assert.ok(!JSON.stringify(lines).includes("SECRET-PROFILE"));
+  assert.equal(lines[3]!.profileChars, "SECRET-PROFILE Python".length);
+});
