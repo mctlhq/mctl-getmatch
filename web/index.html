@@ -28,6 +28,14 @@
     <span class="l ru">Бот вакансий getmatch в Telegram: лента читается вживую через MCP-коннектор и превращается из чата в дашборд. Раскладка описана в A2UI v1.0<span class="signed-out-only">. Войдите и перестройте её промптом или слэш-командой</span><span class="signed-in-only">. Перестройте её промптом или слэш-командой</span>, все открытые вкладки обновятся сразу.</span>
   </p>
 
+  <aside class="connect-banner" aria-labelledby="connect-title">
+    <div class="connect-text">
+      <h2 id="connect-title"><span class="l en">Get this same dashboard inside Claude or ChatGPT</span><span class="l ru">Этот же дашборд — прямо в Claude или ChatGPT</span></h2>
+      <p><span class="l en">Add a custom connector with the URL below (no sign-in needed), then ask “show the getmatch job feed dashboard”. The chat renders it as an MCP App, and the chat model edits it when you ask, e.g. “group salaries by currency”.</span><span class="l ru">Добавьте кастомный коннектор с этим URL (вход не нужен) и попросите «покажи дашборд вакансий getmatch». Чат отрисует его как MCP App, а править его будет сама модель чата по вашей просьбе, например «сгруппируй зарплаты по валютам».</span></p>
+      <div class="copy"><code id="mcp-url">https://getmatch.mctl.ai/mcp</code><button class="btn primary" id="copy-mcp" type="button"><span class="l en">Copy URL</span><span class="l ru">Скопировать URL</span></button><a class="preview-link" href="#preview" id="preview-link"><span class="l en">See how it looks there →</span><span class="l ru">Как это выглядит там →</span></a></div>
+    </div>
+  </aside>
+
   <nav class="tabs" role="tablist" aria-label="Views">
     <button class="tab" role="tab" id="tab-dash" aria-controls="panel-dash" aria-selected="true"><span class="l en">Dashboard</span><span class="l ru">Дашборд</span></button>
     <button class="tab" role="tab" id="tab-how" aria-controls="panel-how" aria-selected="false"><span class="l en">How it works</span><span class="l ru">Как это устроено</span></button>
@@ -71,28 +79,8 @@
       <ol class="match-list" id="match-list"></ol>
     </details>
 
-    <div class="modebar">
-      <div class="seg" role="radiogroup" aria-label="Render as">
-        <button type="button" role="radio" id="mode-web" aria-checked="true"><span class="l en">Web page</span><span class="l ru">Веб-страница</span></button>
-        <button type="button" role="radio" id="mode-mcp" aria-checked="false"><span class="l en">MCP App, as in Claude / ChatGPT</span><span class="l ru">MCP App, как в Claude / ChatGPT</span></button>
-      </div>
-      <span class="mode-hint" id="mode-hint-web"><span class="l en">Rendered by this page from the A2UI stream.</span><span class="l ru">Рисует сама страница из A2UI-потока.</span></span>
-      <span class="mode-hint" id="mode-hint-mcp" hidden><span class="l en">The same layout as the <code>ui://</code> view in a sandboxed iframe; this page plays the chat host. The prompt above edits it.</span><span class="l ru">Та же раскладка как <code>ui://</code>-view в изолированном iframe; страница играет роль чат-хоста. Промпт сверху правит и его.</span></span>
-    </div>
-
     <div class="gm-root" id="surface" aria-live="off">
       <noscript><p class="l en">The dashboard needs JavaScript. The MCP endpoint and catalog work without it.</p><p class="l ru">Дашборду нужен JavaScript. MCP-эндпоинт и каталог работают и без него.</p></noscript>
-    </div>
-    <div id="mcp-mode" hidden>
-      <div class="shim-bar"><span class="l en">Host shim · MCP Apps 2026-01-26</span><span class="l ru">Хост-шим · MCP Apps 2026-01-26</span><span id="shim-note"></span></div>
-      <div id="shim"></div>
-      <details><summary><span class="l en">JSON-RPC between host and view</span><span class="l ru">JSON-RPC между хостом и view</span></summary><div class="log" id="shim-log"></div></details>
-    </div>
-
-    <div class="box box-gap connect">
-      <h3><span class="l en">Use it in Claude or ChatGPT</span><span class="l ru">Подключить в Claude или ChatGPT</span></h3>
-      <p><span class="l en">Add a custom connector with this URL (no sign-in needed), then ask: “show the getmatch job feed dashboard”, and after that “group salaries by currency”.</span><span class="l ru">Добавьте кастомный коннектор с этим URL (вход не нужен) и попросите: «покажи дашборд вакансий getmatch», а затем «сгруппируй зарплаты по валютам».</span></p>
-      <div class="copy"><code id="mcp-url">https://getmatch.mctl.ai/mcp</code><button class="btn" id="copy-mcp" type="button"><span class="l en">Copy</span><span class="l ru">Копировать</span></button></div>
     </div>
   </section>
 
@@ -119,6 +107,14 @@
         <p><span class="l en">If the feed cannot be read, the dashboard says so and shows dashes, not zeros. A failed refresh keeps the last good data and labels it stale. Not knowing is not the same as nothing there.</span><span class="l ru">Если ленту прочитать не удалось, дашборд так и пишет и показывает прочерки, а не нули. После неудачного обновления остаются последние хорошие данные с пометкой «устарели». «Не знаем» не значит «ничего нет».</span></p>
       </div>
     </div>
+    <h3 id="preview"><span class="l en">Preview: the MCP App as a chat client renders it</span><span class="l ru">Превью: MCP App так, как его отрисует чат-клиент</span></h3>
+    <p class="lead"><span class="l en">This page plays the chat host: it loads the <code>ui://mctl-getmatch/dashboard.html</code> view into a sandboxed iframe over the MCP Apps protocol, exactly as Claude or ChatGPT would after you add the connector. Edits made on the Dashboard tab show up here too.</span><span class="l ru">Здесь страница играет роль чат-хоста: загружает view <code>ui://mctl-getmatch/dashboard.html</code> в изолированный iframe по протоколу MCP Apps — ровно так, как это сделают Claude или ChatGPT после подключения коннектора. Правки со вкладки «Дашборд» видны и здесь.</span></p>
+    <div id="mcp-mode">
+      <div class="shim-bar"><span class="l en">Host shim · MCP Apps 2026-01-26</span><span class="l ru">Хост-шим · MCP Apps 2026-01-26</span><span id="shim-note"></span></div>
+      <div id="shim"></div>
+      <details><summary><span class="l en">JSON-RPC between host and view</span><span class="l ru">JSON-RPC между хостом и view</span></summary><div class="log" id="shim-log"></div></details>
+    </div>
+
     <h3><span class="l en">Live A2UI messages</span><span class="l ru">A2UI-сообщения вживую</span></h3>
     <p class="lead"><span class="l en">The last messages this page received, newest first. Catalog: </span><span class="l ru">Последние сообщения, полученные этой страницей, новые сверху. Каталог: </span><a href="/a2ui/v1/catalog.json"><code>/a2ui/v1/catalog.json</code></a></p>
     <div class="inspector-wrap"><button class="btn copy-json" id="copy-json" type="button"><span class="l en">Copy</span><span class="l ru">Копировать</span></button><div class="inspector" id="inspector">—</div></div>
