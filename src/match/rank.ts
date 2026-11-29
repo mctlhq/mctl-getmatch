@@ -124,14 +124,29 @@ export function gradeOfTitle(title: string): Grade | null {
 
 // English words that are also skill names: matched only in their own casing,
 // so "ready to go remote" is not Go.
-const CASE_SENSITIVE = new Set(["Go", "Rust", "Swift", "Dart", "Ruby", "Elixir", "Spring", "Express"]);
+const CASE_SENSITIVE = new Set(["Go", "Rust", "Swift", "Dart", "Ruby", "Elixir", "Spring", "Express", "Spark", "Helm", "Temporal"]);
+
+// Skills read from a profile even when no open role asks for them: with a handful
+// of open roles, their stacks alone would drop most of an engineer's resume from
+// "Profile read as". Curated, because feed stacks also hold words like "Make" or
+// "Design" that ordinary prose would match. Scores depend only on role stacks.
+const BASE_SKILLS = [
+  "Airflow", "Ansible", "Argo CD", "AWS", "Azure", "C#", "C++", "CI/CD", "Celery", "ClickHouse", "CUDA", "Django",
+  "Docker", "Elasticsearch", "FastAPI", "Flask", "GCP", "Git", "GitLab", "Go", "GPU", "Grafana", "gRPC", "Helm",
+  "Java", "JavaScript", "Jenkins", "Kafka", "Kotlin", "Kubernetes", "LangChain", "Linux", "LLM", "MLOps",
+  "MongoDB", "MySQL", "Nginx", "Node.js", "NumPy", "ONNX", "OpenTelemetry", "Pandas", "PostgreSQL", "Prometheus",
+  "Python", "PyTorch", "RabbitMQ", "React", "Redis", "Ruby", "Rust", "Scala", "Spark", "SQL", "Swift", "Temporal",
+  "TensorFlow", "TensorRT", "Terraform", "Triton", "TypeScript",
+];
 
 /** Reads a profile from free text, against the skills the feed actually uses. */
 export function readProfile(text: string, vocabulary: Iterable<string>): Profile {
   const t = text.slice(0, 8000);
-  const skills = new Set<string>();
-  for (const skill of vocabulary) if (skill.length > 1 && mentions(t, skill)) skills.add(skill);
-  for (const [alias, skill] of Object.entries(ALIASES)) if (mentions(t, alias)) skills.add(canonStack(skill));
+  // One entry per skill whatever its casing; the base list's spelling wins.
+  const found = new Map<string, string>();
+  const add = (skill: string) => { if (!found.has(skill.toLowerCase())) found.set(skill.toLowerCase(), skill); };
+  for (const skill of [...BASE_SKILLS, ...vocabulary]) if (skill.length > 1 && mentions(t, skill)) add(skill);
+  for (const [alias, skill] of Object.entries(ALIASES)) if (mentions(t, alias)) add(canonStack(skill));
 
   // Years count only next to an experience word: the first "29 лет" in an
   // hh.ru export is the age, and "3 years at Acme" is one job's tenure.
@@ -163,7 +178,7 @@ export function readProfile(text: string, vocabulary: Iterable<string>): Profile
   }
   const eng = /(?<!\p{L})(?:english|английск\p{L}*)[^.\n]{0,20}?(?<!\p{L})([ABC][12])(?!\p{L}|\d)|(?<!\p{L})([ABC][12])(?!\p{L}|\d)[^.\n]{0,12}(?:english|английск)/iu.exec(t);
   return {
-    skills: [...skills].sort(),
+    skills: [...found.values()].sort(),
     grade,
     years,
     salaryEur,

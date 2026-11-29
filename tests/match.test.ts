@@ -32,6 +32,17 @@ test("profile reading: aliases, grade from years, salary in any currency, wishes
   assert.deepEqual(readProfile("C++ and C# and CI/CD", ["C++", "C#", "CI/CD", "C"]).skills, ["C#", "C++", "CI/CD"]);
 });
 
+test("profile skills are read even when no open role asks for them, and change no score", () => {
+  const text = "AI Infrastructure engineer, senior. Python, Kubernetes, GPU, MLOps, Terraform, AWS.";
+  assert.deepEqual(readProfile(text, ["Python"]).skills, ["AWS", "GPU", "Kubernetes", "MLOps", "Python", "Terraform"]);
+  // The same skill in two casings is one skill.
+  assert.deepEqual(readProfile("clickhouse", ["Clickhouse"]).skills, ["ClickHouse"]);
+  // Ordinary words are not skills.
+  assert.deepEqual(readProfile("I spark ideas, take the helm and make designs for temporal data.", []).skills, []);
+  const open = [vac(1, "Senior Python Developer", ["Python", "Django"])];
+  assert.equal(rank(open, text).matches[0]!.score, rank(open, "senior. Python.").matches[0]!.score);
+});
+
 test("grade in a resume: headline grade, then experience years; Cyrillic stems do not misfire, 'go' the verb is not Go", () => {
   // "Стаж" is experience, not an intern; "валидация" is not "лид".
   assert.equal(readProfile("Стаж работы 7 лет. Валидация данных, Python.", ["Python"]).grade, "Senior");
