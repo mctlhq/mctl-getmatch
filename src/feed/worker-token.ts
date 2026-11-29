@@ -137,7 +137,7 @@ export class WorkerTokenKeeper {
     const cur = this.tok;
     if (!cur) return;
     if (cur.exp <= now) {
-      this.lastError = `worker token expired at ${iso(cur.exp)}; mint a new one into Vault`;
+      this.fail(`worker token expired at ${iso(cur.exp)}; mint a new one into Vault`);
       return;
     }
     if (cur.exp - now >= Math.max(cur.exp - cur.iat, 1) / RENEW_AT_FRACTION) return;
