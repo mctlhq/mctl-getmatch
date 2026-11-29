@@ -1,6 +1,7 @@
 // getmatch.mctl.ai: one process serves the site, its SSE stream, the edit API,
 // Google sign-in and the public MCP endpoint.
 
+import { rank } from "./match/rank.ts";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -122,6 +123,7 @@ export function createApp(deps: AppDeps) {
   // edits are further limited per dashboard and globally in the MCP server.
   const mcpPollPerIp = new RateLimiter(20_000, 60 * 60 * 1000);
   const mcpPerIp = new RateLimiter(3_000, 60 * 60 * 1000);
+  const matchPerIp = new RateLimiter(120, 60 * 60 * 1000);
   const appHtml = buildAppHtml();
   const indexHtml = readWeb("index.html");
   const mcp = mcpNodeHandler({ feed, surfaces, appHtml: () => appHtml, publicUrl: config.publicUrl, version: VERSION });
@@ -281,6 +283,26 @@ export function createApp(deps: AppDeps) {
     }
   }
 
+  // Anyone may try the matcher; the profile is ranked in memory and dropped.
+  // Never log the body: it is a resume.
+  async function match(req: IncomingMessage, res: ServerResponse): Promise<void> {
+    if (req.headers.origin !== publicOrigin) return json(res, 403, { error: "bad origin" });
+    if (!String(req.headers["content-type"] ?? "").startsWith("application/json")) return json(res, 415, { error: "json only" });
+    if (!matchPerIp.take(clientIp(req, config.trustCfConnectingIp))) return json(res, 429, { error: "too many requests, slow down" });
+    let profile: string;
+    try {
+      const body = JSON.parse(await readBody(req, 40 * 1024)) as { profile?: unknown };
+      if (typeof body.profile !== "string") throw new Error("profile missing");
+      profile = body.profile.trim();
+    } catch {
+      return json(res, 400, { error: "send {profile: string}" });
+    }
+    if (profile.length < 2 || profile.length > 8000) return json(res, 400, { error: "2..8000 characters" });
+    const snap = feed.get();
+    if (!snap.vacancies.length && snap.status !== "ok") return json(res, 503, { error: "the feed is not available yet; nothing to rank against" });
+    return json(res, 200, { ...rank(snap.vacancies, profile, 10), feed: { status: snap.status, fetchedAt: snap.fetchedAt } });
+  }
+
   async function handleMcp(req: IncomingMessage, res: ServerResponse): Promise<void> {
     const ip = clientIp(req, config.trustCfConnectingIp);
     let parsed: unknown;
@@ -304,6 +326,7 @@ export function createApp(deps: AppDeps) {
       if (path === "/mcp") return await handleMcp(req, res);
       if (path.startsWith("/auth/")) return await auth(req, res, url);
       if (req.method === "POST" && path === "/api/edit") return await edit(req, res);
+      if (req.method === "POST" && path === "/api/match") return await match(req, res);
       if (req.method !== "GET" && req.method !== "HEAD") return json(res, 405, { error: "method not allowed" });
       if (path === "/" || path === "/index.html") return send(res, 200, indexHtml, "text/html; charset=utf-8", { "content-security-policy": SITE_CSP });
       // Readiness does not depend on the feed: an unreadable feed is shown as

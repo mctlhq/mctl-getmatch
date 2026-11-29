@@ -7,6 +7,7 @@
 //
 // No tool takes a Telegram peer: the feed is fixed server side.
 
+import { matchText, rank } from "../match/rank.ts";
 import { McpServer, createMcpHandler } from "@modelcontextprotocol/server";
 import { toNodeHandler } from "@modelcontextprotocol/node";
 import { registerAppResource, registerAppTool, RESOURCE_MIME_TYPE } from "@modelcontextprotocol/ext-apps/server";
@@ -120,6 +121,28 @@ export function buildMcpServer(deps: McpDeps): McpServer {
       }
       const { key, note } = resolveKey(deps, dashboard_id);
       return dashboardResult(deps, key, note);
+    },
+  );
+
+  server.registerTool(
+    "getmatch_match_vacancies",
+    {
+      title: "Match a candidate profile to the getmatch vacancies",
+      description:
+        "Ranks the current vacancies against a candidate profile: a pasted resume, or just skills, grade and wishes " +
+        "(e.g. \"Senior Go, Kubernetes, Kafka, 7 years, remote, from 6000 EUR, English B2\"). " +
+        "Deterministic and explainable: each match lists the skills it shares, the ones it misses, and grade, salary, format and English fit. " +
+        "The profile is not stored or logged.",
+      inputSchema: z.object({
+        profile: z.string().min(2).max(8000).describe("Resume text or a short description of skills and wishes."),
+        limit: z.number().int().min(1).max(25).optional().describe("How many matches to return (default 10)."),
+      }),
+      annotations: { readOnlyHint: true, openWorldHint: false, idempotentHint: true },
+    },
+    async ({ profile, limit }) => {
+      const snap = deps.feed.get();
+      const r = { ...rank(snap.vacancies, profile, limit ?? 10), feed: { status: snap.status, fetchedAt: snap.fetchedAt } };
+      return { content: [{ type: "text" as const, text: matchText(r) }], structuredContent: r as unknown as Record<string, unknown> };
     },
   );
 

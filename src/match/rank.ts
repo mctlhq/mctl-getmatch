@@ -1,0 +1,229 @@
+// Ranks vacancies against a candidate profile (pasted resume or a list of
+// skills). Deterministic and explainable on purpose: no LLM sees the profile,
+// nothing is stored or logged, and every score comes with its reasons.
+//
+// score = 0.70 * skill coverage + 0.15 * seniority fit + 0.15 * conditions
+//   skill coverage: IDF-weighted share of the vacancy's stack the profile has,
+//                   so a rare skill (Rust) counts more than a common one (Git);
+//   seniority fit:  grade read from the title vs the grade read from the profile;
+//   conditions:     salary expectation, remote / relocation wishes, English.
+
+import { FX_EUR } from "../feed/data.ts";
+import { canonStack, type Vacancy } from "../feed/parse.ts";
+
+export type Grade = "Junior" | "Middle" | "Senior" | "Lead+";
+const GRADES: Grade[] = ["Junior", "Middle", "Senior", "Lead+"];
+const FORMAT_RU: Record<string, string> = { office: "офис", hybrid: "гибрид", remote: "удалёнка", unknown: "н/д" };
+const CEFR = ["A1", "A2", "B1", "B2", "C1", "C2"];
+
+export interface Profile {
+  skills: string[];
+  grade: Grade | null;
+  years: number | null;
+  /** Monthly expectation in EUR. */
+  salaryEur: number | null;
+  remote: boolean;
+  relocation: boolean;
+  english: string | null;
+}
+
+export interface Reason {
+  kind: "skill" | "missing" | "grade" | "salary" | "format" | "relocation" | "english";
+  ok: boolean;
+  text: string;
+  /** The same reason in Russian, for the bilingual page. */
+  textRu: string;
+}
+
+export interface Match {
+  id: number;
+  title: string;
+  company: string;
+  score: number;
+  matched: string[];
+  missing: string[];
+  reasons: Reason[];
+}
+
+export interface MatchResult {
+  profile: Profile;
+  matches: Match[];
+  /** Vacancies considered; 0 means the feed could not be read, not "no fit". */
+  considered: number;
+  /** Which feed snapshot was ranked, so a stale one can be said out loud. */
+  feed?: { status: string; fetchedAt: string | null };
+}
+
+// Spellings people use in resumes that the feed writes differently.
+const ALIASES: Record<string, string> = {
+  golang: "Go", k8s: "Kubernetes", postgres: "PostgreSQL", psql: "PostgreSQL", pg: "PostgreSQL",
+  js: "JavaScript", ts: "TypeScript", py: "Python", "node.js": "Node.js", nodejs: "Node.js",
+  react: "React", reactjs: "React", "react.js": "React", vue: "Vue", "vue.js": "Vue",
+  mongo: "MongoDB", gcp: "GCP", "google cloud": "GCP", aws: "AWS", "ci/cd": "CI/CD", cicd: "CI/CD",
+  "machine learning": "ML", "ml": "ML", pytorch: "PyTorch", "c plus plus": "C++",
+};
+
+function escapeRe(s: string): string {
+  return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+/** Whole-token match that also works for C++, C#, CI/CD and Node.js. */
+function mentions(text: string, token: string): boolean {
+  const t = escapeRe(token);
+  if (!CASE_SENSITIVE.has(token)) return new RegExp(`(^|[^\\p{L}\\p{N}+#])${t}(?=$|[^\\p{L}\\p{N}+#])`, "iu").test(text);
+  // In its own casing anywhere; lowercase only as a list item ("python, go, rust").
+  if (new RegExp(`(^|[^\\p{L}\\p{N}+#])${t}(?=$|[^\\p{L}\\p{N}+#])`, "u").test(text)) return true;
+  return new RegExp(`(?:^|[,;/|•·\\n])[ \\t]*${t}[ \\t]*(?=$|[,;/|•·.\\n])`, "imu").test(text);
+}
+
+// Cyrillic stems are anchored at a word start (\b is ASCII-only in JS), and
+// "стаж" alone is not a grade: "Стаж работы 7 лет" is how a Russian resume
+// states experience, while an intern is "стажёр".
+const W = "(?<![\\p{L}\\p{N}])";
+const GRADE_RE: Array<[Grade, RegExp]> = [
+  ["Lead+", new RegExp(`${W}(?:head|lead|principal|staff|architect|cto|director|vp)(?![\\p{L}\\p{N}])|${W}(?:руководител|тимлид|техлид|лид(?!\\p{L}))`, "iu")],
+  ["Senior", new RegExp(`${W}(?:senior|sr)(?![\\p{L}\\p{N}])|${W}(?:старш|сеньор|синьор)`, "iu")],
+  ["Middle", new RegExp(`${W}(?:middle|mid)(?![\\p{L}\\p{N}])|${W}мидл`, "iu")],
+  ["Junior", new RegExp(`${W}(?:junior|jr|intern)(?![\\p{L}\\p{N}])|${W}(?:джун|стаж[её]р)`, "iu")],
+];
+
+export function gradeOfTitle(title: string): Grade | null {
+  for (const [grade, re] of GRADE_RE) if (re.test(title)) return grade;
+  return null;
+}
+
+// English words that are also skill names: matched only in their own casing,
+// so "ready to go remote" is not Go.
+const CASE_SENSITIVE = new Set(["Go", "Rust", "Swift", "Dart", "Ruby", "Elixir", "Spring", "Express"]);
+
+/** Reads a profile from free text, against the skills the feed actually uses. */
+export function readProfile(text: string, vocabulary: Iterable<string>): Profile {
+  const t = text.slice(0, 8000);
+  const skills = new Set<string>();
+  for (const skill of vocabulary) if (skill.length > 1 && mentions(t, skill)) skills.add(skill);
+  for (const [alias, skill] of Object.entries(ALIASES)) if (mentions(t, alias)) skills.add(canonStack(skill));
+
+  // Years count only next to an experience word: the first "29 лет" in an
+  // hh.ru export is the age, and "3 years at Acme" is one job's tenure.
+  // \b is ASCII-only in JS, so Cyrillic words get explicit letter lookarounds.
+  const N = "(?<!\\d)(\\d{1,2})\\+?\\s*(?:years?|yrs?|лет|года?)(?!\\p{L})";
+  const yearsM =
+    new RegExp(`(?:опыт\\p{L}*|стаж(?!\\p{L}*[её]р)\\p{L}*|experience)[^\\d\\n]{0,25}${N}`, "iu").exec(t) ??
+    new RegExp(`${N}[^\\d\\n.]{0,15}(?:experience|опыт\\p{L}*|стаж\\p{L}*)`, "iu").exec(t);
+  const years = yearsM ? Number(yearsM[1]) : null;
+  // A stated grade wins; experience years decide only when none is stated.
+  const grade: Grade | null =
+    gradeOfTitle(t) ?? (years !== null ? (years >= 8 ? "Lead+" : years >= 5 ? "Senior" : years >= 2 ? "Middle" : "Junior") : null);
+
+  // "от 5000 €", "6 000 EUR", "300k ₽", "350 000 руб", "$7000"
+  let salaryEur: number | null = null;
+  const sal = /(?:(\$|€|₽)\s*)?(\d{2,4}\s*[kк](?!\p{L})|\d[\d\s  ]{2,9})\s*(€|eur|евро|\$|usd|₽|руб\w*|rub)?/giu;
+  for (const m of t.matchAll(sal)) {
+    const cur = (m[1] ?? m[3] ?? "").toLowerCase();
+    if (!cur) continue;
+    let n = Number(m[2]!.replace(/[^\d]/g, ""));
+    if (/[kк]/i.test(m[2]!)) n *= 1000;
+    const code = cur === "€" || cur.startsWith("eur") || cur === "евро" ? "EUR" : cur === "$" || cur === "usd" ? "USD" : "RUB";
+    const eur = n * FX_EUR[code]!;
+    if (eur >= 300 && eur <= 60000) { salaryEur = Math.round(eur); break; }
+  }
+  const eng = /(?<!\p{L})(?:english|английск\p{L}*)[^.\n]{0,20}?(?<!\p{L})([ABC][12])(?!\p{L}|\d)|(?<!\p{L})([ABC][12])(?!\p{L}|\d)[^.\n]{0,12}(?:english|английск)/iu.exec(t);
+  return {
+    skills: [...skills].sort(),
+    grade,
+    years,
+    salaryEur,
+    remote: /(?<!\p{L})(?:remote|удал[её]н\p{L}*)/iu.test(t),
+    relocation: /(?<!\p{L})(?:relocat|релокац|переезд)\p{L}*/iu.test(t),
+    english: eng ? (eng[1] ?? eng[2])!.toUpperCase() : null,
+  };
+}
+
+function maxEur(v: Vacancy): number | null {
+  const top = v.salaryMax ?? v.salaryMin;
+  return top !== null && v.currency ? top * FX_EUR[v.currency]! : null;
+}
+
+export function rank(vacancies: Vacancy[], text: string, limit = 10): MatchResult {
+  const df = new Map<string, number>();
+  for (const v of vacancies) for (const s of new Set(v.stack.map((x) => x.toLowerCase()))) df.set(s, (df.get(s) ?? 0) + 1);
+  const vocab = new Set<string>();
+  for (const v of vacancies) for (const s of v.stack) vocab.add(s);
+  const profile = readProfile(text, vocab);
+  const have = new Set(profile.skills.map((s) => s.toLowerCase()));
+  const n = Math.max(1, vacancies.length);
+  const idf = (s: string) => Math.log(1 + n / (df.get(s.toLowerCase()) ?? 1));
+
+  const matches: Match[] = [];
+  for (const v of vacancies) {
+    if (!v.stack.length) continue;
+    const reasons: Reason[] = [];
+    const matched = v.stack.filter((s) => have.has(s.toLowerCase()));
+    const missing = v.stack.filter((s) => !have.has(s.toLowerCase())).sort((a, b) => idf(b) - idf(a));
+    const total = v.stack.reduce((a, s) => a + idf(s), 0);
+    const skill = total ? matched.reduce((a, s) => a + idf(s), 0) / total : 0;
+    if (!matched.length) continue; // nothing in common: not a match, however good the conditions
+
+    let grade = 0.5;
+    const vg = gradeOfTitle(v.title);
+    if (vg && profile.grade) {
+      const d = GRADES.indexOf(vg) - GRADES.indexOf(profile.grade);
+      grade = d === 0 ? 1 : Math.abs(d) === 1 ? 0.5 : 0;
+      reasons.push({ kind: "grade", ok: d === 0, text: d === 0 ? `grade fits: ${vg}` : `grade: role is ${vg}, profile reads ${profile.grade}`, textRu: d === 0 ? `грейд подходит: ${vg}` : `грейд: роль ${vg}, в профиле ${profile.grade}` });
+    }
+
+    const parts: number[] = [];
+    const top = maxEur(v);
+    if (profile.salaryEur !== null && top !== null) {
+      const ok = top >= profile.salaryEur;
+      parts.push(ok ? 1 : top >= profile.salaryEur * 0.85 ? 0.5 : 0);
+      reasons.push({ kind: "salary", ok, text: ok ? `pays up to €${Math.round(top)}, expectation €${profile.salaryEur}` : `pays up to €${Math.round(top)}, below €${profile.salaryEur}`, textRu: ok ? `платят до €${Math.round(top)}, ожидание €${profile.salaryEur}` : `платят до €${Math.round(top)}, ниже €${profile.salaryEur}` });
+    }
+    if (profile.remote) {
+      const ok = v.format === "remote";
+      parts.push(ok ? 1 : v.format === "hybrid" ? 0.5 : 0);
+      reasons.push({ kind: "format", ok, text: ok ? "remote" : `format: ${v.format}`, textRu: ok ? "удалёнка" : `формат: ${FORMAT_RU[v.format]}` });
+    }
+    if (profile.relocation) {
+      parts.push(v.relocation ? 1 : 0);
+      reasons.push({ kind: "relocation", ok: v.relocation, text: v.relocation ? "relocation offered" : "no relocation", textRu: v.relocation ? "есть релокация" : "без релокации" });
+    }
+    if (v.english && profile.english) {
+      const ok = CEFR.indexOf(profile.english) >= CEFR.indexOf(v.english.replace("+", ""));
+      parts.push(ok ? 1 : 0);
+      reasons.push({ kind: "english", ok, text: ok ? `English ${v.english} covered` : `needs English ${v.english}`, textRu: ok ? `английский ${v.english} есть` : `нужен английский ${v.english}` });
+    }
+    const cond = parts.length ? parts.reduce((a, b) => a + b, 0) / parts.length : 0.5;
+
+    reasons.unshift({ kind: "skill", ok: true, text: `has ${matched.join(", ")}`, textRu: `есть ${matched.join(", ")}` });
+    if (missing.length) reasons.splice(1, 0, { kind: "missing", ok: false, text: `missing ${missing.slice(0, 3).join(", ")}`, textRu: `не хватает ${missing.slice(0, 3).join(", ")}` });
+    matches.push({
+      id: v.id,
+      title: v.title,
+      company: v.company,
+      score: Math.round((0.7 * skill + 0.15 * grade + 0.15 * cond) * 100),
+      matched,
+      missing,
+      reasons,
+    });
+  }
+  matches.sort((a, b) => b.score - a.score || b.matched.length - a.matched.length || b.id - a.id);
+  return { profile, matches: matches.slice(0, Math.max(1, Math.min(limit, 25))), considered: vacancies.length };
+}
+
+/** Plain-text answer for chat hosts and logs-free API callers. */
+export function matchText(r: MatchResult): string {
+  if (!r.considered) return "The job feed could not be read right now, so there is nothing to rank against. This is not the same as no matches.";
+  const staleNote = r.feed && r.feed.status !== "ok" ? `Note: the feed is ${r.feed.status}; ranked against the snapshot from ${r.feed.fetchedAt ?? "an unknown time"}.` : null;
+  const p = r.profile;
+  const head = [
+    `Profile read as: ${p.skills.length ? p.skills.join(", ") : "no known skills"}` +
+      (p.grade ? `; grade ${p.grade}` : "") + (p.salaryEur ? `; expects ~€${p.salaryEur}/month` : "") +
+      (p.remote ? "; wants remote" : "") + (p.relocation ? "; wants relocation" : "") + (p.english ? `; English ${p.english}` : ""),
+  ];
+  if (staleNote) head.push(staleNote);
+  if (!r.matches.length) return head.concat(`No vacancy among ${r.considered} shares a skill with this profile.`).join("\n");
+  return head
+    .concat(r.matches.map((m, i) => `${i + 1}. ${m.score}/100 ${m.title} @ ${m.company}: ${m.reasons.map((x) => (x.ok ? "+ " : "- ") + x.text).join("; ")}`))
+    .join("\n");
+}
