@@ -1,5 +1,6 @@
-// Signed cookies (HMAC-SHA256). The session holds only the Google subject and
-// a display name; nothing else about the person is stored.
+// Signed cookies (HMAC-SHA256). The session holds only the Google subject, a
+// display name and, for the admin, a keyed digest of the matched admin address;
+// nothing else about the person is stored.
 
 import { createHmac, randomBytes, createHash, timingSafeEqual } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
@@ -7,6 +8,11 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 export interface Session {
   sub: string;
   name: string;
+  /**
+   * Set only by an admin sign-in whose verified email matched ADMIN_GOOGLE_EMAIL:
+   * HMAC of that address, so changing the configured address revokes the session.
+   */
+  adminTag?: string;
   exp: number;
 }
 
@@ -22,6 +28,10 @@ export class Signer {
   constructor(secret: string) {
     if (secret.length < 32) throw new Error("SESSION_SECRET must be at least 32 characters");
     this.key = Buffer.from(secret, "utf8");
+  }
+  /** Keyed digest of a value (base64url HMAC-SHA256); reveals nothing without the secret. */
+  digest(value: string): string {
+    return createHmac("sha256", this.key).update("admin-email:" + value).digest("base64url");
   }
   sign(payload: object): string {
     const body = b64u(JSON.stringify(payload));
@@ -82,8 +92,22 @@ export class Sessions {
     return this.signer.verify<Session>(readCookies(req)[SESSION_COOKIE]);
   }
 
-  start(res: ServerResponse, sub: string, name: string): void {
+  /** The adminTag a session gets for this admin address (lowercased before hashing). */
+  adminTag(email: string): string {
+    return this.signer.digest(email.trim().toLowerCase());
+  }
+
+  /** True when the session was minted by an admin sign-in for exactly this address. */
+  isAdminFor(s: Session | null, adminEmail: string | null): boolean {
+    if (!s?.adminTag || !adminEmail) return false;
+    const want = Buffer.from(this.adminTag(adminEmail));
+    const got = Buffer.from(s.adminTag);
+    return got.length === want.length && timingSafeEqual(got, want);
+  }
+
+  start(res: ServerResponse, sub: string, name: string, adminEmail: string | null = null): void {
     const s: Session = { sub, name: name.slice(0, 80), exp: Math.floor(Date.now() / 1000) + SESSION_TTL_S };
+    if (adminEmail) s.adminTag = this.adminTag(adminEmail);
     appendCookie(res, cookie(SESSION_COOKIE, this.signer.sign(s), SESSION_TTL_S, this.secure));
   }
 
@@ -92,19 +116,19 @@ export class Sessions {
   }
 
   /** Begins a login: returns state + PKCE challenge, stores verifier in a short-lived signed cookie. */
-  beginLogin(res: ServerResponse): { state: string; challenge: string } {
+  beginLogin(res: ServerResponse, admin = false): { state: string; challenge: string } {
     const state = b64u(randomBytes(24));
     const verifier = b64u(randomBytes(48));
     const challenge = createHash("sha256").update(verifier).digest("base64url");
     const exp = Math.floor(Date.now() / 1000) + LOGIN_TTL_S;
-    appendCookie(res, cookie(LOGIN_COOKIE, this.signer.sign({ state, verifier, exp }), LOGIN_TTL_S, this.secure));
+    appendCookie(res, cookie(LOGIN_COOKIE, this.signer.sign({ state, verifier, admin, exp }), LOGIN_TTL_S, this.secure));
     return { state, challenge };
   }
 
-  finishLogin(req: IncomingMessage, res: ServerResponse, state: string): { verifier: string } | null {
-    const v = this.signer.verify<{ state: string; verifier: string; exp: number }>(readCookies(req)[LOGIN_COOKIE]);
+  finishLogin(req: IncomingMessage, res: ServerResponse, state: string): { verifier: string; admin: boolean } | null {
+    const v = this.signer.verify<{ state: string; verifier: string; admin?: boolean; exp: number }>(readCookies(req)[LOGIN_COOKIE]);
     appendCookie(res, cookie(LOGIN_COOKIE, "", 0, this.secure));
     if (!v || v.state !== state) return null;
-    return { verifier: v.verifier };
+    return { verifier: v.verifier, admin: v.admin === true };
   }
 }

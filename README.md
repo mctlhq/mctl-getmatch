@@ -42,6 +42,7 @@ Catalog: `/a2ui/v1/catalog.json`. Health: `/healthz`.
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Google OAuth client, redirect `<PUBLIC_URL>/auth/callback` |
 | `SESSION_SECRET` | at least 32 characters; required when sign-in is on |
 | `ADMIN_GOOGLE_SUB` | may run `/share` (publish a layout as the shared default) |
+| `ADMIN_GOOGLE_EMAIL` | same, matched by verified Google email; the owner signs in at `/auth/login?admin=1`, which alone asks Google for the email (compared once, never stored; the session keeps only an HMAC of it, so changing the address revokes old admin sessions) |
 | `NEBIUS_API_KEY`, `NEBIUS_MODEL`, `NEBIUS_BASE_URL` | optional free-text editing through Nebius Token Factory (default model `openai/gpt-oss-120b`); used when set |
 | `ANTHROPIC_API_KEY`, `CLAUDE_MODEL` | optional free-text editing through Claude (default `claude-opus-5-5`), used when no Nebius key is set |
 | `POLL_INTERVAL_S` | feed poll interval, at least 30 (default 60) |
