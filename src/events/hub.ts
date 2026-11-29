@@ -50,6 +50,8 @@ const SEEN_WINDOW_DAYS = 14;
  */
 const FAILURES_PER_SITE_PER_HOUR = 10;
 const FAILURES_PER_HOUR = 200;
+/** Verifications in flight per domain: a slot is taken before the POST, so concurrency cannot get around the counts. */
+const INFLIGHT_PER_SITE = 5;
 const RETRY_DELAYS = [30_000, 2 * 60_000, 10 * 60_000, HOUR];
 
 export class EventsError extends Error {
@@ -260,6 +262,8 @@ export class EventsHub {
   private stateUnreadable = false;
   private readonly failures = new Map<string, number[]>();
   private globalFailures: number[] = [];
+  private readonly inflight = new Map<string, number>();
+  private globalInflight = 0;
   /** Domains with at least one verified callback; the global failure cap does not block them. */
   private readonly goodSites = new Set<string>();
 
@@ -362,8 +366,13 @@ export class EventsHub {
     // A new subscription, or a new secret, proves again that the callback wants these deliveries.
     if (!existing || existing.secret !== secret) {
       const site = siteOf(url.hostname);
-      if (!this.mayVerify(site)) throw new EventsError(-32000, "too many failed subscription attempts; try again later");
-      const failure = await verifyCallback(this.send, url.href, key!, id);
+      if (!this.reserve(site)) throw new EventsError(-32000, "too many failed subscription attempts; try again later");
+      let failure: Awaited<ReturnType<typeof verifyCallback>>;
+      try {
+        failure = await verifyCallback(this.send, url.href, key!, id);
+      } finally {
+        this.release(site);
+      }
       if (failure) {
         this.recordFailure(site);
         log("info", "events: callback verification failed", { host: url.host, reason: failure });
@@ -392,13 +401,33 @@ export class EventsHub {
     return { resultType: "complete", id, refreshBefore: new Date(refreshBefore).toISOString(), cursor: null, truncated: false };
   }
 
-  private mayVerify(site: string): boolean {
+  /**
+   * Takes a verification slot synchronously, before any await. A domain that has
+   * verified before is bounded by concurrency alone, so failures someone else
+   * provokes against it cannot lock its real users out; an unknown domain is
+   * bounded by its failures plus attempts in flight, per domain and in total.
+   */
+  private reserve(site: string): boolean {
     const now = this.now();
     const recent = (this.failures.get(site) ?? []).filter((t) => now - t < HOUR);
     this.failures.set(site, recent);
-    if (recent.length >= FAILURES_PER_SITE_PER_HOUR) return false;
     this.globalFailures = this.globalFailures.filter((t) => now - t < HOUR);
-    return this.globalFailures.length < FAILURES_PER_HOUR || this.goodSites.has(site);
+    const inflight = this.inflight.get(site) ?? 0;
+    if (inflight >= INFLIGHT_PER_SITE) return false;
+    if (!this.goodSites.has(site)) {
+      if (recent.length + inflight >= FAILURES_PER_SITE_PER_HOUR) return false;
+      if (this.globalFailures.length + this.globalInflight >= FAILURES_PER_HOUR) return false;
+    }
+    this.inflight.set(site, inflight + 1);
+    this.globalInflight++;
+    return true;
+  }
+
+  private release(site: string): void {
+    const n = (this.inflight.get(site) ?? 1) - 1;
+    if (n > 0) this.inflight.set(site, n);
+    else this.inflight.delete(site);
+    this.globalInflight--;
   }
 
   private recordFailure(site: string): void {

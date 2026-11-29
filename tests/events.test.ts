@@ -117,6 +117,37 @@ test("failed verifications are capped per domain and globally; a working receive
   assert.ok((await hub.subscribe(sub({ query: "later" }, "https://new.other.example/x"))).id, "the window rolls over");
 });
 
+test("concurrent subscribes cannot get past the verification bounds", async () => {
+  let posts = 0;
+  const waiting: Array<() => void> = [];
+  const send: WebhookSender = (_u, _h, body) => {
+    posts++;
+    const p = JSON.parse(body);
+    return new Promise((res) => waiting.push(() => res({ status: 200, body: JSON.stringify({ challenge: p.challenge + "x" }) })));
+  };
+  const hub = new EventsHub({ stateDir: null, publicUrl: "https://gm.example", send, now: () => NOW });
+  const all = Array.from({ length: 40 }, (_, i) => hub.subscribe(sub({ query: `c${i}` }, "https://victim.example/x")).catch((e) => e.code));
+  await new Promise((r) => setImmediate(r));
+  assert.equal(posts, 5, "at most 5 verifications in flight per domain");
+  waiting.splice(0).forEach((f) => f());
+  await Promise.all(all);
+  assert.equal(posts, 5, "the rest were refused, not queued");
+});
+
+test("failures provoked against a verified domain do not lock its users out", async () => {
+  let echo = true;
+  const send: WebhookSender = async (_u, _h, body) => {
+    const p = JSON.parse(body);
+    return { status: 200, body: JSON.stringify({ challenge: echo ? p.challenge : "wrong" }) };
+  };
+  const hub = new EventsHub({ stateDir: null, publicUrl: "https://gm.example", send, now: () => NOW });
+  await hub.subscribe(sub({}, "https://u1.receiver.example/cb"));
+  echo = false;
+  for (let i = 0; i < 25; i++) await hub.subscribe(sub({ query: `bad${i}` }, "https://any.receiver.example/x")).catch(() => undefined);
+  echo = true;
+  assert.ok((await hub.subscribe(sub({}, "https://u2.receiver.example/cb"))).id);
+});
+
 test("verification: the callback must echo the challenge, signed", async () => {
   const r = receiver();
   assert.equal(await verifyCallback(r.send, "https://hooks.example.com/x", decodeSecret(SECRET)!, "sub_1"), null);
