@@ -243,6 +243,10 @@ test("the demo video is served with byte ranges, the poster whole", async () => 
   const past = await fetch(base + "/static/demo-en.mp4", { headers: { range: `bytes=${size}-` } });
   assert.equal(past.status, 416);
   await past.arrayBuffer();
+  const walk = await fetch(base + "/static/walkthrough.js");
+  assert.equal(walk.status, 200);
+  assert.match(walk.headers.get("content-type") ?? "", /^text\/javascript/);
+  await walk.text();
   const poster = await fetch(base + "/static/demo-ru.jpg");
   assert.equal(poster.status, 200);
   assert.equal(poster.headers.get("content-type"), "image/jpeg");

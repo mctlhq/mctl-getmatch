@@ -3,6 +3,28 @@
 // https only. With reduced motion the final frame is shown and nothing moves.
 (function () {
   "use strict";
+  /** What the header may claim. A kept snapshot after a failed refresh is not "live". */
+  function headState(data) {
+    const feed = data && data.feed;
+    if (!feed || feed.status === "ok") return { live: true };
+    const at = feed.fetchedAt ? String(feed.fetchedAt).slice(0, 10) : null;
+    return {
+      live: false,
+      en: at ? "Feed as of " + at + " · the latest refresh failed" : "Feed snapshot · the latest refresh failed",
+      ru: at ? "Лента на " + at + " · последнее обновление не удалось" : "Снимок ленты · последнее обновление не удалось",
+    };
+  }
+  /** Why there is nothing to play: an unread feed is not an empty one. */
+  function emptyText(data) {
+    if (data && data.considered > 0 && data.open === 0) {
+      return { en: "The feed was read, but no role in it is open right now.", ru: "Ленту прочитали, но открытых вакансий в ней сейчас нет." };
+    }
+    if (data && data.considered > 0) {
+      return { en: "The feed was read; no open role shares a skill with the sample profile.", ru: "Ленту прочитали; ни одна открытая вакансия не совпадает с примером профиля по навыкам." };
+    }
+    return { en: "The live feed could not be read just now. Try the sample profile below.", ru: "Живую ленту сейчас прочитать не удалось. Попробуйте пример профиля ниже." };
+  }
+  window.GmWalk = { _test: { headState, emptyText } };
   const box = document.getElementById("walk");
   if (!box) return;
   const PROFILE = {
@@ -78,15 +100,25 @@
   }
   function resume() { if (!timer && visible && !document.hidden && items.length && !still) tick(); }
 
-  function fail() {
-    stage.replaceChildren(el("p", "walk-note", [""]));
-    stage.firstChild.appendChild(bi("The live feed could not be read just now. Try the sample profile below.", "Живую ленту сейчас прочитать не удалось. Попробуйте пример профиля ниже."));
+  function fail(data) {
+    const t = emptyText(data);
+    const p = el("p", "walk-note");
+    p.appendChild(bi(t.en, t.ru));
+    stage.replaceChildren(p);
+  }
+  function setHead(data) {
+    const h = headState(data);
+    if (h.live) return;
+    const label = box.querySelector(".walk-label");
+    if (label) label.replaceChildren(bi(h.en, h.ru));
+    box.classList.add("stale");
   }
 
   fetch("/api/match", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ profile: PROFILE.en }) })
     .then((r) => (r.ok ? r.json() : Promise.reject(new Error("HTTP " + r.status))))
     .then((data) => {
-      if (!data || !Array.isArray(data.matches) || !data.matches.length) return fail();
+      setHead(data);
+      if (!data || !Array.isArray(data.matches) || !data.matches.length) return fail(data);
       items = frames(data);
       render();
       if (still) { items.forEach((n) => n.classList.add("on")); box.classList.add("done"); return; }
@@ -96,5 +128,5 @@
       document.addEventListener("visibilitychange", resume);
       resume();
     })
-    .catch(fail);
+    .catch(() => fail(null));
 })();

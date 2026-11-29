@@ -217,6 +217,8 @@ body.gm-theme { background: var(--bg); color: var(--text); font: 16px/1.55 var(-
 .walk { border: 1px solid var(--border); border-radius: var(--mctl-radius-lg); background: var(--surface); padding: 16px; min-height: 420px; display: grid; align-content: start; gap: 12px; }
 .walk-head { display: flex; gap: 8px; align-items: center; font: 500 11px/1 var(--mono); letter-spacing: 0.08em; text-transform: uppercase; color: var(--text-3); padding-bottom: 12px; border-bottom: 1px solid var(--border); }
 .walk-host { margin-left: auto; }
+.walk.stale .walk-dot { background: var(--text-3); }
+.walk.stale .walk-label { color: var(--warn-ink); }
 .walk-dot { width: 8px; height: 8px; border-radius: var(--mctl-radius-pill); background: var(--accent); }
 .walk-stage { display: grid; gap: 10px; }
 .walk-stage > * { opacity: 0; transform: translateY(6px); transition: opacity .4s ease, transform .4s ease; }
