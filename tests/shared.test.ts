@@ -141,6 +141,17 @@ test("an unreadable saved layout is reported to the owner, not shown as 'the def
     assert.equal(after?.unreadable, false);
     assert.ok(after?.publishedAt);
     assert.ok(await sharedFile.load(), "the broken file was replaced by a readable one");
+
+    // /unshare clears the flag too: a fresh app over a broken file, then /unshare.
+    await writeFile(join(dir, "shared-layout.json"), "{broken");
+    const again = await restoreShared(sharedFile, new SurfaceStore(), () => {});
+    server.removeAllListeners("request");
+    server.on("request", createApp({ config: loadConfig(), feed, surfaces: new SurfaceStore(), editor: null, sharedFile, sharedPublishedAt: again.publishedAt, sharedUnreadable: again.unreadable }));
+    assert.equal((await me())?.unreadable, true);
+    const unshare = await fetch(base + "/api/edit", { method: "POST", headers: { "content-type": "application/json", origin: base, cookie }, body: JSON.stringify({ input: "/unshare" }) });
+    assert.equal(unshare.status, 200);
+    assert.deepEqual(await me(), { publishedAt: null, persistent: true, unreadable: false });
+    assert.equal(await sharedFile.load(), null, "the broken file is gone");
   } finally {
     await new Promise<void>((r) => server.close(() => r()));
     for (const k of keys) {
