@@ -325,8 +325,9 @@
     // Personal layer supplied by the page from this device's storage: marks per role,
     // the previous visit, the expected salary. The renderer itself stores nothing.
     let personal = { marks: null, since: null, expectEUR: null };
-    let showHidden = false;
-    let savedOnly = false;
+    // Per list (by component id): one list's modes never flip another's.
+    let showHiddenBy = {};
+    let savedOnlyBy = {};
     let tip = null;
     function changed() { if (options.onState) options.onState({ filters: Object.assign({}, local), view: Object.assign({}, view) }); }
 
@@ -648,9 +649,8 @@
       const markOf = (v) => (marks ? marks.get(roleKey(v)) : null);
       const hiddenCount = marks ? vac.filter((v) => markOf(v) === "hidden").length : 0;
       const savedCount = marks ? vac.filter((v) => markOf(v) === "saved" || markOf(v) === "applied").length : 0;
-      // A mode with nothing left to show turns itself off, so the list never strands the viewer.
-      if (!savedCount) savedOnly = false;
-      if (!hiddenCount) showHidden = false;
+      const savedOnly = !!savedOnlyBy[c.id];
+      const showHidden = !!showHiddenBy[c.id];
       const visible = vac.filter((v) => {
         const m = markOf(v);
         if (savedOnly) return m === "saved" || m === "applied";
@@ -672,7 +672,8 @@
         n.appendChild(h);
       }
       if (!known) { n.appendChild(el("div", "gm-empty", "—")); return n; }
-      if (marks && (hiddenCount || savedCount)) {
+      // A mode that is on keeps its button, even with nothing left to show, so it can be left.
+      if (marks && (hiddenCount || savedCount || savedOnly || showHidden)) {
         const bar = el("div", "gm-list-tools");
         const tool = (label, on, fn) => {
           const b = el("button", "gm-fchip" + (on ? " on" : ""), label);
@@ -680,8 +681,8 @@
           b.addEventListener("click", () => { fn(); pages[c.id] = 0; render(); });
           bar.appendChild(b);
         };
-        if (savedCount) tool(`${t.savedOnly} (${savedCount})`, savedOnly, () => { savedOnly = !savedOnly; });
-        if (hiddenCount && !savedOnly) tool(showHidden ? t.hideHidden : `${t.showHidden} (${hiddenCount})`, showHidden, () => { showHidden = !showHidden; });
+        if (savedCount || savedOnly) tool(`${t.savedOnly} (${savedCount})`, savedOnly, () => { savedOnlyBy[c.id] = !savedOnly; });
+        if ((hiddenCount || showHidden) && !savedOnly) tool(showHidden ? t.hideHidden : `${t.showHidden} (${hiddenCount})`, showHidden, () => { showHiddenBy[c.id] = !showHidden; });
         n.appendChild(bar);
       }
       const pg = pageOf(rows, c.limit || 24, pages[c.id]);
