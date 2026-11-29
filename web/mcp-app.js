@@ -8,7 +8,10 @@
   const TOOL_EDIT = "jobfeed_edit_dashboard";
   const $ = (id) => document.getElementById(id);
   const note = $("note");
-  const renderer = GmA2UI.create($("surface"), { lang: navigator.language && navigator.language.startsWith("ru") ? "ru" : "en" });
+  const renderer = GmA2UI.create($("surface"), {
+    lang: navigator.language && navigator.language.startsWith("ru") ? "ru" : "en",
+    onCommand: (cmd) => submit(cmd),
+  });
   let lang = navigator.language && navigator.language.startsWith("ru") ? "ru" : "en";
   let nextId = 1;
   const pending = new Map();
@@ -35,6 +38,7 @@
     if (!sc || sc.unchanged) return false;
     if (typeof sc.dashboardId === "string") dashboardId = sc.dashboardId;
     if (typeof sc.version === "string") version = sc.version;
+    if (Array.isArray(sc.suggestions)) { suggestions = sc.suggestions; drawSuggestions(); }
     if (Array.isArray(sc.a2ui)) {
       renderer.reset();
       renderer.process(sc.a2ui);
@@ -42,6 +46,31 @@
       return true;
     }
     return false;
+  }
+  // Follow-ups the server built from the data ("Only roles in Кипр (17)"). A command
+  // runs here at once; a question (command null) goes to the chat for the host model.
+  let suggestions = [];
+  function drawSuggestions() {
+    const box = $("suggest");
+    box.replaceChildren();
+    for (const x of suggestions.slice(0, 4)) {
+      if (!x || typeof x !== "object") continue;
+      const label = String((lang === "ru" ? x.ru : x.en) || "").slice(0, 80);
+      const cmd = typeof x.command === "string" && x.command.startsWith("/") ? x.command : null;
+      if (!label) continue;
+      const b = document.createElement("button");
+      b.type = "button";
+      b.textContent = label;
+      b.addEventListener("click", async () => {
+        if (cmd && canCall) { submit(cmd); return; }
+        try {
+          await request("ui/message", { role: "user", content: { type: "text", text: cmd ? `${label}: run ${cmd} on the job feed dashboard ${dashboardId || ""}` : label.replace(/\s*\(\d+\)$/, "") } });
+          setNote(lang === "ru" ? "Отправлено в чат." : "Sent to the chat.");
+        } catch (e) { setNote("The host did not accept the message: " + (e.message || e), true); }
+      });
+      box.appendChild(b);
+    }
+    box.hidden = !box.childElementCount;
   }
   function textOf(result) {
     const c = result && Array.isArray(result.content) ? result.content : [];
@@ -100,6 +129,7 @@
       // The host chose the language; a second toggle inside the view would only disagree with it.
       lang = ctx.locale.startsWith("ru") ? "ru" : "en";
       renderer.setLang(lang);
+      drawSuggestions();
       $("lang").hidden = true;
       sizeChanged();
     }
@@ -134,7 +164,7 @@
   });
 
   $("bar").addEventListener("submit", (e) => { e.preventDefault(); const i = $("cmd"); submit(i.value); i.value = ""; });
-  $("lang").addEventListener("click", () => { lang = lang === "ru" ? "en" : "ru"; renderer.setLang(lang); $("lang").textContent = lang === "ru" ? "EN" : "RU"; sizeChanged(); });
+  $("lang").addEventListener("click", () => { lang = lang === "ru" ? "en" : "ru"; renderer.setLang(lang); $("lang").textContent = lang === "ru" ? "EN" : "RU"; drawSuggestions(); sizeChanged(); });
   new ResizeObserver(sizeChanged).observe(document.body);
 
   (async function init() {

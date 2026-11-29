@@ -399,3 +399,7 @@ figure { margin: 0; }
 .bench[hidden] { display: none; }
 .bench b { font-size: 1.05em; }
 .bench .bench-sub { color: var(--text-3); font-size: 0.9em; margin-top: 4px; }
+/* saved (server-side) filters: always visible, they narrow everything below */
+.gm-saved { display: flex; flex-wrap: wrap; gap: 4px 6px; align-items: baseline; margin: 0 0 10px; padding: 8px 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); font-size: 0.85em; color: var(--text-2); }
+.gm-saved-text { color: var(--text); font-weight: 600; }
+.gm-saved .gm-fclear { margin-left: auto; align-self: baseline; }
