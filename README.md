@@ -57,6 +57,11 @@ npm test
 
 Catalog: `/a2ui/v1/catalog.json`. Health: `/healthz`.
 
+The demo video on the home page (`web/demo-{en,ru}.mp4`, posters `.jpg`) is a
+screen recording of the live site, one per language; the server answers `Range`
+requests for it (Safari will not play an mp4 otherwise). Re-record it when the
+match view changes, and pick a role whose getmatch.ru page is not archived.
+
 ## Configuration
 
 | Variable | Purpose |

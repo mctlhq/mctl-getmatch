@@ -99,6 +99,8 @@
     lang = l === "ru" ? "ru" : "en";
     root.dataset.lang = lang;
     root.lang = lang;
+    // The demo has one video per language; the hidden one must not keep playing.
+    document.querySelectorAll(".demo video").forEach((v) => { if (!v.paused) v.pause(); });
     $("lang-toggle").textContent = lang === "ru" ? "EN" : "RU";
     renderer.setLang(lang);
     try { localStorage.setItem("gm-lang", lang); } catch (_) { /* ignore */ }

@@ -39,8 +39,66 @@ const STATIC: Record<string, string> = {
   "/static/theme.js": "text/javascript; charset=utf-8",
 };
 
+// The demo video and its poster. Binary, cached once read, served with byte ranges
+// because Safari will not play an mp4 from a server that ignores Range.
+const MEDIA: Record<string, string> = {
+  "/static/demo-en.mp4": "video/mp4",
+  "/static/demo-ru.mp4": "video/mp4",
+  "/static/demo-en.jpg": "image/jpeg",
+  "/static/demo-ru.jpg": "image/jpeg",
+};
+const mediaCache = new Map<string, Buffer>();
+
+/**
+ * One byte range from a Range header against a body of `size` bytes. null: no usable
+ * range, send the whole body (absent, malformed or multi-range headers are allowed to
+ * be ignored). "unsatisfiable": a well-formed range that starts past the end (416).
+ */
+export function byteRange(header: string | undefined, size: number): { start: number; end: number } | null | "unsatisfiable" {
+  const m = /^bytes=(\d*)-(\d*)$/.exec((header ?? "").trim());
+  if (!m || (m[1] === "" && m[2] === "")) return null;
+  let start: number;
+  let end: number;
+  if (m[1] === "") {
+    const n = Number(m[2]);
+    if (n === 0) return "unsatisfiable";
+    start = Math.max(0, size - n);
+    end = size - 1;
+  } else {
+    start = Number(m[1]);
+    end = m[2] === "" ? size - 1 : Math.min(Number(m[2]), size - 1);
+    if (end < start) return m[2] === "" || start >= size ? "unsatisfiable" : null;
+  }
+  if (start >= size) return "unsatisfiable";
+  return { start, end };
+}
+
+function sendMedia(req: IncomingMessage, res: ServerResponse, name: string, type: string): void {
+  let body = mediaCache.get(name);
+  if (!body) {
+    try {
+      body = readFileSync(join(WEB, name));
+    } catch {
+      return json(res, 404, { error: "not found" });
+    }
+    mediaCache.set(name, body);
+  }
+  const head = { "content-type": type, "x-content-type-options": "nosniff", "accept-ranges": "bytes", "cache-control": "public, max-age=3600" };
+  const r = byteRange(req.headers.range, body.length);
+  if (r === "unsatisfiable") {
+    res.writeHead(416, { ...head, "content-range": `bytes */${body.length}` });
+    return void res.end();
+  }
+  if (!r) {
+    res.writeHead(200, { ...head, "content-length": String(body.length) });
+    return void res.end(req.method === "HEAD" ? undefined : body);
+  }
+  res.writeHead(206, { ...head, "content-range": `bytes ${r.start}-${r.end}/${body.length}`, "content-length": String(r.end - r.start + 1) });
+  res.end(req.method === "HEAD" ? undefined : body.subarray(r.start, r.end + 1));
+}
+
 const SITE_CSP =
-  "default-src 'none'; script-src 'self'; style-src 'self' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self'; " +
+  "default-src 'none'; script-src 'self'; style-src 'self' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data:; media-src 'self'; connect-src 'self'; " +
   "frame-src 'self'; form-action 'self' https://accounts.google.com; base-uri 'none'; frame-ancestors 'none'";
 // The MCP App document: everything inline, nothing external, always sandboxed.
 const APP_CSP =
@@ -601,6 +659,8 @@ export function createApp(deps: AppDeps) {
       }
       const type = STATIC[path];
       if (type) return send(res, 200, readWeb(path.slice("/static/".length)), type);
+      const media = MEDIA[path];
+      if (media) return sendMedia(req, res, path.slice("/static/".length), media);
       return json(res, 404, { error: "not found" });
     } catch (err) {
       console.error(JSON.stringify({ level: "error", msg: "request failed", path, error: (err as Error).message }));
