@@ -111,3 +111,25 @@ test("a read feed with nothing open is not reported as unreadable", () => {
   assert.match(t, /was read \(1 vacancies\)/);
   assert.match(matchText(rank([], "Go", 10, now)), /could not be read/);
 });
+
+test("a role that misses a stated condition is a close option, named by what it misses", () => {
+  const feed = [
+    vac(901, "Senior Go Engineer", ["Go", "Kafka"], { salaryMin: 5000, salaryMax: 7000, currency: "EUR", relocation: true }),
+    vac(902, "Senior Go Engineer", ["Go", "Kafka"], { salaryMin: 3000, salaryMax: 4000, currency: "EUR", relocation: false }),
+  ];
+  const r = rank(feed, "Go, Kafka, relocation, from 6000 EUR");
+  const meets = r.matches.find((m) => m.id === 901)!;
+  const close = r.matches.find((m) => m.id === 902)!;
+  assert.deepEqual(meets.unmet, []);
+  assert.deepEqual(close.unmet.sort(), ["relocation", "salary"]);
+  const text = matchText(r);
+  assert.match(text, /Senior Go Engineer[^\n]*\[meets the stated conditions\]/);
+  assert.match(text, /\[close option, misses: (salary, relocation|relocation, salary)\]/);
+});
+
+test("skills and grade are fit, not conditions: a missing skill leaves unmet empty", () => {
+  const r = rank([vac(903, "Senior Go Engineer", ["Go", "Rust", "Kafka", "Postgres"])], "Go");
+  assert.equal(r.matches.length, 1);
+  assert.deepEqual(r.matches[0]!.unmet, []);
+  assert.match(matchText(r), /weak match/, "one skill of four scores under the weak line");
+});

@@ -48,7 +48,16 @@ export interface Match {
   matched: string[];
   missing: string[];
   reasons: Reason[];
+  /**
+   * The profile's stated conditions (salary, remote, relocation, English) this role does
+   * not meet. Empty: the role passes all of them. Skills and grade are fit, not conditions.
+   */
+  unmet: Array<"salary" | "format" | "relocation" | "english">;
 }
+
+/** Below this a match shares little with the profile: the page labels it weak. */
+export const WEAK_SCORE = 40;
+const CONDITION_KINDS = new Set(["salary", "format", "relocation", "english"]);
 
 export interface MatchResult {
   profile: Profile;
@@ -243,6 +252,7 @@ export function scoreAll(all: Vacancy[], text: string, now = Date.now()): MatchR
       matched,
       missing,
       reasons,
+      unmet: reasons.filter((r) => !r.ok && CONDITION_KINDS.has(r.kind)).map((r) => r.kind as Match["unmet"][number]),
     });
   }
   matches.sort((a, b) => b.score - a.score || (a.date < b.date ? 1 : a.date > b.date ? -1 : 0) || b.id - a.id);
@@ -263,6 +273,8 @@ export function matchText(r: MatchResult): string {
   if (!r.open) return head.concat(`The feed was read (${r.considered} vacancies), but none was posted in the last 12 months and is still open, so there is nothing current to rank.`).join("\n");
   if (!r.matches.length) return head.concat(`No vacancy posted in the last 12 months (${r.open}) shares a skill with this profile.`).join("\n");
   return head
-    .concat(r.matches.map((m, i) => `${i + 1}. ${m.score}/100 ${m.title} @ ${m.company} (posted ${m.date.slice(0, 10)}${m.deadline ? `, apply by ${m.deadline.slice(0, 10)}` : ""}): ${m.reasons.map((x) => (x.ok ? "+ " : "- ") + x.text).join("; ")}`))
+    .concat(r.matches.map((m, i) => `${i + 1}. ${m.score}/100 ${m.title} @ ${m.company} (posted ${m.date.slice(0, 10)}${m.deadline ? `, apply by ${m.deadline.slice(0, 10)}` : ""})` +
+      ` [${m.unmet.length ? `close option, misses: ${m.unmet.join(", ")}` : "meets the stated conditions"}${m.score < WEAK_SCORE ? "; weak match" : ""}]` +
+      `${m.url ? ` ${m.url}` : ""}: ${m.reasons.map((x) => (x.ok ? "+ " : "- ") + x.text).join("; ")}`))
     .join("\n");
 }

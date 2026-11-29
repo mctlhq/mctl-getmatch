@@ -23,6 +23,7 @@
       loading: "Loading the feed…",
       unavailable: "The feed could not be read yet. No data is shown; this is not the same as zero vacancies.",
       stale: "The last refresh failed. Showing data from",
+      updated: "Updated", sample: "A sample: the roles posted in one Telegram feed, not the whole market.",
       all: "all", clear: "Clear filters", none: "No vacancies match these filters.",
       savedFilter: "Dashboard filter:", clearSaved: "Clear", search: "search", fromEUR: "from €",
       other: "Other", unknown: "n/a", relocation: "relocation", reposts: "posted",
@@ -44,6 +45,7 @@
       loading: "Загружаю ленту…",
       unavailable: "Ленту пока не удалось прочитать. Данных нет; это не то же самое, что ноль вакансий.",
       stale: "Последнее обновление не удалось. Данные на",
+      updated: "Обновлено", sample: "Это выборка: вакансии из одной Telegram-ленты, а не весь рынок.",
       all: "все", clear: "Сбросить фильтры", none: "Нет вакансий под эти фильтры.",
       savedFilter: "Фильтр дашборда:", clearSaved: "Сбросить", search: "поиск", fromEUR: "от €",
       other: "Другое", unknown: "н/д", relocation: "релокация", reposts: "публиковалась",
@@ -482,6 +484,12 @@
         const b = el("div", "gm-status gm-status-" + status, msg);
         b.setAttribute("role", "status");
         host.appendChild(b);
+      } else if (str(feed.fetchedAt) && !Number.isNaN(Date.parse(feed.fetchedAt))) {
+        // "Live" says nothing without a time: the last successful read, in the viewer's own
+        // zone with the zone named, and what the numbers are a sample of.
+        const at = new Date(feed.fetchedAt).toLocaleString(lang === "ru" ? "ru-RU" : "en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZoneName: "short" });
+        const f = el("div", "gm-fresh", `${t.updated} ${at}. ${t.sample}`);
+        host.appendChild(f);
       }
       const known = status === "ok" || status === "stale";
       const filters = Object.assign({}, ui.filters || {}, local);
@@ -986,5 +994,5 @@
     return { process, reset, setLang, render, setView, setPersonal, reveal, state: () => surfaces };
   }
 
-  globalThis.GmA2UI = { create, CATALOG_ID, benchmark, inMarket, freshness, _test: { vacancyHref, i18n: (lang) => I18N[lang], savedFilterText, savedCount, applyFilters, groupCounts, metric, salaryEUR, ptrSet, ptrGet, postedText, pageOf, freshness, inMarket, benchmark, roleKey } };
+  globalThis.GmA2UI = { create, CATALOG_ID, benchmark, inMarket, freshness, vacancyHref, _test: { vacancyHref, i18n: (lang) => I18N[lang], savedFilterText, savedCount, applyFilters, groupCounts, metric, salaryEUR, ptrSet, ptrGet, postedText, pageOf, freshness, inMarket, benchmark, roleKey } };
 })();
