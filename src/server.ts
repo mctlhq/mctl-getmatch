@@ -165,7 +165,17 @@ export function createApp(deps: AppDeps) {
     let share: ShareRecord | null = null;
     const shareId = url.searchParams.get("share");
     if (shareId !== null) {
+      // The read can await the disk. A client that leaves meanwhile fires
+      // "close" before the handlers below exist, so watch for it now and take
+      // no slot, timer or listener for a stream nobody is reading.
+      let gone = false;
+      const onGone = () => {
+        gone = true;
+      };
+      req.once("close", onGone);
       const r = await readShare(shareId);
+      req.off("close", onGone);
+      if (gone || req.destroyed || res.destroyed) return;
       if (r.kind !== "ok") return json(res, r.status, r.body);
       share = r.share;
       if (sseCount >= MAX_SSE) return json(res, 503, { error: "too many open streams" });
@@ -524,7 +534,7 @@ export function createApp(deps: AppDeps) {
       if (path === "/readyz") return json(res, 200, { ok: true });
       if (path === "/healthz") {
         const s = feed.get();
-        return json(res, 200, { ok: true, version: VERSION, feed: { status: s.status, fetchedAt: s.fetchedAt, lastAttemptAt: s.lastAttemptAt } });
+        return json(res, 200, { ok: true, version: VERSION, streams: sseCount, feed: { status: s.status, fetchedAt: s.fetchedAt, lastAttemptAt: s.lastAttemptAt } });
       }
       if (path === "/api/stream") return await stream(req, res, url);
       if (path === "/api/me") return json(res, 200, me(sessions?.get(req) ?? null));

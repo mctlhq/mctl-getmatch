@@ -58,7 +58,7 @@ and get `/s/<id>`: anyone opens it read-only over the live feed, and "Make it
 mine" copies it into the viewer's own layout (`/undo` restores the old one).
 Each share stores the id (128 random bits), the validated surface, the author's
 Google `sub` and `createdAt`, nothing else. Limits: 64 KB per share, 20 per
-user per rolling 24 h (deleting does not refund), 2000 in total (new ones are
+user per rolling 24 h (deleting does not refund, across restarts too: a delete leaves a `<id>.deleted` marker for a day), 2000 in total (new ones are
 refused, nothing is evicted). Only the author can `DELETE /api/shares/<id>`.
 An unknown or deleted id is a 404; a store that could not be read is a 503,
 never a 404.

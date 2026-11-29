@@ -192,6 +192,56 @@ test("safeNext: only a shared-layout path survives sign-in", () => {
   }
 });
 
+test("ShareStore: deleting does not refund the daily budget across a restart either", async () => {
+  const dir = await tempDir();
+  try {
+    let now = Date.parse("2026-11-29T10:00:00Z");
+    const opts = { perUserDay: 2, now: () => now };
+    const a = new ShareStore(dir, opts);
+    await a.load(quiet);
+    const first = await a.create("alice", arranged());
+    assert.equal((await a.create("alice", arranged())).kind, "ok");
+    assert.equal(first.kind, "ok");
+    if (first.kind !== "ok") return;
+    assert.equal((await a.delete(first.share.id, "alice")).kind, "ok");
+    assert.ok((await readdir(join(dir, "shares"))).includes(`${first.share.id}.deleted`));
+
+    const b = new ShareStore(dir, opts);
+    assert.equal(await b.load(quiet), 1, "the marker is not a share");
+    assert.equal((await b.get(first.share.id)).kind, "absent");
+    assert.equal((await b.create("alice", arranged())).kind, "user-limit", "the deleted share still counts after a restart");
+    assert.equal((await b.create("bob", arranged())).kind, "ok");
+
+    now += 24 * 60 * 60 * 1000 + 1;
+    const c = new ShareStore(dir, opts);
+    await c.load(quiet);
+    assert.ok(!(await readdir(join(dir, "shares"))).includes(`${first.share.id}.deleted`), "an expired marker is dropped");
+    assert.equal((await c.create("alice", arranged())).kind, "ok");
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("ShareStore: an unreadable deletion marker refuses new shares but keeps links readable", async () => {
+  const dir = await tempDir();
+  try {
+    const a = new ShareStore(dir);
+    await a.load(quiet);
+    const r = await a.create("alice", arranged());
+    assert.equal(r.kind, "ok");
+    if (r.kind !== "ok") return;
+    await writeFile(join(dir, "shares", "BBBBBBBBBBBBBBBBBBBBBB.deleted"), "{broken");
+    const logs: string[] = [];
+    const b = new ShareStore(dir);
+    await b.load((l) => logs.push(l));
+    assert.match(logs.join("\n"), /budgets unknown/);
+    assert.equal((await b.create("alice", arranged())).kind, "error", "an unknown budget is not an unused one");
+    assert.equal((await b.get(r.share.id)).kind, "ok");
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
 async function withApp(shares: ShareStore, fn: (ctx: { base: string; cookie: string; surfaces: SurfaceStore }) => Promise<void>): Promise<void> {
   const keys = ["SESSION_SECRET", "DEV_LOGIN", "ADMIN_GOOGLE_SUB", "PUBLIC_URL"];
   const saved = Object.fromEntries(keys.map((k) => [k, process.env[k]]));
@@ -321,6 +371,45 @@ test("HTTP: share, open read-only over the live feed, make it mine, delete; CSRF
     // Unknown ids: a clear absent state, never the default dashboard silently.
     assert.equal((await fetch(base + "/s/AAAAAAAAAAAAAAAAAAAAAA")).status, 404);
     assert.equal((await fetch(base + "/s/nope")).status, 404);
+  });
+});
+
+test("HTTP: a client that leaves while the share is read takes no stream slot", async () => {
+  // A store whose reads wait until released, so the client can leave mid-read.
+  class SlowStore extends ShareStore {
+    gate: Promise<void> = Promise.resolve();
+    override async get(id: string) {
+      await this.gate;
+      return super.get(id);
+    }
+  }
+  const shares = new SlowStore(null);
+  const r = await shares.create("alice", arranged());
+  assert.equal(r.kind, "ok");
+  if (r.kind !== "ok") return;
+  await withApp(shares, async ({ base }) => {
+    const streams = async () => ((await (await fetch(base + "/healthz")).json()) as { streams: number }).streams;
+    assert.equal(await streams(), 0);
+    let open!: () => void;
+    shares.gate = new Promise<void>((res) => (open = res));
+    const ac = new AbortController();
+    const pending = fetch(base + `/api/stream?share=${r.share.id}`, { signal: ac.signal }).catch(() => null);
+    await new Promise((res) => setTimeout(res, 50));
+    ac.abort();
+    await pending;
+    await new Promise((res) => setTimeout(res, 50));
+    open();
+    await new Promise((res) => setTimeout(res, 50));
+    assert.equal(await streams(), 0, "no slot leaked");
+    // A reader who stays still gets the stream, and leaving releases it.
+    shares.gate = Promise.resolve();
+    const ac2 = new AbortController();
+    const st = await fetch(base + `/api/stream?share=${r.share.id}`, { signal: ac2.signal });
+    assert.equal(st.status, 200);
+    assert.equal(await streams(), 1);
+    ac2.abort();
+    await new Promise((res) => setTimeout(res, 50));
+    assert.equal(await streams(), 0);
   });
 });
 

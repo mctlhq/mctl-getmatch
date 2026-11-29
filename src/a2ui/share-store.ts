@@ -19,6 +19,12 @@
 //   unavailable: reads, creates and deletes all answer with an error, never
 //   with "no shares";
 // - only ENOENT on the directory itself means "nothing was ever shared".
+//
+// Deleting a share leaves a small marker, <id>.deleted ({authorSub,
+// createdAt}), for as long as the share still counts against its author's
+// daily budget; load() drops markers older than a day. Without it a restart
+// would forget deleted shares and refund the budget. A marker that cannot be
+// read leaves the budget unknown, so new shares are refused (reads still work).
 
 import { randomBytes } from "node:crypto";
 import { mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
@@ -104,6 +110,8 @@ export class ShareStore {
   private readonly removedListeners = new Map<string, Set<() => void>>();
   /** Set when the share directory could not be listed: nothing about shares is known. */
   private unavailable: string | null = null;
+  /** Set when a deletion marker could not be read: the daily budgets are unknown. */
+  private budgetUnknown: string | null = null;
   /** A disk-backed store knows nothing until load() has listed the directory. */
   private loaded: boolean;
 
@@ -135,6 +143,7 @@ export class ShareStore {
     this.index.clear();
     this.created.clear();
     this.unavailable = null;
+    this.budgetUnknown = null;
     this.loaded = true;
     if (!this.dir) return 0;
     let names: string[];
@@ -166,6 +175,26 @@ export class ShareStore {
       this.index.set(id, { authorSub: parsed.authorSub, createdAt: parsed.createdAt });
       this.noteCreated(parsed.authorSub, Date.parse(parsed.createdAt));
     }
+    // Second pass, so a marker next to a share that is still there (a delete
+    // that wrote the marker but failed to remove the file) is not counted twice.
+    const since = this.now() - DAY_MS;
+    for (const name of names) {
+      if (!name.endsWith(".deleted")) continue;
+      const id = name.slice(0, -".deleted".length);
+      if (!SHARE_ID.test(id) || this.index.has(id)) continue;
+      let m: { authorSub?: unknown; createdAt?: unknown };
+      try {
+        m = JSON.parse(await readFile(join(this.dir, name), "utf8")) as typeof m;
+        if (!m || typeof m.authorSub !== "string" || typeof m.createdAt !== "string" || Number.isNaN(Date.parse(m.createdAt))) throw new Error("malformed");
+      } catch (err) {
+        this.budgetUnknown = `deletion marker ${name} is unreadable: ${(err as Error).message}`;
+        log(JSON.stringify({ level: "error", msg: "share budgets unknown, new shares refused", error: this.budgetUnknown }));
+        continue;
+      }
+      const at = Date.parse(m.createdAt);
+      if (at > since) this.noteCreated(m.authorSub, at);
+      else await rm(join(this.dir, name), { force: true }).catch(() => undefined);
+    }
     return this.index.size;
   }
 
@@ -189,7 +218,7 @@ export class ShareStore {
 
   /** Snapshots a surface for an author. The surface is validated and size-capped. */
   async create(authorSub: string, surface: Surface): Promise<ShareCreate> {
-    const err = this.error;
+    const err = this.error ?? this.budgetUnknown;
     if (err) return { kind: "error", message: err };
     const problems = validateSurface(surface);
     if (problems.length) return { kind: "invalid", problems };
@@ -275,6 +304,17 @@ export class ShareStore {
     if (entry.broken || entry.authorSub === null) return { kind: "error", message: `shared layout ${id} is unreadable; its author cannot be verified` };
     if (entry.authorSub !== authorSub) return { kind: "forbidden" };
     if (this.dir) {
+      // The marker first: if it cannot be written, the share stays and the
+      // delete reports an error, rather than refunding the budget on restart.
+      const marker = join(this.dir, `${id}.deleted`);
+      const tmp = `${marker}.${randomBytes(6).toString("hex")}.tmp`;
+      try {
+        await writeFile(tmp, JSON.stringify({ authorSub: entry.authorSub, createdAt: entry.createdAt }), { mode: 0o600 });
+        await rename(tmp, marker);
+      } catch (e) {
+        await rm(tmp, { force: true }).catch(() => undefined);
+        return { kind: "error", message: `not removed: ${(e as Error).message}` };
+      }
       try {
         await rm(this.file(id));
       } catch (e) {
