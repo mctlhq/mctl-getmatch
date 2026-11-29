@@ -194,7 +194,7 @@
     if (min < 2880) return Math.round(min / 60) + " " + t.ago.h;
     const d = new Date(ms);
     const sameYear = d.getUTCFullYear() === new Date(now || Date.now()).getUTCFullYear();
-    return d.toLocaleDateString(lang === "ru" ? "ru-RU" : "en-GB", sameYear ? { day: "numeric", month: "short" } : { day: "numeric", month: "short", year: "numeric" });
+    return d.toLocaleDateString(lang === "ru" ? "ru-RU" : "en-GB", sameYear ? { day: "numeric", month: "short", timeZone: "UTC" } : { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
   }
 
   /** Clamp a page number and slice one page of rows. */

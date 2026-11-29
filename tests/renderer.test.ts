@@ -25,6 +25,8 @@ test("postedText: relative for two days, then a calendar date", () => {
   assert.equal(postedText("2026-11-29T11:30:00Z", "en", now), "30 min ago");
   assert.equal(postedText("2026-11-29T07:00:00Z", "ru", now), "5 ч назад");
   assert.match(postedText("2026-11-20T07:00:00Z", "en", now), /20 Nov/);
+  // UTC calendar day, whatever the viewer's zone: matches the UTC tooltip.
+  assert.match(postedText("2026-11-20T23:30:00Z", "en", now), /20 Nov/);
   assert.match(postedText("2025-11-20T07:00:00Z", "en", now), /2025/);
   assert.equal(postedText("not a date", "en", now), "");
 });
