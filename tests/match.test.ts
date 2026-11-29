@@ -29,7 +29,7 @@ test("profile reading: aliases, grade from years, salary in any currency, wishes
   assert.deepEqual(readProfile("C++ and C# and CI/CD", ["C++", "C#", "CI/CD", "C"]).skills, ["C#", "C++", "CI/CD"]);
 });
 
-test("grade in a resume: years win, Cyrillic stems do not misfire, 'go' the verb is not Go", () => {
+test("grade in a resume: headline grade, then experience years; Cyrillic stems do not misfire, 'go' the verb is not Go", () => {
   // "Стаж" is experience, not an intern; "валидация" is not "лид".
   assert.equal(readProfile("Стаж работы 7 лет. Валидация данных, Python.", ["Python"]).grade, "Senior");
   assert.equal(readProfile("Валидация данных, Python.", ["Python"]).grade, null);
@@ -44,6 +44,12 @@ test("grade in a resume: years win, Cyrillic stems do not misfire, 'go' the verb
   assert.equal(readProfile("Мужчина, 29 лет. Опыт работы 6 лет. Python.", ["Python"]).grade, "Senior");
   assert.equal(readProfile("Senior engineer, 3 years at Acme. Python.", ["Python"]).grade, "Senior");
   assert.equal(readProfile("6 years of experience with Python", ["Python"]).years, 6);
+  // Grade words in the body are about other people or dates.
+  assert.equal(readProfile("Python developer\nAcme, since mid-2021\nMentored junior developers\n7 years of experience", ["Python"]).grade, "Senior");
+  assert.equal(readProfile("Python developer\nAcme\nWorked with the team lead daily", ["Python"]).grade, null);
+  const oneLine = "Python developer at Acme, building payment services, settlement reports and internal tooling for the risk and compliance teams since 2019, " +
+    "owning the reconciliation pipeline end to end. Mentored junior developers. 7 years of experience.";
+  assert.equal(readProfile(oneLine, ["Python"]).grade, "Senior");
 });
 
 test("ranking: skills dominate, grade and conditions break ties, reasons explain", () => {
