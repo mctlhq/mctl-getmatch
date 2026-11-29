@@ -38,6 +38,7 @@ const STATIC: Record<string, string> = {
   "/static/app.js": "text/javascript; charset=utf-8",
   "/static/host-shim.js": "text/javascript; charset=utf-8",
   "/static/theme.js": "text/javascript; charset=utf-8",
+  "/static/walkthrough.js": "text/javascript; charset=utf-8",
 };
 
 // The demo video and its poster. Binary, cached once read, served with byte ranges

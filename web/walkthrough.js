@@ -1,0 +1,100 @@
+// Hero walkthrough: the sample profile, ranked against the live feed, played as a
+// chat in a loop. Every value from the server is set with textContent; links are
+// https only. With reduced motion the final frame is shown and nothing moves.
+(function () {
+  "use strict";
+  const box = document.getElementById("walk");
+  if (!box) return;
+  const PROFILE = {
+    en: "Senior Python developer, 6 years. FastAPI, Django, PostgreSQL, Kafka, Redis, Docker, Kubernetes, CI/CD. Looking for relocation, from 5000 EUR a month. English B2.",
+    ru: "Senior Python-разработчик, 6 лет. FastAPI, Django, PostgreSQL, Kafka, Redis, Docker, Kubernetes, CI/CD. Ищу релокацию, от 5000 EUR в месяц. Английский B2.",
+  };
+  const ASK = { en: " Where can I apply?", ru: " Куда откликнуться?" };
+  const still = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+  function el(tag, cls, kids) {
+    const n = document.createElement(tag);
+    if (cls) n.className = cls;
+    for (const k of kids || []) n.appendChild(typeof k === "string" ? document.createTextNode(k) : k);
+    return n;
+  }
+  /** One node per language; the page's CSS shows the current one, so a toggle needs no re-render. */
+  function bi(en, ru, tag) {
+    const f = document.createDocumentFragment();
+    f.appendChild(el(tag || "span", "l en", [en]));
+    f.appendChild(el(tag || "span", "l ru", [ru == null ? en : ru]));
+    return f;
+  }
+  function reason(r, sign) {
+    const p = el("p", "walk-reason " + sign);
+    p.appendChild(bi(r.text, r.textRu));
+    return p;
+  }
+
+  const stage = el("div", "walk-stage");
+  box.appendChild(stage);
+
+  function frames(data) {
+    const me = el("div", "walk-msg me");
+    me.appendChild(bi(PROFILE.en + ASK.en, PROFILE.ru + ASK.ru));
+    const tool = el("div", "walk-tool");
+    tool.appendChild(bi("→ jobfeed_match_vacancies · " + data.considered + " roles in the feed, " + data.open + " open",
+      "→ jobfeed_match_vacancies · " + data.considered + " вакансий в ленте, " + data.open + " открыты"));
+    const cards = data.matches.slice(0, 3).map((m, i) => {
+      const c = el("article", "walk-card" + (i === 0 ? " pick" : ""));
+      c.appendChild(el("h3", null, [m.title, el("span", null, [" · " + m.company]), el("b", "walk-score", [m.score + "/100"])]));
+      const fit = (m.reasons || []).filter((r) => r.ok).slice(0, 2);
+      const miss = (m.reasons || []).find((r) => !r.ok);
+      for (const r of fit) c.appendChild(reason(r, "ok"));
+      if (miss) c.appendChild(reason(miss, miss.unsure ? "unsure" : "no"));
+      if (i === 0 && typeof m.url === "string" && /^https:\/\//.test(m.url)) {
+        const a = el("a", "walk-go");
+        a.href = m.url; a.target = "_blank"; a.rel = "noopener";
+        a.appendChild(bi("Open on getmatch.ru ↗", "Открыть на getmatch.ru ↗"));
+        c.appendChild(a);
+      }
+      return c;
+    });
+    return [me, tool].concat(cards);
+  }
+
+  let timer = null, visible = true, items = [], step = 0;
+  function render() {
+    stage.replaceChildren();
+    for (const n of items) { n.classList.remove("on"); stage.appendChild(n); }
+  }
+  function tick() {
+    timer = null;
+    if (!visible || document.hidden) return;
+    if (step < items.length) {
+      items[step].classList.add("on");
+      step += 1;
+      timer = setTimeout(tick, step === 1 ? 1800 : 1100);
+    } else {
+      const last = items[items.length - 1];
+      box.classList.add("done");
+      timer = setTimeout(() => { box.classList.remove("done"); step = 0; render(); timer = setTimeout(tick, 500); }, last ? 5000 : 0);
+    }
+  }
+  function resume() { if (!timer && visible && !document.hidden && items.length && !still) tick(); }
+
+  function fail() {
+    stage.replaceChildren(el("p", "walk-note", [""]));
+    stage.firstChild.appendChild(bi("The live feed could not be read just now. Try the sample profile below.", "Живую ленту сейчас прочитать не удалось. Попробуйте пример профиля ниже."));
+  }
+
+  fetch("/api/match", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ profile: PROFILE.en }) })
+    .then((r) => (r.ok ? r.json() : Promise.reject(new Error("HTTP " + r.status))))
+    .then((data) => {
+      if (!data || !Array.isArray(data.matches) || !data.matches.length) return fail();
+      items = frames(data);
+      render();
+      if (still) { items.forEach((n) => n.classList.add("on")); box.classList.add("done"); return; }
+      if ("IntersectionObserver" in window) {
+        new IntersectionObserver((es) => { visible = es[0].isIntersecting; resume(); }).observe(box);
+      }
+      document.addEventListener("visibilitychange", resume);
+      resume();
+    })
+    .catch(fail);
+})();
