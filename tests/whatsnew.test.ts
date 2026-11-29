@@ -5,7 +5,7 @@ import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/cli
 import { SurfaceStore } from "../src/a2ui/surfaces.ts";
 import { loadConfig } from "../src/config.ts";
 import { FeedStore, type FeedSnapshot } from "../src/feed/store.ts";
-import { EXCERPT_ABOUT, EXCERPT_TASKS, feedData } from "../src/feed/data.ts";
+import { feedData } from "../src/feed/data.ts";
 import { WHATS_NEW_URI, resolveSince, resourceIds, whatsNew, whatsNewText } from "../src/feed/whatsnew.ts";
 import { watchNewRoles } from "../src/mcp/server.ts";
 import { createApp } from "../src/server.ts";
@@ -172,15 +172,15 @@ test("MCP: jobfeed_whats_new over HTTP, and a listen subscription hears a new ro
   }
 });
 
-test("vacancy texts leave the server as short excerpts", async () => {
+test("the posted prose never leaves the server, only the facts", async () => {
   const long = "word ".repeat(200);
   const tpl = fixturePosts()[0]!;
   const p = { ...tpl, id: 31_000, text: tpl.text.replace(/(Что делать: )[^\n]*/, `$1${long}`) };
   const snap = await snapOf([p]);
-  assert.ok(snap.vacancies[0]!.tasks.length > EXCERPT_TASKS, "the fixture must carry a long text");
-  for (const v of feedData(snap).vacancies) {
-    assert.ok(v.tasks.length <= EXCERPT_TASKS && v.about.length <= EXCERPT_ABOUT);
-  }
+  assert.ok(snap.vacancies[0]!.tasks.includes("word word"), "the fixture must carry the text");
+  const out = JSON.stringify(feedData(snap));
+  assert.ok(!out.includes("word word"));
+  for (const v of feedData(snap).vacancies) assert.ok(v.tasks === "" && v.about === "");
 });
 
 test("an old host name is redirected to PUBLIC_URL with 308; healthz is not", async () => {

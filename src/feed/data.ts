@@ -8,16 +8,15 @@ import type { FeedSnapshot } from "./store.ts";
 export const FX_EUR: Record<string, number> = { EUR: 1, USD: 0.86, RUB: 0.011 };
 
 const MAX_VACANCIES = 400;
-/** Vacancy texts leave the server as short excerpts; the full post stays in the bot. */
-export const EXCERPT_TASKS = 200;
-export const EXCERPT_ABOUT = 160;
-const clip = (s: string, n: number) => (s.length > n ? s.slice(0, n - 1) + "…" : s);
 
 export function feedData(s: FeedSnapshot): FeedData {
   const vacancies = [...s.vacancies]
     .sort((a, b) => (a.date < b.date ? 1 : -1))
     .slice(0, MAX_VACANCIES)
-    .map((v) => ({ ...v, tasks: clip(v.tasks, EXCERPT_TASKS), about: clip(v.about, EXCERPT_ABOUT) }));
+    // The posted prose ("Что делать", "О компании") never leaves the server: getmatch's
+    // terms (3.2) forbid reproducing their content. Facts and a link to the role's page do.
+    // The fields stay, empty, so saved layouts that name them still validate.
+    .map((v) => ({ ...v, tasks: "", about: "" }));
   return {
     feed: { source: s.source, status: s.status, fetchedAt: s.fetchedAt, otherPosts: { ...s.otherPosts } },
     vacancies,

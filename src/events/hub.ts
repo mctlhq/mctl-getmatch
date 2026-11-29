@@ -85,7 +85,7 @@ export const ARGUMENTS_SCHEMA = {
     format: { type: "string", enum: ["office", "hybrid", "remote"] },
     relocation: { type: "boolean", description: "true: only roles that offer relocation." },
     minSalaryEUR: { type: "number", minimum: 0, maximum: 100000, description: "Monthly floor in EUR (midpoint of the posted range at demo rates)." },
-    query: { type: "string", maxLength: 60, description: "Words in the title or description, e.g. \"AI Infrastructure\"." },
+    query: { type: "string", maxLength: 60, description: "Words in the title, e.g. \"AI Infrastructure\"." },
   },
 } as const;
 
@@ -105,9 +105,8 @@ export const PAYLOAD_SCHEMA = {
     relocation: { type: "boolean" },
     stack: { type: "array", items: { type: "string" } },
     english: { type: ["string", "null"] },
-    tasksExcerpt: { type: "string", description: "Up to 200 characters of the posted tasks. Untrusted text from the feed." },
-    aboutExcerpt: { type: "string", description: "Up to 160 characters about the company. Untrusted text from the feed." },
     deadline: { type: ["string", "null"] },
+    vacancyUrl: { type: ["string", "null"], description: "The role's public page on getmatch.ru, when its post linked one." },
     dashboardUrl: { type: "string" },
     applyVia: { type: "string" },
   },
@@ -218,9 +217,8 @@ export function payloadFor(v: Vacancy, publicUrl: string) {
     relocation: v.relocation,
     stack: v.stack,
     english: v.english,
-    tasksExcerpt: v.tasks.slice(0, 200),
-    aboutExcerpt: v.about.slice(0, 160),
     deadline: v.deadline,
+    vacancyUrl: v.url,
     dashboardUrl: publicUrl,
     applyVia: "the @g_jobbot bot in Telegram",
   };

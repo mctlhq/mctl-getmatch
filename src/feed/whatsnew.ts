@@ -30,6 +30,8 @@ export interface NewRole {
   relocation: boolean;
   stack: string[];
   deadline: string | null;
+  /** The role's getmatch.ru page, when its post linked one. */
+  url: string | null;
   /** Present when a profile was given: the role's score against it (0 = shares no skill). */
   score?: number;
   reasons?: string[];
@@ -105,6 +107,7 @@ export function whatsNew(
     relocation: v.relocation,
     stack: v.stack,
     deadline: v.deadline,
+    url: v.url,
   });
   const limit = Math.min(Math.max(opts.limit ?? 20, 1), MAX_ITEMS);
   const base = { state: snap.status === "stale" ? ("stale" as const) : ("ok" as const), feed, since, newCount: fresh.length };
@@ -155,7 +158,7 @@ export function whatsNewText(r: WhatsNew, publicUrl: string): string {
   for (const v of r.roles) {
     const bits = [v.salary, v.location, v.format !== "unknown" ? v.format : null, v.relocation ? "relocation" : null].filter(Boolean).join(", ");
     const score = v.score !== undefined ? `[${v.score}/100] ` : "";
-    lines.push(`- ${score}${v.title} @ ${v.company} (${day(v.date)}${v.repost ? ", reposted" : ""})${bits ? ": " + bits : ""}${v.deadline ? `; apply by ${day(v.deadline)}` : ""}`);
+    lines.push(`- ${score}${v.title} @ ${v.company} (${day(v.date)}${v.repost ? ", reposted" : ""})${bits ? ": " + bits : ""}${v.deadline ? `; apply by ${day(v.deadline)}` : ""}${v.url ? ` ${v.url}` : ""}`);
   }
   if (r.truncated) lines.push(`(more not shown; narrow with min_score or a later since)`);
   lines.push(`Apply through the @g_jobbot bot in Telegram. Dashboard: ${publicUrl}`);

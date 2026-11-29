@@ -42,6 +42,8 @@ export interface Match {
   /** Newest post of the role, so the page can say how fresh a match is. */
   date: string;
   deadline: string | null;
+  /** The role's getmatch.ru page, when its post linked one. */
+  url: string | null;
   score: number;
   matched: string[];
   missing: string[];
@@ -236,6 +238,7 @@ export function scoreAll(all: Vacancy[], text: string, now = Date.now()): MatchR
       company: v.company,
       date: v.date,
       deadline: v.deadline,
+      url: v.url,
       score: Math.round((0.7 * skill + 0.15 * grade + 0.15 * cond) * 100),
       matched,
       missing,

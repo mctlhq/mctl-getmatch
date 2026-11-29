@@ -13,6 +13,10 @@
   const MARKET_DAYS = 365;
   const DAY = 86400000;
   const BOT_URL = "https://t.me/g_jobbot";
+  /** Only a getmatch.ru vacancy page is ever linked from a card, whatever the data says. */
+  function vacancyHref(url) {
+    return typeof url === "string" && /^https:\/\/getmatch\.ru\/vacancies\/\d+(?:-[a-z0-9-]{1,200})?\/?$/.test(url) ? url : null;
+  }
 
   const I18N = {
     en: {
@@ -30,7 +34,7 @@
       prev: "Previous", next: "Next", of: "of", page: "Vacancies page", posted: "Posted",
       isNew: "New", closed: "Closed", campaign: "Hiring campaign", applyBy: "Apply by", left: "d left",
       since: "since", older: "older", showOlder: "Show older vacancies", hideOlder: "Hide older vacancies",
-      noCurrent: "Nothing posted in the last 30 days.", openBot: "Open in @g_jobbot",
+      noCurrent: "Nothing posted in the last 30 days.", openBot: "Open in @g_jobbot", openSite: "Open on getmatch.ru", applyBot: "Apply in @g_jobbot",
       currentNote: "posted in the last 30 days",
       save: "Save", saved: "Saved", hide: "Hide", unhide: "Show again", applied: "Applied", markApplied: "I applied",
       sinceVisit: "New since your last visit", showHidden: "Show hidden", hideHidden: "Hide hidden", savedOnly: "Saved only",
@@ -51,7 +55,7 @@
       prev: "Назад", next: "Дальше", of: "из", page: "Страница вакансий", posted: "Опубликовано",
       isNew: "Новая", closed: "Закрыта", campaign: "Кампания найма", applyBy: "Отклик до", left: "дн осталось",
       since: "с", older: "старше", showOlder: "Показать более старые", hideOlder: "Скрыть более старые",
-      noCurrent: "За последние 30 дней новых вакансий нет.", openBot: "Открыть в @g_jobbot",
+      noCurrent: "За последние 30 дней новых вакансий нет.", openBot: "Открыть в @g_jobbot", openSite: "Открыть на getmatch.ru", applyBot: "Откликнуться в @g_jobbot",
       currentNote: "опубликованы за последние 30 дней",
       save: "Сохранить", saved: "Сохранено", hide: "Скрыть", unhide: "Вернуть", applied: "Отклик отправлен", markApplied: "Я откликнулся",
       sinceVisit: "Новая с прошлого визита", showHidden: "Показать скрытые", hideHidden: "Убрать скрытые", savedOnly: "Только сохранённые",
@@ -216,7 +220,7 @@
         const e = salaryEUR(v, fx);
         if (e === null || e < f.minSalaryEUR) return false;
       }
-      if (f.query && !(ci(v.title, f.query) || ci(v.tasks, f.query) || ci(v.about, f.query))) return false;
+      if (f.query && !ci(v.title, f.query)) return false;
       return true;
     });
   }
@@ -863,9 +867,18 @@
       if (rn) meta.appendChild(rn);
       node.insertBefore(meta, node.children[1] || null);
       const foot = el("div", "gm-vac-foot");
-      const a = el("a", "gm-cta", t.openBot + " ↗");
+      // The role's own page when the post linked one; the bot stays for applying.
+      const page = vacancyHref(v.url);
+      const links = el("span", "gm-ctas");
+      if (page) {
+        const p = el("a", "gm-cta", t.openSite + " ↗");
+        p.href = page; p.target = "_blank"; p.rel = "noopener noreferrer";
+        links.appendChild(p);
+      }
+      const a = el("a", page ? "gm-cta gm-cta-2" : "gm-cta", (page ? t.applyBot : t.openBot) + " ↗");
       a.href = BOT_URL; a.target = "_blank"; a.rel = "noopener noreferrer";
-      foot.appendChild(a);
+      links.appendChild(a);
+      foot.appendChild(links);
       if (personal.marks) {
         const key = roleKey(v);
         const act = (label, next, on) => {
@@ -973,5 +986,5 @@
     return { process, reset, setLang, render, setView, setPersonal, reveal, state: () => surfaces };
   }
 
-  globalThis.GmA2UI = { create, CATALOG_ID, benchmark, inMarket, freshness, _test: { i18n: (lang) => I18N[lang], savedFilterText, savedCount, applyFilters, groupCounts, metric, salaryEUR, ptrSet, ptrGet, postedText, pageOf, freshness, inMarket, benchmark, roleKey } };
+  globalThis.GmA2UI = { create, CATALOG_ID, benchmark, inMarket, freshness, _test: { vacancyHref, i18n: (lang) => I18N[lang], savedFilterText, savedCount, applyFilters, groupCounts, metric, salaryEUR, ptrSet, ptrGet, postedText, pageOf, freshness, inMarket, benchmark, roleKey } };
 })();

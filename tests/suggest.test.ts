@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
-import { suggestions, suggestionsText } from "../src/feed/suggest.ts";
+import { matchesFilters, suggestions, suggestionsText } from "../src/feed/suggest.ts";
 import { feedData } from "../src/feed/data.ts";
 import { normalizeCountries, normalizePlaces } from "../src/feed/places.ts";
 import type { Vacancy } from "../src/feed/parse.ts";
@@ -21,7 +21,7 @@ function vac(daysAgo: number, location: string, stack: string[], salary: [number
   return {
     id: ++id, date, title: `Role ${id}`, company: "Acme", salaryMin: salary?.[0] ?? null, salaryMax: salary?.[1] ?? null, currency: salary?.[2] ?? null,
     location, places: normalizePlaces(location), countries: normalizeCountries(location), format: "unknown", relocation, stack, english: null,
-    tasks: "", about: "", reposts: 0, firstPosted: date, deadline, campaign: false,
+    tasks: "", about: "", reposts: 0, firstPosted: date, deadline, campaign: false, url: null,
   };
 }
 const snap = (vacancies: Vacancy[], status: FeedSnapshot["status"] = "ok"): FeedSnapshot =>
@@ -130,4 +130,11 @@ test("saved filters are spelled out for the viewer", () => {
   assert.equal(savedFilterText({ stack: ["Go", "Python"], minSalaryEUR: 5000, relocation: true }, "ru"), "Стек: Go, Python · от €5000 · Релокация: да");
   assert.equal(savedFilterText({}, "en"), "");
   assert.equal(savedFilterText(undefined, "en"), "");
+});
+
+test("a query matches the title only, never the unpublished prose", () => {
+  const v = { ...vac(1, "Remote", [], null, false), title: "Data engineer", tasks: "secretword in the tasks", about: "secretword about" };
+  assert.equal(matchesFilters(v, { query: "secretword" }), false);
+  assert.equal(matchesFilters(v, { query: "data eng" }), true);
+  assert.equal(applyFilters([v], { query: "secretword" }, {}, {}).length, 0, "the page agrees");
 });

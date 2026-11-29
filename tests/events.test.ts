@@ -212,7 +212,8 @@ test("only roles new since the last look are delivered, to matching subscription
   assert.equal(e.body.name, EVENT_NAME);
   assert.equal(e.headers["webhook-id"], e.body.eventId);
   assert.equal(e.body.data.salary, "5,000–7,000 EUR/month");
-  assert.equal(e.body.data.tasksExcerpt.length, 200);
+  assert.ok(!("tasksExcerpt" in e.body.data) && !("aboutExcerpt" in e.body.data), "posted prose is not republished");
+  assert.ok(!JSON.stringify(e.body).includes("Build the platform"), "nor any part of it");
   const expect = "v1," + createHmac("sha256", decodeSecret(SECRET)!).update(`${e.headers["webhook-id"]}.${e.headers["webhook-timestamp"]}.${JSON.stringify(e.body)}`).digest("base64");
   assert.equal(e.headers["webhook-signature"], expect);
   hub.onSnapshot(snap([vac(1), vac(2), vac(3)]));

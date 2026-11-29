@@ -6,10 +6,17 @@
 // category counter and its text is dropped here, so it can never reach the
 // public page, the MCP view or the LLM editor.
 
+export interface PostLink {
+  text: string;
+  url: string;
+}
+
 export interface RawPost {
   id: number;
   date: string;
   text: string;
+  /** Hyperlinks hidden behind words of the post (tg.mctl.ai `links`); absent from older reads. */
+  links?: PostLink[];
 }
 
 export type Currency = "RUB" | "EUR" | "USD";
@@ -42,6 +49,8 @@ export interface Vacancy {
   deadline: string | null;
   /** True for a hiring-campaign post ("Mayflower ищет Senior QA ...") rather than a vacancy card. */
   campaign: boolean;
+  /** The role's public page on getmatch.ru, when the post links one; never a query or fragment. */
+  url: string | null;
 }
 
 export type OtherCategory = "survey" | "promo" | "other";
@@ -109,6 +118,29 @@ export function canonStack(token: string): string {
   return t.charAt(0).toUpperCase() + t.slice(1);
 }
 
+const VACANCY_PATH = /^\/vacancies\/\d+(?:-[a-z0-9-]{1,200})?\/?$/;
+
+/**
+ * The first link of a post that is a getmatch.ru vacancy page, reduced to
+ * scheme, host and path. Anything else a post links (company pages, surveys,
+ * other sites) is ignored: only this one shape ever reaches the page.
+ */
+export function vacancyUrl(links: PostLink[] | undefined): string | null {
+  for (const l of links ?? []) {
+    if (!l || typeof l.url !== "string" || l.url.length > 2048) continue;
+    let u: URL;
+    try {
+      u = new URL(l.url);
+    } catch {
+      continue;
+    }
+    if (u.protocol !== "https:" || u.hostname !== "getmatch.ru" || u.port || u.username || u.password) continue;
+    if (!VACANCY_PATH.test(u.pathname)) continue;
+    return `https://getmatch.ru${u.pathname}`;
+  }
+  return null;
+}
+
 export function parseVacancy(post: RawPost): Vacancy | null {
   const text = stripWrapper(post.text);
   const lines = text.split("\n").map((l) => l.trim()).filter(Boolean);
@@ -132,6 +164,7 @@ export function parseVacancy(post: RawPost): Vacancy | null {
     countries: [],
     format: "unknown",
     relocation: /\[relocat/i.test(first),
+    url: vacancyUrl(post.links),
     stack: [],
     english: null,
     tasks: "",
@@ -263,6 +296,7 @@ export function parseCampaign(post: RawPost): Vacancy | null {
     firstPosted: post.date,
     deadline: deadlineOf(text, post.date),
     campaign: true,
+    url: vacancyUrl(post.links),
   };
 }
 
@@ -289,8 +323,10 @@ function fold(keep: Vacancy, older: Vacancy): void {
   if (older.firstPosted < keep.firstPosted) keep.firstPosted = older.firstPosted;
   if (keep.deadline === null && older.deadline !== null && older.deadline >= keep.date) keep.deadline = older.deadline;
   if (keep.campaign && !older.campaign) {
-    const { id, date, reposts, firstPosted, deadline } = keep;
-    Object.assign(keep, older, { id, date, reposts, firstPosted, deadline, campaign: false });
+    const { id, date, reposts, firstPosted, deadline, url } = keep;
+    Object.assign(keep, older, { id, date, reposts, firstPosted, deadline, campaign: false, url: url ?? older.url });
+  } else if (keep.url === null) {
+    keep.url = older.url;
   }
 }
 
