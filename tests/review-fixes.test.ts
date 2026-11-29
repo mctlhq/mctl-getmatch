@@ -54,10 +54,10 @@ test("an evicted MCP dashboard is remembered, so the client is told instead of s
 
 test("only a since_version read is classified as a view poll", () => {
   const call = (name: string, args: object) => ({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } });
-  assert.equal(isViewPoll(call("getmatch_feed_dashboard", { dashboard_id: "m:x", since_version: "3" })), true);
-  assert.equal(isViewPoll(call("getmatch_feed_dashboard", {})), false);
-  assert.equal(isViewPoll(call("getmatch_edit_dashboard", { since_version: "3" })), false);
-  assert.equal(isViewPoll([call("getmatch_feed_dashboard", { since_version: "3" })]), false, "batches are not polls");
+  assert.equal(isViewPoll(call("jobfeed_feed_dashboard", { dashboard_id: "m:x", since_version: "3" })), true);
+  assert.equal(isViewPoll(call("jobfeed_feed_dashboard", {})), false);
+  assert.equal(isViewPoll(call("jobfeed_edit_dashboard", { since_version: "3" })), false);
+  assert.equal(isViewPoll([call("jobfeed_feed_dashboard", { since_version: "3" })]), false, "batches are not polls");
   assert.equal(isViewPoll(undefined), false);
 });
 

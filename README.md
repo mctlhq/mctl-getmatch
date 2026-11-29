@@ -1,7 +1,7 @@
-# mctl-getmatch
+# mctl-getmatch (IT job feed dashboard)
 
 Concept demo: the `@g_jobbot` Telegram vacancy feed as a live, prompt-editable
-dashboard at <https://getmatch.mctl.ai>. Not affiliated with getmatch.
+dashboard at <https://gm.mctl.ai>. Reads the public @g_jobbot feed (getmatch); not affiliated with, endorsed or sponsored by getmatch.
 
 One A2UI v1.0 surface, rendered in two places:
 
@@ -9,11 +9,18 @@ One A2UI v1.0 surface, rendered in two places:
   `updateDataModel`, `deleteSurface`) drive a small in-page renderer. Signed-in
   (Google) visitors change their own layout with slash commands or free text;
   free text goes to Claude with one tool, `apply_surface`, and never sees feed text.
-- **An MCP App.** `https://getmatch.mctl.ai/mcp` (public, no auth) exposes
-  `getmatch_feed_dashboard` and `getmatch_edit_dashboard`, both linked to
-  `ui://mctl-getmatch/dashboard.html` (MCP Apps spec 2026-01-26). In Claude or
+- **An MCP App.** `https://gm.mctl.ai/mcp` (public, no auth) exposes
+  `jobfeed_feed_dashboard` and `jobfeed_edit_dashboard`, both linked to
+  `ui://mctl-jobfeed/dashboard.html` (MCP Apps spec 2026-01-26). In Claude or
   ChatGPT the host model is the editor. The site's "Inside an MCP client" tab is
   a minimal host shim that shows the same view without installing anything.
+- **What is new, pulled or pushed.** `jobfeed_whats_new {since|days, profile?,
+  min_score?}` lists roles posted since a moment, scored against a profile the
+  server does not store. Clients on protocol 2026-07-28 can `subscriptions/listen`
+  to `jobfeed://vacancies/new`: a `notifications/resources/updated` arrives when
+  a new role id appears (never on an unreadable feed), and the client re-asks
+  `jobfeed_whats_new` with its own profile. Chat hosts that do not keep a listen
+  stream open only get the pull side.
 
 The feed is read server to server from tg.mctl.ai with a read-only worker token
 and one allowlisted peer. Only parsed vacancy fields leave `src/feed/parse.ts`;
@@ -35,7 +42,8 @@ Catalog: `/a2ui/v1/catalog.json`. Health: `/healthz`.
 
 | Variable | Purpose |
 |---|---|
-| `PUBLIC_URL` | `https://getmatch.mctl.ai` in production (https required) |
+| `PUBLIC_URL` | `https://gm.mctl.ai` in production (https required) |
+| `REDIRECT_HOSTS` | comma-separated old host names answered with 308 to `PUBLIC_URL` (e.g. `getmatch.mctl.ai`) |
 | `TG_WORKER_TOKEN` | tg.mctl.ai worker token, scope `telegram:messages:read` |
 | `TG_MCP_URL` | defaults to `https://tg.mctl.ai/mcp` |
 | `TRUST_CF_CONNECTING_IP` | `true` only when the host is reachable through Cloudflare alone; per-IP limits then use `CF-Connecting-IP`, otherwise the socket peer. `X-Forwarded-For` is never trusted |

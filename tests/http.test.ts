@@ -59,7 +59,7 @@ test("a malformed cookie does not break /api/me or /api/stream", async () => {
 });
 
 test("an open view's polls do not lock /mcp out for other callers", async () => {
-  const poll = JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "getmatch_feed_dashboard", arguments: { since_version: "1" } } });
+  const poll = JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "jobfeed_feed_dashboard", arguments: { since_version: "1" } } });
   const headers = { "content-type": "application/json", accept: "application/json, text/event-stream" };
   for (let i = 0; i < 700; i++) {
     const r = await fetch(base + "/mcp", { method: "POST", headers, body: poll });
@@ -88,36 +88,36 @@ test("MCP: tools take no peer, render the ui:// view and apply edits", async () 
   await client.connect(new StreamableHTTPClientTransport(new URL(base + "/mcp")));
   try {
     const { tools } = await client.listTools();
-    assert.deepEqual(tools.map((t) => t.name).sort(), ["getmatch_edit_dashboard", "getmatch_feed_dashboard", "getmatch_match_vacancies"]);
+    assert.deepEqual(tools.map((t) => t.name).sort(), ["jobfeed_edit_dashboard", "jobfeed_feed_dashboard", "jobfeed_match_vacancies", "jobfeed_whats_new"]);
     for (const t of tools) {
       const props = Object.keys((t.inputSchema as { properties?: object }).properties ?? {});
       assert.ok(!props.some((p) => /peer|chat|channel/i.test(p)), `${t.name} exposes ${props}`);
-      if (t.name === "getmatch_match_vacancies") continue; // text tool, no view
-      assert.equal((t._meta as { ui?: { resourceUri?: string } })?.ui?.resourceUri, "ui://mctl-getmatch/dashboard.html");
+      if (t.name === "jobfeed_match_vacancies" || t.name === "jobfeed_whats_new") continue; // text tools, no view
+      assert.equal((t._meta as { ui?: { resourceUri?: string } })?.ui?.resourceUri, "ui://mctl-jobfeed/dashboard.html");
     }
-    const matched = await client.callTool({ name: "getmatch_match_vacancies", arguments: { profile: "Python, Django, PostgreSQL" } });
+    const matched = await client.callTool({ name: "jobfeed_match_vacancies", arguments: { profile: "Python, Django, PostgreSQL" } });
     const mr = matched.structuredContent as { considered: number; feed?: { status: string }; matches: Array<{ matched: string[] }> };
     assert.ok(mr.considered > 0 && mr.feed?.status);
     for (const m of mr.matches) assert.ok(m.matched.length > 0);
 
-    const res = await client.readResource({ uri: "ui://mctl-getmatch/dashboard.html" });
+    const res = await client.readResource({ uri: "ui://mctl-jobfeed/dashboard.html" });
     assert.equal(res.contents[0]?.mimeType, "text/html;profile=mcp-app");
 
-    const shown = await client.callTool({ name: "getmatch_feed_dashboard", arguments: {} });
+    const shown = await client.callTool({ name: "jobfeed_feed_dashboard", arguments: {} });
     const sc = shown.structuredContent as { dashboardId: string; version: string; a2ui: unknown[] };
     assert.match(sc.dashboardId, /^m:[0-9a-f]{32}$/);
     assert.equal(sc.a2ui.length, 1);
 
-    const same = await client.callTool({ name: "getmatch_feed_dashboard", arguments: { dashboard_id: sc.dashboardId, since_version: sc.version } });
+    const same = await client.callTool({ name: "jobfeed_feed_dashboard", arguments: { dashboard_id: sc.dashboardId, since_version: sc.version } });
     assert.equal((same.structuredContent as { unchanged?: boolean }).unchanged, true);
 
-    const edited = await client.callTool({ name: "getmatch_edit_dashboard", arguments: { dashboard_id: sc.dashboardId, command: "/filter stack:Go" } });
+    const edited = await client.callTool({ name: "jobfeed_edit_dashboard", arguments: { dashboard_id: sc.dashboardId, command: "/filter stack:Go" } });
     assert.ok(!edited.isError);
     assert.notEqual((edited.structuredContent as { version: string }).version, sc.version);
 
-    const bad = await client.callTool({ name: "getmatch_edit_dashboard", arguments: { dashboard_id: sc.dashboardId, surface: { components: [{ id: "root", component: "Iframe" }], ui: {} } } });
+    const bad = await client.callTool({ name: "jobfeed_edit_dashboard", arguments: { dashboard_id: sc.dashboardId, surface: { components: [{ id: "root", component: "Iframe" }], ui: {} } } });
     assert.equal(bad.isError, true);
-    const share = await client.callTool({ name: "getmatch_edit_dashboard", arguments: { dashboard_id: sc.dashboardId, command: "/share" } });
+    const share = await client.callTool({ name: "jobfeed_edit_dashboard", arguments: { dashboard_id: sc.dashboardId, command: "/share" } });
     assert.equal(share.isError, true);
   } finally {
     await client.close();
@@ -134,7 +134,7 @@ test("the page's MCP App mode edits a minted view dashboard and mirrors the user
   await client.connect(new StreamableHTTPClientTransport(new URL(base + "/mcp")));
   try {
     const show = async (id?: string) =>
-      ((await client.callTool({ name: "getmatch_feed_dashboard", arguments: id ? { dashboard_id: id } : {} })).structuredContent as {
+      ((await client.callTool({ name: "jobfeed_feed_dashboard", arguments: id ? { dashboard_id: id } : {} })).structuredContent as {
         dashboardId: string;
         surface: { ui: { sort?: string; style?: { scheme?: string } } };
       });

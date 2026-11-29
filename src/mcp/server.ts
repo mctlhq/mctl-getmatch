@@ -16,10 +16,11 @@ import { CATALOG_ID, catalogSummary, createSurfaceMessage, type Surface } from "
 import { SurfaceError, type SurfaceStore } from "../a2ui/surfaces.ts";
 import { HELP, isCommand, runCommand } from "../edit/commands.ts";
 import { feedData, feedSummary } from "../feed/data.ts";
+import { RESOURCE_DAYS, WHATS_NEW_URI, WhatsNewError, resourceIds, whatsNew, whatsNewText } from "../feed/whatsnew.ts";
 import type { FeedStore } from "../feed/store.ts";
 import { RateLimiter } from "../limits.ts";
 
-export const RESOURCE_URI = "ui://mctl-getmatch/dashboard.html";
+export const RESOURCE_URI = "ui://mctl-jobfeed/dashboard.html";
 
 export interface McpDeps {
   feed: FeedStore;
@@ -44,7 +45,7 @@ function dashboardResult(deps: McpDeps, key: string, note?: string) {
   const text = [
     note,
     feedSummary(snap),
-    `Dashboard id: ${key}. Change it with getmatch_edit_dashboard (a slash command such as "/filter stack:Go" or a complete A2UI v1.0 surface).`,
+    `Dashboard id: ${key}. Change it with jobfeed_edit_dashboard (a slash command such as "/filter stack:Go" or a complete A2UI v1.0 surface).`,
     `Same dashboard on the web: ${deps.publicUrl}`,
   ]
     .filter(Boolean)
@@ -72,17 +73,35 @@ function resolveKey(deps: McpDeps, id: string | undefined): { key: string; note?
 
 export function buildMcpServer(deps: McpDeps): McpServer {
   const server = new McpServer(
-    { name: "mctl-getmatch", version: deps.version },
+    { name: "mctl-jobfeed", version: deps.version },
     {
       instructions:
         "A live dashboard of IT vacancies from a public Telegram job feed, described in A2UI v1.0 and rendered as an MCP App. " +
-        "Call getmatch_feed_dashboard to show it. To change the layout, call getmatch_edit_dashboard with the dashboard id it returned.",
+        "Call jobfeed_feed_dashboard to show it. To change the layout, call jobfeed_edit_dashboard with the dashboard id it returned. " +
+        "For \"what is new for me\", call jobfeed_whats_new with the user's profile and a min_score. " +
+        `Clients on protocol 2026-07-28 can subscribe to ${WHATS_NEW_URI} (subscriptions/listen): it is updated when a new role is posted; ` +
+        "on that notification, call jobfeed_whats_new with the user's profile to decide whether to tell them. The server stores no profile.",
+      capabilities: { resources: { subscribe: true, listChanged: false } },
+    },
+  );
+
+  server.registerResource(
+    "new vacancies",
+    WHATS_NEW_URI,
+    {
+      title: `Job feed: roles posted in the last ${RESOURCE_DAYS} days`,
+      description: `Roles posted in the last ${RESOURCE_DAYS} days, newest first, as JSON. Subscribe to be told when a new one is posted.`,
+      mimeType: "application/json",
+    },
+    async () => {
+      const r = whatsNew(deps.feed.get(), { days: RESOURCE_DAYS, limit: 50 });
+      return { contents: [{ uri: WHATS_NEW_URI, mimeType: "application/json", text: JSON.stringify(r) }] };
     },
   );
 
   registerAppResource(
     server,
-    "getmatch dashboard view",
+    "job feed dashboard view",
     RESOURCE_URI,
     { description: "Renders the A2UI v1.0 dashboard surface.", mimeType: RESOURCE_MIME_TYPE },
     async () => ({
@@ -100,11 +119,11 @@ export function buildMcpServer(deps: McpDeps): McpServer {
 
   registerAppTool(
     server,
-    "getmatch_feed_dashboard",
+    "jobfeed_feed_dashboard",
     {
-      title: "Show the getmatch job feed dashboard",
+      title: "Show the IT job feed dashboard",
       description:
-        "Shows IT vacancies from the getmatch Telegram job bot as a live dashboard (KPIs, salary histogram, stack and location charts, vacancy cards). " +
+        "Shows IT vacancies from the public @g_jobbot Telegram job bot as a live dashboard (KPIs, salary histogram, stack and location charts, vacancy cards). " +
         "Figures and charts cover the last 12 months; the list shows roles posted in the last 30 days, newest first, with older ones behind a toggle. " +
         "Pass dashboard_id to reopen an earlier dashboard. since_version lets the view poll cheaply.",
       inputSchema: z.object({
@@ -126,9 +145,9 @@ export function buildMcpServer(deps: McpDeps): McpServer {
   );
 
   server.registerTool(
-    "getmatch_match_vacancies",
+    "jobfeed_match_vacancies",
     {
-      title: "Match a candidate profile to the getmatch vacancies",
+      title: "Match a candidate profile to the job feed vacancies",
       description:
         "Ranks the vacancies posted in the last 12 months (and not past a stated deadline) against a candidate profile: a pasted resume, or just skills, grade and wishes " +
         "(e.g. \"Senior Go, Kubernetes, Kafka, 7 years, relocation, from 6000 EUR, English B2\"). " +
@@ -147,19 +166,71 @@ export function buildMcpServer(deps: McpDeps): McpServer {
     },
   );
 
+  server.registerTool(
+    "jobfeed_whats_new",
+    {
+      title: "What is new in the IT job feed",
+      description:
+        "Lists the roles posted after a moment (default: the last 7 days; at most 90), newest first, leaving out roles past a stated deadline. " +
+        "Give a profile (resume text or \"Go, Kubernetes, senior, from 6000 EUR, relocation\") to score each new role and keep only those at min_score or above, best first. " +
+        "Scores are the same as jobfeed_match_vacancies. Use it for \"what is new for me this week\", or after a notification on " + WHATS_NEW_URI + ". " +
+        "The profile is not stored or logged. If the feed cannot be read the answer says so; that is not \"nothing new\".",
+      inputSchema: z.object({
+        since: z.string().max(40).optional().describe("ISO date or date-time, e.g. 2026-11-22. Overrides days."),
+        days: z.number().min(0).max(90).optional().describe("How many days back to look when since is not given (default 7)."),
+        profile: z.string().min(2).max(8000).optional().describe("Resume text or a short description of skills and wishes."),
+        min_score: z.number().int().min(0).max(100).optional().describe("With a profile: only roles scoring at least this (0-100). Default: any role sharing a skill."),
+        limit: z.number().int().min(1).max(50).optional().describe("How many roles to return (default 20)."),
+      }),
+      annotations: { readOnlyHint: true, openWorldHint: false, idempotentHint: true },
+    },
+    async ({ since, days, profile, min_score, limit }) => {
+      try {
+        const r = whatsNew(deps.feed.get(), { since, days, profile, minScore: min_score, limit });
+        return { content: [{ type: "text" as const, text: whatsNewText(r, deps.publicUrl) }], structuredContent: r as unknown as Record<string, unknown> };
+      } catch (err) {
+        if (err instanceof WhatsNewError) return { content: [{ type: "text" as const, text: err.message }], isError: true };
+        throw err;
+      }
+    },
+  );
+
+  server.registerPrompt(
+    "whats_new_for_me",
+    {
+      title: "What is new for me in the job feed",
+      description: "Asks for the roles posted recently that fit a profile.",
+      argsSchema: z.object({
+        profile: z.string().max(2000).describe("Skills, grade and wishes, e.g. Senior Go, Kubernetes, from 6000 EUR, relocation"),
+        days: z.string().max(3).optional().describe("How many days back (default 7)"),
+      }),
+    },
+    ({ profile, days }) => ({
+      messages: [
+        {
+          role: "user" as const,
+          content: {
+            type: "text" as const,
+            text: `Use jobfeed_whats_new with days=${Number(days) > 0 ? Math.min(Number(days), 90) : 7}, min_score=60 and this profile, then tell me which new roles fit and why:\n\n${profile}`,
+          },
+        },
+      ],
+    }),
+  );
+
   registerAppTool(
     server,
-    "getmatch_edit_dashboard",
+    "jobfeed_edit_dashboard",
     {
-      title: "Change the getmatch dashboard",
+      title: "Change the job feed dashboard",
       description:
         "Changes one dashboard. Give exactly one of: command (a slash command) or surface (the complete new A2UI v1.0 surface: {components, ui}).\n\n" +
         "Slash commands:\n" + HELP + "\n\n" +
         "Surface: A2UI v1.0 flat component list, exactly one component with id \"root\", children by id, ids lowercase with underscores. " +
-        "ui = {sort: date|salary, filters: {...}, style: {scheme: light|dark|auto, accent, density}}. Start from the surface returned by getmatch_feed_dashboard and make the smallest change.\n\n" +
+        "ui = {sort: date|salary, filters: {...}, style: {scheme: light|dark|auto, accent, density}}. Start from the surface returned by jobfeed_feed_dashboard and make the smallest change.\n\n" +
         catalogSummary(),
       inputSchema: z.object({
-        dashboard_id: z.string().max(40).describe("The id returned by getmatch_feed_dashboard."),
+        dashboard_id: z.string().max(40).describe("The id returned by jobfeed_feed_dashboard."),
         command: z.string().max(200).optional(),
         surface: z.record(z.string(), z.unknown()).optional(),
       }),
@@ -206,10 +277,35 @@ export function buildMcpServer(deps: McpDeps): McpServer {
   return server;
 }
 
+/**
+ * Tells subscribers of WHATS_NEW_URI when a role appears in it. Only a role id
+ * not seen in the previous readable snapshot counts: refreshes that change
+ * nothing, roles ageing out, and an unreadable feed send nothing.
+ */
+export function watchNewRoles(feed: FeedStore, notify: (uri: string) => void, now: () => number = Date.now): () => void {
+  let known = resourceIds(feed.get(), now());
+  return feed.onChange((snap) => {
+    const ids = resourceIds(snap, now());
+    if (!ids) return; // could not read: keep the last known set, say nothing
+    const appeared = known !== null && [...ids].some((id) => !known!.has(id));
+    known = ids;
+    if (appeared) notify(WHATS_NEW_URI);
+  });
+}
+
 export function mcpNodeHandler(deps: McpDeps) {
-  return toNodeHandler(
-    createMcpHandler(() => buildMcpServer(deps), {
-      onerror: (err) => console.error(JSON.stringify({ level: "warn", msg: "mcp request failed", error: err.message })),
-    }),
-  );
+  const handler = createMcpHandler(() => buildMcpServer(deps), {
+    onerror: (err) => console.error(JSON.stringify({ level: "warn", msg: "mcp request failed", error: err.message })),
+    maxSubscriptions: 256,
+  });
+  watchNewRoles(deps.feed, (uri) => {
+    // A push problem must not look like a failed feed refresh or skip other listeners.
+    try {
+      handler.notify.resourceUpdated(uri);
+      console.log(JSON.stringify({ level: "info", msg: "new roles: subscribers notified", uri }));
+    } catch (err) {
+      console.error(JSON.stringify({ level: "warn", msg: "new roles: notify failed", error: (err as Error).message }));
+    }
+  });
+  return toNodeHandler(handler);
 }

@@ -6,6 +6,8 @@
 export interface Config {
   port: number;
   publicUrl: string;
+  /** Old host names answered with a 308 to publicUrl (same path and query). */
+  redirectHosts: string[];
   production: boolean;
   feed: { mcpUrl: string; token: string | null; fixture: string | null; pollSeconds: number };
   google: { clientId: string; clientSecret: string } | null;
@@ -34,11 +36,15 @@ export function loadConfig(): Config {
   const nebiusKey = env("NEBIUS_API_KEY");
   const devLogin = !production && env("DEV_LOGIN") === "1";
   const sessionSecret = env("SESSION_SECRET");
+  const redirectHosts = (env("REDIRECT_HOSTS") ?? "").split(",").map((h) => h.trim().toLowerCase()).filter(Boolean);
+  // A redirect to itself would loop on every page while /healthz stays green: refuse to start instead.
+  if (redirectHosts.includes(new URL(publicUrl).hostname.toLowerCase())) throw new Error("REDIRECT_HOSTS must not contain the PUBLIC_URL host");
   if (production && !publicUrl.startsWith("https://")) throw new Error("PUBLIC_URL must be https in production");
   if ((clientId || devLogin) && !sessionSecret) throw new Error("SESSION_SECRET is required when sign-in is enabled");
   return {
     port: Number(env("PORT") ?? 8080),
     publicUrl,
+    redirectHosts,
     production,
     feed: {
       mcpUrl: env("TG_MCP_URL") ?? "https://tg.mctl.ai/mcp",

@@ -166,6 +166,12 @@ export function isOpen(v: Pick<Vacancy, "date" | "deadline">, now: number, days 
 }
 
 export function rank(all: Vacancy[], text: string, limit = 10, now = Date.now()): MatchResult {
+  const r = scoreAll(all, text, now);
+  return { ...r, matches: r.matches.slice(0, Math.max(1, Math.min(limit, 25))) };
+}
+
+/** Every open role that shares a skill with the profile, best first. Scores are relative to all open roles. */
+export function scoreAll(all: Vacancy[], text: string, now = Date.now()): MatchResult {
   const vacancies = all.filter((v) => isOpen(v, now));
   const df = new Map<string, number>();
   for (const v of vacancies) for (const s of new Set(v.stack.map((x) => x.toLowerCase()))) df.set(s, (df.get(s) ?? 0) + 1);
@@ -237,7 +243,7 @@ export function rank(all: Vacancy[], text: string, limit = 10, now = Date.now())
     });
   }
   matches.sort((a, b) => b.score - a.score || (a.date < b.date ? 1 : a.date > b.date ? -1 : 0) || b.id - a.id);
-  return { profile, matches: matches.slice(0, Math.max(1, Math.min(limit, 25))), considered: all.length, open: vacancies.length, windowDays: RANK_WINDOW_DAYS };
+  return { profile, matches, considered: all.length, open: vacancies.length, windowDays: RANK_WINDOW_DAYS };
 }
 
 /** Plain-text answer for chat hosts and logs-free API callers. */

@@ -1,10 +1,10 @@
-// A2UI v1.0 renderer for the getmatch dashboard catalog.
+// A2UI v1.0 renderer for the job feed dashboard catalog.
 // Shared by the site and the MCP App view. No dependencies, no network access.
 // Every value from the data model is set with textContent; nothing becomes markup.
 (function () {
   "use strict";
 
-  const CATALOG_ID = "https://getmatch.mctl.ai/a2ui/v1/catalog.json";
+  const CATALOG_ID = "https://gm.mctl.ai/a2ui/v1/catalog.json";
   const SERIES = 3; // categorical slots that validate all-pairs in both schemes
   // Freshness, by the newest post of a role. The list shows "current" roles and
   // keeps the rest one click away; metrics and charts describe the last year.

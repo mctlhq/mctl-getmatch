@@ -12,7 +12,7 @@
 // know. The renderer sets text with textContent only.
 
 export const A2UI_VERSION = "1.0";
-export const CATALOG_ID = "https://getmatch.mctl.ai/a2ui/v1/catalog.json";
+export const CATALOG_ID = "https://gm.mctl.ai/a2ui/v1/catalog.json";
 
 export const DATASETS = [
   "byStack", "byLocation", "byCompany", "byFormat", "byCurrency", "byMonth", "byEnglish", "bySeniority",
@@ -511,7 +511,7 @@ export function catalogDocument(): Record<string, unknown> {
     $schema: "https://json-schema.org/draft/2020-12/schema",
     $id: CATALOG_ID,
     protocolVersion: A2UI_VERSION,
-    title: "getmatch feed dashboard",
+    title: "IT job feed dashboard",
     description: "Read-only dashboard components over a parsed job feed. No inputs, links, images or HTML.",
     catalogId: CATALOG_ID,
     instructions:

@@ -7,13 +7,16 @@ import type { FeedSnapshot } from "./store.ts";
 export const FX_EUR: Record<string, number> = { EUR: 1, USD: 0.86, RUB: 0.011 };
 
 const MAX_VACANCIES = 400;
+/** Vacancy texts leave the server as short excerpts; the full post stays in the bot. */
+export const EXCERPT_TASKS = 200;
+export const EXCERPT_ABOUT = 160;
 const clip = (s: string, n: number) => (s.length > n ? s.slice(0, n - 1) + "…" : s);
 
 export function feedData(s: FeedSnapshot): FeedData {
   const vacancies = [...s.vacancies]
     .sort((a, b) => (a.date < b.date ? 1 : -1))
     .slice(0, MAX_VACANCIES)
-    .map((v) => ({ ...v, tasks: clip(v.tasks, 400), about: clip(v.about, 300) }));
+    .map((v) => ({ ...v, tasks: clip(v.tasks, EXCERPT_TASKS), about: clip(v.about, EXCERPT_ABOUT) }));
   return {
     feed: { source: s.source, status: s.status, fetchedAt: s.fetchedAt, otherPosts: { ...s.otherPosts } },
     vacancies,
