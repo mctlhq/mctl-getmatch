@@ -507,6 +507,37 @@ export function createApp(deps: AppDeps) {
     return json(res, 200, { ...rank(snap.vacancies, profile, 10), feed: { status: snap.status, fetchedAt: snap.fetchedAt } });
   }
 
+  const rpcMethod = new WeakMap<IncomingMessage, string | null>();
+  const viewPolls = new WeakSet<IncomingMessage>();
+  /**
+   * How MCP clients connect: every /mcp call and every OAuth discovery probe, with
+   * method, path, status, the JSON-RPC method and the client's User-Agent. Never a
+   * body, a token or the query string; only whether an Authorization header came.
+   */
+  function logConnect(req: IncomingMessage, res: ServerResponse, path: string): void {
+    const t0 = Date.now();
+    // "close" fires for finished and aborted responses alike; a client that gives up
+    // mid-handshake is exactly what this log is for.
+    res.once("close", () => {
+      const aborted = !res.writableFinished;
+      if (viewPolls.has(req) && res.statusCode < 400 && !aborted) return; // the view's own polling would drown the rest
+      console.log(
+        JSON.stringify({
+          level: "info",
+          msg: "connect",
+          method: req.method,
+          path: path.slice(0, 120),
+          status: res.statusCode,
+          rpc: rpcMethod.get(req) ?? null,
+          auth: Boolean(req.headers.authorization),
+          ua: String(req.headers["user-agent"] ?? "").slice(0, 120),
+          ms: Date.now() - t0,
+          ...(aborted ? { aborted: true } : {}),
+        }),
+      );
+    });
+  }
+
   async function handleMcp(req: IncomingMessage, res: ServerResponse): Promise<void> {
     const ip = clientIp(req, config.trustCfConnectingIp);
     let parsed: unknown;
@@ -518,7 +549,11 @@ export function createApp(deps: AppDeps) {
         return json(res, 400, { jsonrpc: "2.0", id: null, error: { code: -32700, message: "Parse error" } });
       }
     }
-    const limiter = isViewPoll(parsed) ? mcpPollPerIp : mcpPerIp;
+    const m = (parsed as { method?: unknown } | undefined)?.method;
+    rpcMethod.set(req, Array.isArray(parsed) ? "batch" : typeof m === "string" ? m.slice(0, 60) : null);
+    const poll = isViewPoll(parsed);
+    if (poll) viewPolls.add(req);
+    const limiter = poll ? mcpPollPerIp : mcpPerIp;
     if (!limiter.take(ip)) return json(res, 429, { error: "rate limited" });
     await mcp(req, res, parsed);
   }
@@ -526,6 +561,7 @@ export function createApp(deps: AppDeps) {
   return async function handler(req: IncomingMessage, res: ServerResponse): Promise<void> {
     const url = new URL(req.url ?? "/", "http://localhost");
     const path = url.pathname;
+    if (isConnectPath(path)) logConnect(req, res, path);
     const host = (req.headers.host ?? "").toLowerCase().replace(/:\d+$/, "");
     if (config.redirectHosts.includes(host) && path !== "/healthz") {
       // The site moved; 308 keeps the method, so MCP clients that follow redirects keep working.
@@ -620,4 +656,11 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   };
   process.on("SIGTERM", stop);
   process.on("SIGINT", stop);
+}
+
+const CONNECT_PATHS = /^\/(mcp$|\.well-known\/|register$|authorize$|token$|oauth\/)/;
+
+/** Paths an MCP client touches while connecting (and the OAuth probes it may make first). */
+export function isConnectPath(path: string): boolean {
+  return CONNECT_PATHS.test(path);
 }
