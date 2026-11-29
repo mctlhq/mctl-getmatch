@@ -12,6 +12,7 @@ import { suggestions, suggestionsText } from "../feed/suggest.ts";
 import { matchText, rank } from "../match/rank.ts";
 import { McpServer, ProtocolError, ResourceTemplate, createMcpHandler } from "@modelcontextprotocol/server";
 import { toNodeHandler } from "@modelcontextprotocol/node";
+import { COVERAGE } from "./coverage.ts";
 import { registerAppResource, registerAppTool, RESOURCE_MIME_TYPE } from "@modelcontextprotocol/ext-apps/server";
 import * as z from "zod/v4";
 import { CATALOG_ID, catalogSummary, createSurfaceMessage, type Surface } from "../a2ui/catalog.ts";
@@ -70,6 +71,7 @@ function dashboardResult(deps: McpDeps, key: string, note?: string) {
   const text = [
     note,
     feedSummary(snap),
+    COVERAGE,
     Object.keys(filters).length ? `Saved filters on this dashboard: ${JSON.stringify(filters)} (clear with command "/filter clear").` : null,
     suggestionsText(suggest),
     `Dashboard id: ${key}. Change it with jobfeed_edit_dashboard (a slash command such as "/filter stack:Go" or a complete A2UI v1.0 surface).`,
@@ -86,6 +88,7 @@ function dashboardResult(deps: McpDeps, key: string, note?: string) {
       surface: { components: surface.components, ui: surface.ui },
       a2ui: [createSurfaceMessage(surface, feedData(snap))],
       suggestions: suggest,
+      coverage: COVERAGE,
     },
   };
 }
@@ -146,7 +149,8 @@ export function buildMcpServer(deps: McpDeps): McpServer {
         `Clients on protocol 2026-07-28 can subscribe to ${WHATS_NEW_URI} (subscriptions/listen): it is updated when a new role is posted; ` +
         "on that notification, call jobfeed_whats_new with the user's profile to decide whether to tell them. " +
         "Clients with MCP Events can subscribe to vacancy.posted (webhook) with filters such as stack, location or minSalaryEUR, and get each new matching role as it is posted. " +
-        "The server stores no profile.",
+        "The server stores no profile. " +
+        COVERAGE,
       capabilities: {
         resources: { subscribe: true, listChanged: false },
         // MCP Events, advertised both ways: SEP-3415 reads the extension, ChatGPT (OpenAI's
@@ -167,7 +171,7 @@ export function buildMcpServer(deps: McpDeps): McpServer {
     },
     async () => {
       const r = whatsNew(deps.feed.get(), { days: RESOURCE_DAYS, limit: 50 });
-      return { contents: [{ uri: WHATS_NEW_URI, mimeType: "application/json", text: JSON.stringify(r) }] };
+      return { contents: [{ uri: WHATS_NEW_URI, mimeType: "application/json", text: JSON.stringify({ ...r, coverage: COVERAGE }) }] };
     },
   );
 
@@ -244,7 +248,7 @@ export function buildMcpServer(deps: McpDeps): McpServer {
     withLog("jobfeed_match_vacancies", ({ profile, limit }: { profile: string; limit?: number }) => {
       const snap = deps.feed.get();
       const r = { ...rank(snap.vacancies, profile, limit ?? 10), feed: { status: snap.status, fetchedAt: snap.fetchedAt } };
-      return { content: [{ type: "text" as const, text: matchText(r) }], structuredContent: r as unknown as Record<string, unknown> };
+      return { content: [{ type: "text" as const, text: `${matchText(r)}\n${COVERAGE}` }], structuredContent: { ...r, coverage: COVERAGE } as Record<string, unknown> };
     }, (a, r) => {
       const sc = r.structuredContent as { matches?: unknown[]; feed?: { status?: string } };
       return { profileChars: a.profile.length, limit: a.limit ?? 10, results: sc.matches?.length ?? 0, feed: sc.feed?.status };
@@ -272,7 +276,7 @@ export function buildMcpServer(deps: McpDeps): McpServer {
     withLog("jobfeed_whats_new", ({ since, days, profile, min_score, limit }: { since?: string; days?: number; profile?: string; min_score?: number; limit?: number }) => {
       try {
         const r = whatsNew(deps.feed.get(), { since, days, profile, minScore: min_score, limit });
-        return { content: [{ type: "text" as const, text: whatsNewText(r, deps.publicUrl) }], structuredContent: r as unknown as Record<string, unknown> };
+        return { content: [{ type: "text" as const, text: `${whatsNewText(r, deps.publicUrl)}\n${COVERAGE}` }], structuredContent: { ...r, coverage: COVERAGE } as Record<string, unknown> };
       } catch (err) {
         if (err instanceof WhatsNewError) return { content: [{ type: "text" as const, text: err.message }], isError: true };
         throw err;
