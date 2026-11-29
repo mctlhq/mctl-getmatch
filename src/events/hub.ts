@@ -54,6 +54,7 @@ const FAILURES_PER_HOUR = 200;
 const INFLIGHT_PER_SITE = 5;
 /** A host that has verified before gets a higher failure cap, never none: trust is per exact host, so a shared suffix (vercel.app, co.uk) is not trusted as a whole. */
 const FAILURES_PER_KNOWN_HOST_PER_HOUR = 100;
+const MAX_TRUSTED_HOSTS = 2_000;
 const RETRY_DELAYS = [30_000, 2 * 60_000, 10 * 60_000, HOUR];
 
 export class EventsError extends Error {
@@ -294,7 +295,7 @@ export class EventsHub {
       for (const sub of s.subscriptions ?? []) {
         if (sub.refreshBefore <= now) continue;
         this.subs.set(sub.id, sub);
-        this.goodHosts.add(new URL(sub.url).host);
+        this.trustHost(new URL(sub.url).host);
       }
       this.seen = Array.isArray(s.seen) ? new Set(s.seen) : null;
     } catch (err) {
@@ -381,7 +382,7 @@ export class EventsHub {
         throw new EventsError(dialect === "sep" ? CALLBACK_ERROR_SEP : CALLBACK_ERROR_OPENAI, "callback verification failed", { reason: failure });
       }
     }
-    if (!existing || existing.secret !== secret) this.goodHosts.add(url.host);
+    if (!existing || existing.secret !== secret) this.trustHost(url.host);
     // Checked again: other subscribes may have completed while this one was verifying.
     if (!this.subs.has(id)) this.checkCaps(url);
     const ttlRaw = params.ttlMs;
@@ -430,6 +431,13 @@ export class EventsHub {
     this.inflight.set(site, inflight + 1);
     this.globalInflight++;
     return true;
+  }
+
+  /** Bounded: the oldest trusted host goes first (Set keeps insertion order). */
+  private trustHost(host: string): void {
+    this.goodHosts.delete(host);
+    this.goodHosts.add(host);
+    if (this.goodHosts.size > MAX_TRUSTED_HOSTS) this.goodHosts.delete(this.goodHosts.values().next().value!);
   }
 
   private release(site: string): void {
