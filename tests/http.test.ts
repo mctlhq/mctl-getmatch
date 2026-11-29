@@ -109,6 +109,10 @@ test("MCP: tools take no peer, render the ui:// view and apply edits", async () 
     assert.equal(res.contents[0]?.mimeType, "text/html;profile=mcp-app");
     const legacy = await client.readResource({ uri: "ui://mctl-jobfeed/dashboard.html" });
     assert.equal((legacy.contents[0] as { text: string }).text, (res.contents[0] as { text: string }).text, "an old chat's URI serves the current view");
+    const stale = await client.readResource({ uri: "ui://mctl-jobfeed/dashboard-0123456789ab.html" });
+    assert.equal(stale.contents[0]?.uri, "ui://mctl-jobfeed/dashboard-0123456789ab.html");
+    assert.equal(stale.contents[0]?.mimeType, "text/html;profile=mcp-app");
+    assert.equal((stale.contents[0] as { text: string }).text, (res.contents[0] as { text: string }).text, "an earlier hashed URI serves the current view");
 
     const shown = await client.callTool({ name: "jobfeed_feed_dashboard", arguments: {} });
     const sc = shown.structuredContent as { dashboardId: string; version: string; a2ui: unknown[] };

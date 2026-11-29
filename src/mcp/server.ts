@@ -10,7 +10,7 @@
 import { createHash } from "node:crypto";
 import { suggestions, suggestionsText } from "../feed/suggest.ts";
 import { matchText, rank } from "../match/rank.ts";
-import { McpServer, createMcpHandler } from "@modelcontextprotocol/server";
+import { McpServer, ResourceTemplate, createMcpHandler } from "@modelcontextprotocol/server";
 import { toNodeHandler } from "@modelcontextprotocol/node";
 import { registerAppResource, registerAppTool, RESOURCE_MIME_TYPE } from "@modelcontextprotocol/ext-apps/server";
 import * as z from "zod/v4";
@@ -30,8 +30,11 @@ export const LEGACY_RESOURCE_URI = "ui://mctl-jobfeed/dashboard.html";
  * (ChatGPT kept rendering an old view after a deploy), so a changed view must be
  * a new URI; an unchanged one keeps its URI and its cache.
  */
+let viewUriCache: { html: string; uri: string } | null = null;
 export function viewUri(html: string): string {
-  return `ui://mctl-jobfeed/dashboard-${createHash("sha256").update(html).digest("hex").slice(0, 12)}.html`;
+  // buildMcpServer runs per request; the HTML is built once, so hash it once.
+  if (viewUriCache?.html !== html) viewUriCache = { html, uri: `ui://mctl-jobfeed/dashboard-${createHash("sha256").update(html).digest("hex").slice(0, 12)}.html` };
+  return viewUriCache.uri;
 }
 
 export interface McpDeps {
@@ -152,22 +155,27 @@ export function buildMcpServer(deps: McpDeps): McpServer {
     },
   );
 
-  for (const [name, uri] of [["job feed dashboard view", VIEW_URI], ["job feed dashboard view (legacy URI)", LEGACY_RESOURCE_URI]] as const) registerAppResource(
-    server,
-    name,
-    uri,
+  const viewContents = (uri: string) => ({
+    contents: [
+      {
+        uri,
+        mimeType: RESOURCE_MIME_TYPE,
+        text: deps.appHtml(),
+        // Self-contained: no external scripts, styles, images or connections.
+        _meta: { ui: { csp: { connectDomains: [], resourceDomains: [] }, prefersBorder: true } },
+      },
+    ],
+  });
+  for (const [name, uri] of [["job feed dashboard view", VIEW_URI], ["job feed dashboard view (legacy URI)", LEGACY_RESOURCE_URI]] as const) {
+    registerAppResource(server, name, uri, { description: "Renders the A2UI v1.0 dashboard surface.", mimeType: RESOURCE_MIME_TYPE }, async () => viewContents(uri));
+  }
+  // Any earlier hashed URI (a chat from before the last view change, or a read that
+  // lands on another pod mid-rollout) gets the current view rather than "not found".
+  server.registerResource(
+    "job feed dashboard view (earlier versions)",
+    new ResourceTemplate("ui://mctl-jobfeed/dashboard-{hash}.html", { list: undefined }),
     { description: "Renders the A2UI v1.0 dashboard surface.", mimeType: RESOURCE_MIME_TYPE },
-    async () => ({
-      contents: [
-        {
-          uri,
-          mimeType: RESOURCE_MIME_TYPE,
-          text: deps.appHtml(),
-          // Self-contained: no external scripts, styles, images or connections.
-          _meta: { ui: { csp: { connectDomains: [], resourceDomains: [] }, prefersBorder: true } },
-        },
-      ],
-    }),
+    async (uri) => viewContents(uri.href),
   );
 
   registerAppTool(

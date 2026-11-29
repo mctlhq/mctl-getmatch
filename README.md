@@ -11,7 +11,7 @@ One A2UI v1.0 surface, rendered in two places:
   free text goes to Claude with one tool, `apply_surface`, and never sees feed text.
 - **An MCP App.** `https://gm.mctl.ai/mcp` (public, no auth) exposes
   `jobfeed_feed_dashboard` and `jobfeed_edit_dashboard`, both linked to
-  `ui://mctl-jobfeed/dashboard.html` (MCP Apps spec 2026-01-26). In Claude or
+  `ui://mctl-jobfeed/dashboard-<hash>.html` (MCP Apps spec 2026-01-26; the hash of the view HTML, so hosts that cache by URI fetch a changed view; earlier URIs still resolve). In Claude or
   ChatGPT the host model is the editor. The site's "Inside an MCP client" tab is
   a minimal host shim that shows the same view without installing anything.
 - **What is new, pulled or pushed.** `jobfeed_whats_new {since|days, profile?,
