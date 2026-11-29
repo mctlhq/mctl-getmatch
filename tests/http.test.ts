@@ -14,6 +14,8 @@ let base = "";
 before(async () => {
   process.env.SESSION_SECRET = "test-secret-test-secret-test-secret-00";
   process.env.DEV_LOGIN = "1";
+  // The dev-login user is the admin, so /share reaches the view-id guard.
+  process.env.ADMIN_GOOGLE_SUB = "dev";
   const feed = new FeedStore(new ScriptedSource([fixturePosts()]), "@g_jobbot", 1);
   await feed.refresh();
   server = createServer();
@@ -111,6 +113,48 @@ test("MCP: tools take no peer, render the ui:// view and apply edits", async () 
     assert.equal(bad.isError, true);
     const share = await client.callTool({ name: "getmatch_edit_dashboard", arguments: { dashboard_id: sc.dashboardId, command: "/share" } });
     assert.equal(share.isError, true);
+  } finally {
+    await client.close();
+  }
+});
+
+test("the page's MCP App mode edits a minted view dashboard and mirrors the user's layout", async () => {
+  const login = await fetch(base + "/auth/dev-login", { redirect: "manual" });
+  const cookie = (login.headers.getSetCookie() ?? []).map((c) => c.split(";")[0]).join("; ");
+  const post = (payload: object) =>
+    fetch(base + "/api/edit", { method: "POST", headers: { "content-type": "application/json", origin: base, cookie }, body: JSON.stringify(payload) });
+
+  const client = new Client({ name: "test", version: "1.0.0" });
+  await client.connect(new StreamableHTTPClientTransport(new URL(base + "/mcp")));
+  try {
+    const show = async (id?: string) =>
+      ((await client.callTool({ name: "getmatch_feed_dashboard", arguments: id ? { dashboard_id: id } : {} })).structuredContent as {
+        dashboardId: string;
+        surface: { ui: { sort?: string; style?: { scheme?: string } } };
+      });
+    const id = (await show()).dashboardId;
+
+    // A made-up id is refused rather than silently creating or editing something.
+    assert.equal((await post({ input: "/sort salary", dashboard_id: "m:00000000000000000000000000000000" })).status, 404);
+    assert.equal((await post({ input: "/sort salary", dashboard_id: "u:someone" })).status, 404);
+
+    // Mirror copies the user's own layout onto the view's dashboard.
+    assert.equal((await post({ input: "/theme dark" })).status, 200);
+    assert.equal((await post({ mirror: true, dashboard_id: id })).status, 200);
+    assert.equal((await show(id)).surface.ui.style?.scheme, "dark");
+
+    // An edit with dashboard_id changes the view's dashboard, not the user's.
+    assert.equal((await post({ input: "/theme light", dashboard_id: id })).status, 200);
+    assert.equal((await show(id)).surface.ui.style?.scheme, "light");
+    assert.equal((await post({ mirror: true, dashboard_id: id })).status, 200);
+    assert.equal((await show(id)).surface.ui.style?.scheme, "dark", "the user's own layout stayed dark");
+
+    // /share publishes only the user's own layout, even for the admin.
+    assert.equal((await post({ input: "/theme light", dashboard_id: id })).status, 200);
+    const refused = await post({ input: "/share", dashboard_id: id });
+    assert.equal(refused.status, 400);
+    assert.match(((await refused.json()) as { error: string }).error, /embedded view/);
+    assert.notEqual((await show()).surface.ui.style?.scheme, "light", "the shared layout did not change");
   } finally {
     await client.close();
   }

@@ -50,10 +50,11 @@ export function stripWrapper(text: string): string {
   return text.replace(WRAPPER, "").trim();
 }
 
-// Spelling variants seen in the feed, mapped to one form.
+// Spelling variants seen in the feed, mapped to one form. web/renderer.js applies
+// the same map to location filters: change both together.
 const SPELLING: Array<[RegExp, string]> = [
-  [/Лимасол/g, "Лимассол"],
-  [/Объединенные Арабские Эмираты|Объединённые Арабские Эмираты/g, "ОАЭ"],
+  [/Лимасол/gi, "Лимассол"],
+  [/Объедин[её]нные Арабские Эмираты/gi, "ОАЭ"],
 ];
 
 export function fixSpelling(s: string): string {

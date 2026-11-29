@@ -32,7 +32,7 @@
 
   function mount(opts) {
     const { container, log, onNote, theme } = opts;
-    const state = { seq: 0, session: null, protocol: null, ready: false, lastResult: null };
+    const state = { seq: 0, session: null, protocol: null, ready: false, lastResult: null, dashboardId: null };
     const frame = document.createElement("iframe");
     frame.className = "frame";
     frame.title = "MCP App view: getmatch dashboard";
@@ -56,9 +56,19 @@
       const init = await rpc(state, "initialize", { protocolVersion: "2025-11-25", capabilities: {}, clientInfo: { name: "getmatch-host-shim", version: "0.1.0" } });
       state.protocol = init.protocolVersion;
       try { await fetch("/mcp", { method: "POST", headers: Object.assign({ "content-type": "application/json", accept: "application/json, text/event-stream", "mcp-protocol-version": state.protocol }, state.session ? { "mcp-session-id": state.session } : {}), body: JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" }) }); } catch (_) { /* optional */ }
-      return rpc(state, "tools/call", { name: "getmatch_feed_dashboard", arguments: {} });
+      const r = await rpc(state, "tools/call", { name: "getmatch_feed_dashboard", arguments: {} });
+      remember(r);
+      if (opts.onReady) await opts.onReady(state.dashboardId);
+      // onReady may have changed the dashboard (mirroring the user's layout).
+      return state.dashboardId ? rpc(state, "tools/call", { name: "getmatch_feed_dashboard", arguments: { dashboard_id: state.dashboardId } }) : r;
+    }
+    function remember(r) {
+      const sc = r && r.structuredContent;
+      if (sc && typeof sc.dashboardId === "string") state.dashboardId = sc.dashboardId;
     }
     const first = connect();
+    // Without this a failed connect leaves callers awaiting onReady forever.
+    first.catch((e) => { if (opts.onError) opts.onError(e); });
 
     window.addEventListener("message", async (ev) => {
       if (ev.source !== frame.contentWindow) return;
@@ -73,6 +83,7 @@
           try {
             const r = await first;
             state.lastResult = r;
+            state.ready = true;
             toView({ method: "ui/notifications/tool-input", params: { arguments: {} } });
             toView({ method: "ui/notifications/tool-result", params: r });
           } catch (e) { onNote && onNote(String(e.message || e), true); }
@@ -86,11 +97,13 @@
           try {
             const name = m.params && m.params.name;
             if (name !== "getmatch_feed_dashboard" && name !== "getmatch_edit_dashboard") throw new Error("unknown tool");
-            toView({ id: m.id, result: await rpc(state, "tools/call", m.params) });
+            const r = await rpc(state, "tools/call", m.params);
+            remember(r);
+            toView({ id: m.id, result: r });
           } catch (e) { toView({ id: m.id, error: { code: -32000, message: String(e.message || e) } }); }
           return;
         case "ui/message":
-          onNote && onNote("In Claude or ChatGPT this text goes to the chat, and the host model edits the dashboard with getmatch_edit_dashboard. This page has no chat; use a slash command here, or the prompt bar on the Dashboard tab.");
+          onNote && onNote("ui/message");
           if (m.id !== undefined) toView({ id: m.id, result: {} });
           return;
         case "ui/open-link":
@@ -104,7 +117,16 @@
     });
 
     return {
-      setTheme() { toView({ method: "ui/notifications/host-context-changed", params: context() }); },
+      /** Tell the view the theme or locale changed. */
+      contextChanged() { if (state.ready) toView({ method: "ui/notifications/host-context-changed", params: context() }); },
+      dashboardId: () => state.dashboardId || null,
+      /** Re-read the dashboard and push it to the view, as a host does after its model edits. */
+      async refresh() {
+        if (!state.ready || !state.dashboardId) return;
+        const r = await rpc(state, "tools/call", { name: "getmatch_feed_dashboard", arguments: { dashboard_id: state.dashboardId } });
+        state.lastResult = r;
+        toView({ method: "ui/notifications/tool-result", params: r });
+      },
       lastResult: () => state.lastResult,
     };
   }
