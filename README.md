@@ -43,10 +43,22 @@ Catalog: `/a2ui/v1/catalog.json`. Health: `/healthz`.
 | `SESSION_SECRET` | at least 32 characters; required when sign-in is on |
 | `ADMIN_GOOGLE_SUB` | may run `/share` (publish a layout as the shared default) |
 | `ADMIN_GOOGLE_EMAIL` | same, matched by verified Google email; the owner signs in at `/auth/login?admin=1`, which alone asks Google for the email (compared once, never stored; the session keeps only an HMAC of it, so changing the address revokes old admin sessions) |
-| `STATE_DIR` | directory (a volume) where the owner's published layout (`/share`) is saved, so it survives restarts and deploys; unset keeps it in memory |
+| `STATE_DIR` | directory (a volume) where the owner's published layout (`/share`) and the share links (`shares/<id>.json`) are saved, so they survive restarts and deploys; unset keeps them in memory |
 | `NEBIUS_API_KEY`, `NEBIUS_MODEL`, `NEBIUS_BASE_URL` | optional free-text editing through Nebius Token Factory (default model `openai/gpt-oss-120b`); used when set |
 | `ANTHROPIC_API_KEY`, `CLAUDE_MODEL` | optional free-text editing through Claude (default `claude-opus-5-5`), used when no Nebius key is set |
 | `POLL_INTERVAL_S` | feed poll interval, at least 30 (default 60) |
 | `FEED_FIXTURE`, `DEV_LOGIN` | development only; ignored in production |
 
-State (layouts, undo) is in memory and lost on restart.
+Personal layouts and undo are in memory and lost on restart.
+
+## Share links
+
+A signed-in visitor can snapshot their layout (`POST /api/shares`, or `/sharelink`)
+and get `/s/<id>`: anyone opens it read-only over the live feed, and "Make it
+mine" copies it into the viewer's own layout (`/undo` restores the old one).
+Each share stores the id (128 random bits), the validated surface, the author's
+Google `sub` and `createdAt`, nothing else. Limits: 64 KB per share, 20 per
+user per rolling 24 h (deleting does not refund), 2000 in total (new ones are
+refused, nothing is evicted). Only the author can `DELETE /api/shares/<id>`.
+An unknown or deleted id is a 404; a store that could not be read is a 503,
+never a 404.

@@ -8,9 +8,10 @@ import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 import { catalogDocument, createSurfaceMessage, feedMessages, transitionMessages, type Surface } from "./a2ui/catalog.ts";
 import { restoreShared, SharedLayoutFile } from "./a2ui/shared-file.ts";
+import { ShareStore, type ShareRecord } from "./a2ui/share-store.ts";
 import { SurfaceError, SurfaceStore } from "./a2ui/surfaces.ts";
 import { authorizeUrl, exchangeCode, GoogleAuthError, isAdminEmail } from "./auth/google.ts";
-import { Sessions, Signer, type Session } from "./auth/session.ts";
+import { safeNext, Sessions, Signer, type Session } from "./auth/session.ts";
 import { loadConfig, type Config } from "./config.ts";
 import { isCommand, runCommand } from "./edit/commands.ts";
 import { ClaudeEditor, EditError, type SurfaceEditor } from "./edit/llm.ts";
@@ -110,11 +111,18 @@ export interface AppDeps {
   sharedFile?: SharedLayoutFile | null;
   /** When the layout everyone sees was published (restored from disk at start). */
   sharedPublishedAt?: string | null;
+  /** Shareable read-only links (/s/<id>); defaults to an in-memory store. */
+  shares?: ShareStore;
 }
+
+const SHARE_PATH = /^\/s\/([^/]+)$/;
+const SHARE_API = /^\/api\/shares\/([^/]+)$/;
+const SHARE_COPY_API = /^\/api\/shares\/([^/]+)\/copy$/;
 
 export function createApp(deps: AppDeps) {
   const { config, feed, surfaces, editor } = deps;
   const sharedFile = deps.sharedFile ?? null;
+  const shares = deps.shares ?? new ShareStore(null);
   let sharedPublishedAt: string | null = deps.sharedPublishedAt ?? null;
   const publicOrigin = new URL(config.publicUrl).origin;
   const secure = config.publicUrl.startsWith("https://");
@@ -143,13 +151,22 @@ export function createApp(deps: AppDeps) {
     user: s ? { name: s.name, admin: isAdmin(s) } : null,
     // Only the admin learns the publishing state; visitors just see the layout.
     shared: isAdmin(s) ? { publishedAt: sharedPublishedAt, persistent: !!sharedFile } : undefined,
-    features: { login: loginEnabled, google: !!config.google, devLogin: config.devLogin, llm: !!editor },
+    features: { login: loginEnabled, google: !!config.google, devLogin: config.devLogin, llm: !!editor, shares: { persistent: shares.persistent } },
     feed: { source: FEED_PEER },
   });
 
-  function stream(req: IncomingMessage, res: ServerResponse): void {
+  async function stream(req: IncomingMessage, res: ServerResponse, url: URL): Promise<void> {
     const session = sessions?.get(req) ?? null;
     if (sseCount >= MAX_SSE) return json(res, 503, { error: "too many open streams" });
+    // ?share=<id>: the read-only view of a shared layout, over the live feed.
+    let share: ShareRecord | null = null;
+    const shareId = url.searchParams.get("share");
+    if (shareId !== null) {
+      const r = await readShare(shareId);
+      if (r.kind !== "ok") return json(res, r.status, r.body);
+      share = r.share;
+      if (sseCount >= MAX_SSE) return json(res, 503, { error: "too many open streams" });
+    }
     sseCount++;
     // Release the slot on close, attached before anything else can throw.
     let released = false;
@@ -168,13 +185,20 @@ export function createApp(deps: AppDeps) {
       "x-content-type-options": "nosniff",
     });
     const emit = (event: string, data: unknown) => res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
-    let current: Surface = surfaces.get(key);
-    emit("hello", me(session));
+    let current: Surface = share ? share.surface : surfaces.get(key);
+    emit("hello", share ? { ...me(session), share: shareMeta(share, session) } : me(session));
     emit("a2ui", [createSurfaceMessage(current, feedData(feed.get()))]);
-    const offSurface = surfaces.subscribe(key, (next) => {
-      emit("a2ui", transitionMessages(current, next, feedData(feed.get())));
-      current = next;
-    });
+    // A shared layout is a snapshot: it never follows anyone's edits, only the
+    // feed. Deleting it tells open views and closes their stream.
+    const offSurface = share
+      ? shares.onRemoved(share.id, () => {
+          emit("share-removed", { id: share!.id });
+          res.end();
+        })
+      : surfaces.subscribe(key, (next) => {
+          emit("a2ui", transitionMessages(current, next, feedData(feed.get())));
+          current = next;
+        });
     const offFeed = feed.onChange((snap) => emit("a2ui", feedMessages(current.surfaceId, feedData(snap))));
     const ping = setInterval(() => res.write(": ping\n\n"), 25_000);
     req.on("close", () => {
@@ -183,6 +207,113 @@ export function createApp(deps: AppDeps) {
       offSurface();
       offFeed();
     });
+  }
+
+  // ---- shareable layouts --------------------------------------------------------
+  const shareUrl = (id: string) => `${config.publicUrl}/s/${id}`;
+  const shareMeta = (s: ShareRecord, session: Session | null) => ({
+    id: s.id,
+    url: shareUrl(s.id),
+    createdAt: s.createdAt,
+    mine: !!session && session.sub === s.authorSub,
+    persistent: shares.persistent,
+  });
+  const SHARE_ERROR = "shared layouts could not be read right now; this does not mean the link was removed";
+
+  /** One read, three answers: the share, absent (404) or unknown (503). Never "absent" on a failed read. */
+  async function readShare(id: string): Promise<{ kind: "ok"; share: ShareRecord } | { kind: "absent" | "error"; status: number; body: object }> {
+    const r = await shares.get(id);
+    if (r.kind === "ok") return r;
+    if (r.kind === "absent") return { kind: "absent", status: 404, body: { error: "this shared layout does not exist or was removed", state: "absent" } };
+    console.error(JSON.stringify({ level: "error", msg: "shared layout read failed", error: r.message }));
+    return { kind: "error", status: 503, body: { error: SHARE_ERROR, state: "error" } };
+  }
+
+  /** Snapshots the session's own layout into a new link. */
+  async function createShare(session: Session): Promise<{ status: number; body: object }> {
+    const r = await shares.create(session.sub, surfaces.get(keyFor(session)));
+    switch (r.kind) {
+      case "ok":
+        console.log(JSON.stringify({ level: "info", msg: "shared layout created", id: r.share.id }));
+        return {
+          status: 201,
+          body: {
+            ok: true,
+            ...shareMeta(r.share, session),
+            message: `read-only link: ${shareUrl(r.share.id)}` + (shares.persistent ? "" : " (kept in memory only: a restart removes it)"),
+          },
+        };
+      case "invalid":
+        return { status: 422, body: { error: "invalid layout, nothing shared", problems: r.problems.slice(0, 10) } };
+      case "too-large":
+        return { status: 413, body: { error: `the layout is too large to share (${r.bytes} bytes, the limit is 64 KB)` } };
+      case "user-limit":
+        return { status: 429, body: { error: "20 shared links per day: try again tomorrow (deleting a link does not give one back)" } };
+      case "full":
+        return { status: 507, body: { error: "the demo holds as many shared links as it can; no new ones for now" } };
+      case "error":
+        console.error(JSON.stringify({ level: "error", msg: "shared layout not created", error: r.message }));
+        return { status: 503, body: { error: "the link could not be saved; nothing was shared" } };
+    }
+  }
+
+  const sameOrigin = (req: IncomingMessage) => req.headers.origin === publicOrigin;
+
+  async function sharesApi(req: IncomingMessage, res: ServerResponse, path: string): Promise<void> {
+    const session = sessions?.get(req) ?? null;
+    const copy = SHARE_COPY_API.exec(path);
+    const one = SHARE_API.exec(path);
+    // Read: anyone (the unguessable link is the capability).
+    if ((req.method === "GET" || req.method === "HEAD") && one) {
+      const r = await readShare(one[1]!);
+      return r.kind === "ok" ? json(res, 200, shareMeta(r.share, session)) : json(res, r.status, r.body);
+    }
+    if ((req.method === "GET" || req.method === "HEAD") && path === "/api/shares") {
+      if (!session) return json(res, 401, { error: "sign in to see your links" });
+      try {
+        return json(res, 200, { shares: shares.listBy(session.sub).map((x) => ({ ...x, url: shareUrl(x.id) })), persistent: shares.persistent });
+      } catch (err) {
+        console.error(JSON.stringify({ level: "error", msg: "shared layouts not listed", error: (err as Error).message }));
+        return json(res, 503, { error: SHARE_ERROR, state: "error" });
+      }
+    }
+    // Writes: the same CSRF rules as /api/edit (exact Origin; a JSON body on POST).
+    if (req.method !== "POST" && req.method !== "DELETE") return json(res, 405, { error: "method not allowed" });
+    if (!sameOrigin(req)) return json(res, 403, { error: "bad origin" });
+    if (req.method === "POST" && !String(req.headers["content-type"] ?? "").startsWith("application/json")) return json(res, 415, { error: "json only" });
+    if (!session) return json(res, 401, { error: "sign in to share or copy a layout" });
+    if (req.method === "POST" && path === "/api/shares") {
+      const r = await createShare(session);
+      return json(res, r.status, r.body);
+    }
+    if (req.method === "POST" && copy) {
+      if (!cmdPerUser.take(session.sub)) return json(res, 429, { error: "too many commands, slow down" });
+      const r = await readShare(copy[1]!);
+      if (r.kind !== "ok") return json(res, r.status, r.body);
+      try {
+        surfaces.set(keyFor(session), r.share.surface);
+      } catch (err) {
+        if (err instanceof SurfaceError) return json(res, 422, { error: "invalid layout, nothing changed", problems: err.problems.slice(0, 10) });
+        throw err;
+      }
+      return json(res, 200, { ok: true, message: "copied into your dashboard; /undo brings your previous layout back" });
+    }
+    if (req.method === "DELETE" && one) {
+      const r = await shares.delete(one[1]!, session.sub);
+      switch (r.kind) {
+        case "ok":
+          console.log(JSON.stringify({ level: "info", msg: "shared layout deleted", id: one[1] }));
+          return json(res, 200, { ok: true, message: "the link was removed" });
+        case "absent":
+          return json(res, 404, { error: "this shared layout does not exist or was removed", state: "absent" });
+        case "forbidden":
+          return json(res, 403, { error: "only the author can remove this link" });
+        case "error":
+          console.error(JSON.stringify({ level: "error", msg: "shared layout not deleted", error: r.message }));
+          return json(res, 503, { error: "the link could not be removed right now; it still works", state: "error" });
+      }
+    }
+    return json(res, 404, { error: "not found" });
   }
 
   async function edit(req: IncomingMessage, res: ServerResponse): Promise<void> {
@@ -230,6 +361,11 @@ export function createApp(deps: AppDeps) {
             return json(res, 400, { error: r.message });
           case "undo":
             return surfaces.undo(key) ? json(res, 200, { ok: true, message: "undone" }) : json(res, 400, { error: "nothing to undo" });
+          case "sharelink": {
+            if (target !== undefined) return json(res, 400, { error: "/sharelink shares your own layout, not an embedded view" });
+            const r = await createShare(session);
+            return json(res, r.status === 201 ? 200 : r.status, r.body);
+          }
           case "reset":
             surfaces.reset(key);
             return json(res, 200, { ok: true, message: "reset to the default layout" });
@@ -290,7 +426,7 @@ export function createApp(deps: AppDeps) {
         if (!config.google) return json(res, 404, { error: "Google sign-in is off" });
         // ?admin=1 is the owner's sign-in: it also asks for the email, to match ADMIN_GOOGLE_EMAIL.
         const admin = url.searchParams.get("admin") === "1" && !!config.adminEmail;
-        const { state, challenge } = sessions.beginLogin(res, admin);
+        const { state, challenge } = sessions.beginLogin(res, admin, safeNext(url.searchParams.get("next")));
         return redirect(authorizeUrl({ ...config.google, redirectUri: `${config.publicUrl}/auth/callback` }, state, challenge, admin));
       }
       case "/auth/callback": {
@@ -303,7 +439,7 @@ export function createApp(deps: AppDeps) {
           const who = await exchangeCode({ ...config.google, redirectUri: `${config.publicUrl}/auth/callback` }, code, login.verifier);
           const admin = login.admin && isAdminEmail(who.email, config.adminEmail);
           sessions.start(res, who.sub, who.name, admin ? who.email : null);
-          return redirect("/");
+          return redirect(login.next ?? "/");
         } catch (err) {
           if (!(err instanceof GoogleAuthError)) console.error(JSON.stringify({ level: "error", msg: "login failed", error: (err as Error).message }));
           return redirect("/?login=failed");
@@ -312,7 +448,7 @@ export function createApp(deps: AppDeps) {
       case "/auth/dev-login":
         if (!config.devLogin) return json(res, 404, { error: "not found" });
         sessions.start(res, "dev", "Developer");
-        return redirect("/");
+        return redirect(safeNext(url.searchParams.get("next")) ?? "/");
       case "/auth/logout":
         if (req.method !== "POST" || req.headers.origin !== publicOrigin) return json(res, 403, { error: "bad request" });
         sessions.end(res);
@@ -366,8 +502,17 @@ export function createApp(deps: AppDeps) {
       if (path.startsWith("/auth/")) return await auth(req, res, url);
       if (req.method === "POST" && path === "/api/edit") return await edit(req, res);
       if (req.method === "POST" && path === "/api/match") return await match(req, res);
+      if (path === "/api/shares" || path.startsWith("/api/shares/")) return await sharesApi(req, res, path);
       if (req.method !== "GET" && req.method !== "HEAD") return json(res, 405, { error: "method not allowed" });
       if (path === "/" || path === "/index.html") return send(res, 200, indexHtml, "text/html; charset=utf-8", { "content-security-policy": SITE_CSP });
+      // A shared layout: the normal page, read-only. The status matches what the
+      // page will say: 404 removed or unknown, 503 when the store could not be
+      // read (never a 404 for that).
+      const sharePage = SHARE_PATH.exec(path);
+      if (sharePage) {
+        const r = await readShare(sharePage[1]!);
+        return send(res, r.kind === "ok" ? 200 : r.status, indexHtml, "text/html; charset=utf-8", { "content-security-policy": SITE_CSP });
+      }
       // Readiness does not depend on the feed: an unreadable feed is shown as
       // unavailable on the page, which is the honest answer, not a reason to
       // take the pod out of the Service.
@@ -376,7 +521,7 @@ export function createApp(deps: AppDeps) {
         const s = feed.get();
         return json(res, 200, { ok: true, version: VERSION, feed: { status: s.status, fetchedAt: s.fetchedAt, lastAttemptAt: s.lastAttemptAt } });
       }
-      if (path === "/api/stream") return stream(req, res);
+      if (path === "/api/stream") return await stream(req, res, url);
       if (path === "/api/me") return json(res, 200, me(sessions?.get(req) ?? null));
       if (path === "/mcp-app.html") return send(res, 200, appHtml, "text/html; charset=utf-8", { "content-security-policy": APP_CSP });
       if (path === "/a2ui/v1/catalog.json") {
@@ -412,6 +557,9 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   const surfaces = new SurfaceStore();
   const sharedFile = config.stateDir ? new SharedLayoutFile(config.stateDir) : null;
   const sharedPublishedAt = sharedFile ? await restoreShared(sharedFile, surfaces) : null;
+  const shares = new ShareStore(config.stateDir);
+  const shareCount = await shares.load();
+  console.log(JSON.stringify({ level: "info", msg: "shared links loaded", count: shareCount, persistent: shares.persistent, available: shares.error === null }));
   if (sharedPublishedAt) console.log(JSON.stringify({ level: "info", msg: "shared layout restored", publishedAt: sharedPublishedAt }));
   // Nebius first when both are configured: the demo runs on it, Claude is the fallback option.
   const editor: SurfaceEditor | null = config.nebius
@@ -419,7 +567,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
     : config.anthropic
       ? new ClaudeEditor(config.anthropic.apiKey, config.anthropic.model)
       : null;
-  const server = createServer(createApp({ config, feed, surfaces, editor, sharedFile, sharedPublishedAt }));
+  const server = createServer(createApp({ config, feed, surfaces, editor, sharedFile, sharedPublishedAt, shares }));
   server.requestTimeout = 120_000;
   feed.start(config.feed.pollSeconds * 1000);
   server.listen(config.port, () => {

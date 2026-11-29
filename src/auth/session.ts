@@ -80,6 +80,14 @@ function appendCookie(res: ServerResponse, c: string): void {
   res.setHeader("set-cookie", [...list, c]);
 }
 
+/**
+ * Where to land after sign-in: only a shared-layout page, so a crafted
+ * ?next= can never become an open redirect. Anything else means "/".
+ */
+export function safeNext(v: unknown): string | null {
+  return typeof v === "string" && /^\/s\/[A-Za-z0-9_-]{22}$/.test(v) ? v : null;
+}
+
 export class Sessions {
   private readonly signer: Signer;
   private readonly secure: boolean;
@@ -116,19 +124,19 @@ export class Sessions {
   }
 
   /** Begins a login: returns state + PKCE challenge, stores verifier in a short-lived signed cookie. */
-  beginLogin(res: ServerResponse, admin = false): { state: string; challenge: string } {
+  beginLogin(res: ServerResponse, admin = false, next: string | null = null): { state: string; challenge: string } {
     const state = b64u(randomBytes(24));
     const verifier = b64u(randomBytes(48));
     const challenge = createHash("sha256").update(verifier).digest("base64url");
     const exp = Math.floor(Date.now() / 1000) + LOGIN_TTL_S;
-    appendCookie(res, cookie(LOGIN_COOKIE, this.signer.sign({ state, verifier, admin, exp }), LOGIN_TTL_S, this.secure));
+    appendCookie(res, cookie(LOGIN_COOKIE, this.signer.sign({ state, verifier, admin, next, exp }), LOGIN_TTL_S, this.secure));
     return { state, challenge };
   }
 
-  finishLogin(req: IncomingMessage, res: ServerResponse, state: string): { verifier: string; admin: boolean } | null {
-    const v = this.signer.verify<{ state: string; verifier: string; admin?: boolean; exp: number }>(readCookies(req)[LOGIN_COOKIE]);
+  finishLogin(req: IncomingMessage, res: ServerResponse, state: string): { verifier: string; admin: boolean; next: string | null } | null {
+    const v = this.signer.verify<{ state: string; verifier: string; admin?: boolean; next?: unknown; exp: number }>(readCookies(req)[LOGIN_COOKIE]);
     appendCookie(res, cookie(LOGIN_COOKIE, "", 0, this.secure));
     if (!v || v.state !== state) return null;
-    return { verifier: v.verifier, admin: v.admin === true };
+    return { verifier: v.verifier, admin: v.admin === true, next: safeNext(v.next) };
   }
 }

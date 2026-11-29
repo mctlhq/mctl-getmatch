@@ -13,6 +13,12 @@
   let shimReady = null;
   let mirroredOnHello = false;
   let adminState = null; // last session seen, so the owner status line can be re-read in the new language
+  // /s/<id>: a shared layout, read-only. shareState is what the server said about it:
+  // {kind: "loading" | "ok" | "absent" | "error", share?}.
+  const shareMatch = /^\/s\/([^/]+)$/.exec(location.pathname);
+  const shareId = shareMatch ? shareMatch[1] : null;
+  let shareState = null;
+  let es = null;
   try { if (localStorage.getItem("gm-lang") === "ru") lang = "ru"; } catch (_) { /* private mode */ }
   const renderer = GmA2UI.create($("surface"), { lang, onError: (e) => console.warn("[a2ui]", e.code, e.message) });
   function setLang(l) {
@@ -26,6 +32,8 @@
     if (typeof setMatchPlaceholder === "function" && $("match-input")) setMatchPlaceholder();
     if (shim) shim.contextChanged();
     if (adminState) renderAdmin(adminState);
+    if (shareState) renderShare();
+    if (me) renderSharePersist();
   }
   setLang(lang);
   $("lang-toggle").addEventListener("click", () => setLang(lang === "ru" ? "en" : "ru"));
@@ -72,7 +80,7 @@
         // Start the view from the signed-in user's own layout, so the preview shows
         // the same dashboard as the Dashboard tab.
         onReady: async (id) => {
-          if (me && me.user && id) await postEdit({ mirror: true, dashboard_id: id }).catch(() => {});
+          if (me && me.user && id && !shareId) await postEdit({ mirror: true, dashboard_id: id }).catch(() => {});
           resolve();
         },
         onError: (e) => { shimNote(String((e && e.message) || e), true); resolve(); },
@@ -83,7 +91,7 @@
   function showPreview() {
     if (!shim) { mountShim(); return; }
     const id = shim.dashboardId();
-    (me && me.user && id ? postEdit({ mirror: true, dashboard_id: id }) : Promise.resolve()).then(() => shim.refresh()).catch(() => {});
+    (me && me.user && id && !shareId ? postEdit({ mirror: true, dashboard_id: id }) : Promise.resolve()).then(() => shim.refresh()).catch(() => {});
   }
   // The preview is a second copy of the dashboard: folded by default, mounted when opened.
   $("preview-box").addEventListener("toggle", () => { if ($("preview-box").open) showPreview(); });
@@ -144,12 +152,18 @@
     $("cta-signin").hidden = !f.google;
     $("cta-devlogin").hidden = f.google || !f.devLogin;
     $("prompt-send").disabled = !signedIn;
+    // A shared layout is read-only: no prompt, no owner controls, no share bar.
+    $("editbar").hidden = !!shareId;
+    $("share-bar").hidden = !signedIn || !!shareId;
+    if (m && m.share && shareState && shareState.kind === "ok") shareState.share = m.share;
+    if (shareState) renderShare();
+    renderSharePersist();
     setPlaceholder();
     renderAdmin(m);
     // A deep link to the preview mounts the view before the session is known; mirror
     // now, once: applyMe runs again on every SSE reconnect and must not overwrite
     // edits made to the view since.
-    if (signedIn && shim && !mirroredOnHello) {
+    if (signedIn && shim && !mirroredOnHello && !shareId) {
       mirroredOnHello = true;
       shimReady.then(() => {
         const id = shim.dashboardId();
@@ -191,6 +205,155 @@
   }
   $("admin-share").addEventListener("click", () => adminCommand("/share"));
   $("admin-unshare").addEventListener("click", () => adminCommand("/unshare"));
+
+  // ---- shareable layouts ---------------------------------------------------------------
+  // Everything from the server is set as text; a share never brings markup.
+  function fmtWhen(iso) {
+    const t = Date.parse(iso);
+    return Number.isNaN(t) ? "" : new Date(t).toLocaleString(lang === "ru" ? "ru-RU" : "en-GB", { dateStyle: "medium", timeStyle: "short" });
+  }
+  function shareNote(text, err) { const n = $("share-note"); n.textContent = text || ""; n.classList.toggle("err", !!err); }
+  function signInHref(next) {
+    const f = (me && me.features) || {};
+    return (f.google || !f.devLogin ? "/auth/login" : "/auth/dev-login") + "?next=" + encodeURIComponent(next);
+  }
+  function renderShare() {
+    const st = shareState;
+    $("share-view").hidden = !st;
+    if (!st) return;
+    for (const k of ["loading", "ok", "absent", "error"]) $("share-" + k).hidden = st.kind !== k;
+    if (st.kind !== "ok") return;
+    const sh = st.share || {};
+    let meta = tr("Shared " + fmtWhen(sh.createdAt) + ".", "Ссылка создана " + fmtWhen(sh.createdAt) + ".");
+    if (sh.mine) meta += " " + tr("You made this link.", "Это ваша ссылка.");
+    if (sh.persistent === false) meta += " " + tr("(Kept in memory only: a server restart removes this link.)", "(Только в памяти: перезапуск сервера удалит эту ссылку.)");
+    $("share-meta").textContent = meta;
+    const signedIn = !!(me && me.user);
+    const f = (me && me.features) || {};
+    $("share-copy").hidden = !signedIn;
+    $("share-signin").hidden = signedIn || !(f.google || f.devLogin);
+    $("share-signin").href = signInHref(location.pathname);
+    $("share-delete").hidden = !sh.mine;
+  }
+  function setShare(kind, share) {
+    shareState = { kind, share: share || null };
+    if (kind !== "ok") {
+      if (es) { es.close(); es = null; }
+      renderer.reset();
+      $("surface").replaceChildren();
+    }
+    renderShare();
+  }
+  async function loadShare() {
+    if (!shareState || shareState.kind !== "ok") setShare("loading");
+    let res;
+    try { res = await fetch("/api/shares/" + encodeURIComponent(shareId)); } catch (_) { res = null; }
+    if (res && res.status === 404) return setShare("absent");
+    const body = res && res.ok ? await res.json().catch(() => null) : null;
+    // Anything but a clear 200 or 404 is "could not tell", never "removed".
+    if (!body || typeof body.id !== "string") return setShare("error");
+    setShare("ok", body);
+    connect();
+  }
+  if (shareId) {
+    $("share-retry").addEventListener("click", () => { shareNote(""); loadShare(); });
+    $("share-copy").addEventListener("click", async () => {
+      $("share-copy").disabled = true;
+      shareNote("…");
+      try {
+        const res = await fetch("/api/shares/" + encodeURIComponent(shareId) + "/copy", { method: "POST", headers: { "content-type": "application/json" }, body: "{}" });
+        const body = await res.json().catch(() => ({}));
+        if (res.ok) { location.href = "/"; return; }
+        shareNote(res.status === 404 ? tr("This shared layout does not exist or was removed.", "Такой раскладки по ссылке нет или её удалили.") : body.error || "HTTP " + res.status, true);
+      } catch (_) {
+        shareNote(tr("Network error: your dashboard may or may not have changed, open it to check.", "Ошибка сети: дашборд мог измениться, а мог и нет, откройте его и проверьте."), true);
+      }
+      $("share-copy").disabled = false;
+    });
+    $("share-delete").addEventListener("click", async () => {
+      if (!confirm(tr("Remove this link? Anyone who opens it will see that it was removed.", "Удалить ссылку? Все, кто её откроет, увидят, что её удалили."))) return;
+      $("share-delete").disabled = true;
+      shareNote("…");
+      try {
+        const res = await fetch("/api/shares/" + encodeURIComponent(shareId), { method: "DELETE" });
+        const body = await res.json().catch(() => ({}));
+        if (res.ok || res.status === 404) { shareNote(""); setShare("absent"); return; }
+        shareNote(body.error || "HTTP " + res.status, true);
+      } catch (_) {
+        shareNote(tr("Network error: the link may still work, reload to check.", "Ошибка сети: ссылка, возможно, ещё работает, обновите страницу."), true);
+      }
+      $("share-delete").disabled = false;
+    });
+  }
+
+  // The share bar on the dashboard: create a link, list and remove your own.
+  function renderSharePersist() {
+    const f = (me && me.features) || {};
+    const persistent = !!(f.shares && f.shares.persistent);
+    $("share-persist").textContent = persistent ? "" : tr("Links are kept in memory only on this server: a restart removes them.", "На этом сервере ссылки живут только в памяти: перезапуск их удалит.");
+  }
+  function shareMineNote(text, err) { const n = $("share-mine-note"); n.textContent = text || ""; n.classList.toggle("err", !!err); }
+  async function loadMine() {
+    const list = $("share-list");
+    shareMineNote("…");
+    let res;
+    try { res = await fetch("/api/shares"); } catch (_) { res = null; }
+    const body = res && res.ok ? await res.json().catch(() => null) : null;
+    list.replaceChildren();
+    if (!body || !Array.isArray(body.shares)) {
+      // Not "you have no links": we could not find out.
+      shareMineNote(tr("Your links could not be loaded right now.", "Ваши ссылки сейчас не удалось загрузить."), true);
+      return;
+    }
+    shareMineNote(body.shares.length ? "" : tr("You have not shared any layout yet.", "Вы ещё не делились раскладкой."));
+    for (const x of body.shares) {
+      const li = document.createElement("li");
+      const a = document.createElement("a");
+      a.href = "/s/" + encodeURIComponent(x.id);
+      const code = document.createElement("code");
+      code.textContent = x.url;
+      a.appendChild(code);
+      const when = document.createElement("span");
+      when.textContent = fmtWhen(x.createdAt);
+      const del = document.createElement("button");
+      del.type = "button";
+      del.className = "btn";
+      del.textContent = tr("Remove", "Удалить");
+      del.addEventListener("click", async () => {
+        del.disabled = true;
+        try {
+          const r = await fetch("/api/shares/" + encodeURIComponent(x.id), { method: "DELETE" });
+          const b = await r.json().catch(() => ({}));
+          if (r.ok || r.status === 404) li.remove();
+          else { shareMineNote(b.error || "HTTP " + r.status, true); del.disabled = false; }
+        } catch (_) {
+          shareMineNote(tr("Network error: the link may still work, reload to check.", "Ошибка сети: ссылка, возможно, ещё работает, обновите страницу."), true);
+          del.disabled = false;
+        }
+      });
+      li.append(a, " ", when, " ", del);
+      list.appendChild(li);
+    }
+  }
+  $("share-mine").addEventListener("toggle", () => { if ($("share-mine").open) loadMine(); });
+  $("share-create").addEventListener("click", async () => {
+    $("share-create").disabled = true;
+    note("…");
+    try {
+      const res = await fetch("/api/shares", { method: "POST", headers: { "content-type": "application/json" }, body: "{}" });
+      const body = await res.json().catch(() => ({}));
+      if (res.ok && typeof body.url === "string") {
+        note("");
+        $("share-link").textContent = body.url;
+        $("share-result").hidden = false;
+        if ($("share-mine").open) loadMine();
+      } else note(body.error || "HTTP " + res.status, true);
+    } catch (_) {
+      note(tr("Network error: a link may or may not have been created; check “Your shared links”.", "Ошибка сети: ссылка могла создаться, а могла и нет; проверьте «Ваши ссылки»."), true);
+    }
+    $("share-create").disabled = false;
+  });
+  copyFrom($("share-link-copy"), () => $("share-link").textContent);
 
   function setPlaceholder() {
     const llm = !(me && me.features && me.features.llm === false);
@@ -341,21 +504,32 @@
 
   // ---- stream ------------------------------------------------------------------------
   function connect() {
-    const es = new EventSource("/api/stream");
-    es.addEventListener("hello", (ev) => {
+    if (es) es.close();
+    const stream = new EventSource(shareId ? "/api/stream?share=" + encodeURIComponent(shareId) : "/api/stream");
+    es = stream;
+    stream.addEventListener("share-removed", () => setShare("absent"));
+    stream.addEventListener("hello", (ev) => {
       renderer.reset(); // every (re)connect starts with a fresh createSurface
       try { applyMe(JSON.parse(ev.data)); } catch (_) { /* ignore */ }
     });
-    es.addEventListener("a2ui", (ev) => {
+    stream.addEventListener("a2ui", (ev) => {
       let msgs;
       try { msgs = JSON.parse(ev.data); } catch (_) { return; }
       if (!Array.isArray(msgs)) return;
       renderer.process(msgs);
       inspect(msgs);
     });
-    es.onerror = () => {
-      if (es.readyState === EventSource.CLOSED) setTimeout(connect, 5000);
+    stream.onerror = () => {
+      if (stream.readyState !== EventSource.CLOSED || es !== stream) return;
+      // A shared view asks again whether the link exists before reconnecting.
+      setTimeout(shareId ? loadShare : connect, 5000);
     };
   }
-  connect();
+  if (shareId) {
+    $("editbar").hidden = true;
+    // Header sign-in buttons come back to this link.
+    $("signin").href = "/auth/login?next=" + encodeURIComponent(location.pathname);
+    $("devlogin").href = "/auth/dev-login?next=" + encodeURIComponent(location.pathname);
+    loadShare();
+  } else connect();
 })();

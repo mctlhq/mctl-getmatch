@@ -42,7 +42,34 @@
   </nav>
 
   <section class="panel" id="panel-dash" role="tabpanel" aria-labelledby="tab-dash">
-    <div class="editbar">
+    <div class="share-view" id="share-view" role="status" hidden>
+      <div class="share-state" id="share-loading"><span class="l en">Loading the shared layout…</span><span class="l ru">Загружаю раскладку по ссылке…</span></div>
+      <div class="share-state" id="share-ok" hidden>
+        <div class="share-text">
+          <b><span class="l en">A shared layout, read-only</span><span class="l ru">Раскладка по ссылке, только просмотр</span></b>
+          <span><span class="l en">Someone arranged this dashboard and shared the link. The vacancies are live; the layout stays as it was shared.</span><span class="l ru">Кто-то настроил этот дашборд и поделился ссылкой. Вакансии живые, раскладка остаётся такой, какой ей поделились.</span></span>
+          <span class="share-meta" id="share-meta"></span>
+        </div>
+        <div class="share-actions">
+          <button class="btn primary" type="button" id="share-copy" hidden><span class="l en">Make it mine</span><span class="l ru">Сделать своей</span></button>
+          <a class="btn primary" id="share-signin" href="/auth/login" hidden><span class="l en">Sign in to make it yours</span><span class="l ru">Войти, чтобы сделать своей</span></a>
+          <button class="btn" type="button" id="share-delete" hidden><span class="l en">Remove this link</span><span class="l ru">Удалить эту ссылку</span></button>
+          <a class="btn" href="/"><span class="l en">Open the dashboard</span><span class="l ru">Открыть дашборд</span></a>
+        </div>
+      </div>
+      <div class="share-state" id="share-absent" hidden>
+        <b><span class="l en">This shared layout does not exist or was removed.</span><span class="l ru">Такой раскладки по ссылке нет или её удалили.</span></b>
+        <span><span class="l en">The link may be mistyped, or its author removed it.</span><span class="l ru">Возможно, ссылка набрана с ошибкой или автор её удалил.</span></span>
+        <a class="btn primary" href="/"><span class="l en">Open the dashboard</span><span class="l ru">Открыть дашборд</span></a>
+      </div>
+      <div class="share-state err" id="share-error" hidden>
+        <b><span class="l en">This shared layout could not be loaded right now.</span><span class="l ru">Раскладку по ссылке сейчас не удалось загрузить.</span></b>
+        <span><span class="l en">The server could not read its stored links. This does not mean the link was removed; try again in a while.</span><span class="l ru">Сервер не смог прочитать сохранённые ссылки. Это не значит, что ссылку удалили: попробуйте чуть позже.</span></span>
+        <button class="btn" type="button" id="share-retry"><span class="l en">Try again</span><span class="l ru">Повторить</span></button>
+      </div>
+      <div class="prompt-note" id="share-note" role="status" aria-live="polite"></div>
+    </div>
+    <div class="editbar" id="editbar">
       <form class="prompt" id="prompt" autocomplete="off" hidden>
         <input id="prompt-input" maxlength="500" aria-label="Prompt or slash command" placeholder="Describe a change, e.g. make the salary chart bigger, or /filter stack:Go">
         <button class="btn primary" id="prompt-send" type="submit"><span class="l en">Apply</span><span class="l ru">Применить</span></button>
@@ -63,6 +90,25 @@
         <button type="button" data-text="/undo">/undo</button>
       </div>
       <div class="prompt-note" id="prompt-note" role="status" aria-live="polite"></div>
+      <div class="share-bar" id="share-bar" hidden>
+        <div class="share-text">
+          <b><span class="l en">Share this layout</span><span class="l ru">Поделиться раскладкой</span></b>
+          <span><span class="l en">Get a read-only link to the dashboard exactly as it is arranged now. Anyone with the link sees it over the live feed, no sign-in needed. Later edits do not change the link.</span><span class="l ru">Ссылка только для просмотра на дашборд ровно в нынешней раскладке. Любой, у кого она есть, увидит его на живой ленте без входа. Дальнейшие правки ссылку не меняют.</span></span>
+          <span class="share-meta" id="share-persist"></span>
+        </div>
+        <div class="share-actions">
+          <button class="btn primary" type="button" id="share-create"><span class="l en">Create a share link</span><span class="l ru">Создать ссылку</span></button>
+        </div>
+        <div class="share-result" id="share-result" hidden>
+          <code id="share-link"></code>
+          <button class="btn" type="button" id="share-link-copy"><span class="l en">Copy link</span><span class="l ru">Скопировать ссылку</span></button>
+        </div>
+        <details class="share-mine" id="share-mine">
+          <summary><span class="l en">Your shared links</span><span class="l ru">Ваши ссылки</span></summary>
+          <div class="prompt-note" id="share-mine-note" role="status" aria-live="polite"></div>
+          <ul class="share-list" id="share-list"></ul>
+        </details>
+      </div>
       <div class="admin-bar" id="admin-bar" hidden>
         <div class="admin-text">
           <b><span class="l en">Owner controls</span><span class="l ru">Управление для владельца</span></b>
