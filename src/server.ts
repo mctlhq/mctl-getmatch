@@ -7,7 +7,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 import { catalogDocument, createSurfaceMessage, feedMessages, transitionMessages, type Surface } from "./a2ui/catalog.ts";
-import { SharedLayoutFile } from "./a2ui/shared-file.ts";
+import { restoreShared, SharedLayoutFile } from "./a2ui/shared-file.ts";
 import { SurfaceError, SurfaceStore } from "./a2ui/surfaces.ts";
 import { authorizeUrl, exchangeCode, GoogleAuthError, isAdminEmail } from "./auth/google.ts";
 import { Sessions, Signer, type Session } from "./auth/session.ts";
@@ -409,20 +409,8 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   const feed = new FeedStore(feedSource(config), FEED_PEER);
   const surfaces = new SurfaceStore();
   const sharedFile = config.stateDir ? new SharedLayoutFile(config.stateDir) : null;
-  let sharedPublishedAt: string | null = null;
-  if (sharedFile) {
-    try {
-      const saved = await sharedFile.load();
-      if (saved) {
-        surfaces.set("shared", saved.surface);
-        sharedPublishedAt = saved.publishedAt;
-        console.log(JSON.stringify({ level: "info", msg: "shared layout restored", publishedAt: saved.publishedAt }));
-      }
-    } catch (err) {
-      // Not "nothing published": the file is there and broken. Serve the default and say so.
-      console.error(JSON.stringify({ level: "error", msg: "shared layout NOT restored, serving the default", error: (err as Error).message }));
-    }
-  }
+  const sharedPublishedAt = sharedFile ? await restoreShared(sharedFile, surfaces) : null;
+  if (sharedPublishedAt) console.log(JSON.stringify({ level: "info", msg: "shared layout restored", publishedAt: sharedPublishedAt }));
   // Nebius first when both are configured: the demo runs on it, Claude is the fallback option.
   const editor: SurfaceEditor | null = config.nebius
     ? new NebiusEditor(config.nebius)

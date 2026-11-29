@@ -5,7 +5,7 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { defaultSurface } from "../src/a2ui/catalog.ts";
-import { SharedLayoutError, SharedLayoutFile } from "../src/a2ui/shared-file.ts";
+import { restoreShared, SharedLayoutError, SharedLayoutFile } from "../src/a2ui/shared-file.ts";
 import { SurfaceStore } from "../src/a2ui/surfaces.ts";
 import { loadConfig } from "../src/config.ts";
 import { FeedStore } from "../src/feed/store.ts";
@@ -84,6 +84,48 @@ test("/share writes the published layout to disk, /unshare removes it; visitors 
       if (saved[k] === undefined) delete process.env[k];
       else process.env[k] = saved[k];
     }
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("restoreShared: saved layout comes back; a broken file is logged and the default served", async () => {
+  const dir = await tempDir();
+  try {
+    const f = new SharedLayoutFile(dir);
+    const logs: string[] = [];
+    assert.equal(await restoreShared(f, new SurfaceStore(), (l) => logs.push(l)), null);
+    assert.equal(logs.length, 0, "no file is not an error");
+    const surface = defaultSurface("main");
+    surface.ui.filters = { stack: ["Rust"] };
+    await f.save({ surface, publishedAt: "2026-11-29T11:00:00.000Z" });
+    const store = new SurfaceStore();
+    assert.equal(await restoreShared(f, store, (l) => logs.push(l)), "2026-11-29T11:00:00.000Z");
+    assert.deepEqual(store.get("shared").ui.filters, { stack: ["Rust"] });
+    await writeFile(join(dir, "shared-layout.json"), "{broken");
+    const fresh = new SurfaceStore();
+    assert.equal(await restoreShared(f, fresh, (l) => logs.push(l)), null);
+    assert.equal(logs.length, 1);
+    assert.match(logs[0]!, /NOT restored/);
+    assert.deepEqual(fresh.get("shared").ui.filters, defaultSurface("main").ui.filters);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("overlapping saves and clears land in call order, with no failed rename", async () => {
+  const dir = await tempDir();
+  try {
+    const f = new SharedLayoutFile(dir);
+    const mk = (stack: string) => {
+      const s = defaultSurface("main");
+      s.ui.filters = { stack: [stack] };
+      return { surface: s, publishedAt: "2026-11-29T11:00:00.000Z" };
+    };
+    await Promise.all([f.save(mk("A")), f.save(mk("B")), f.clear(), f.save(mk("C"))]);
+    assert.deepEqual((await f.load())?.surface.ui.filters, { stack: ["C"] });
+    await Promise.all([f.save(mk("D")), f.clear()]);
+    assert.equal(await f.load(), null);
+  } finally {
     await rm(dir, { recursive: true, force: true });
   }
 });

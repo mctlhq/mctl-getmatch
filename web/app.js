@@ -170,15 +170,21 @@
     $("admin-status").textContent = text;
   }
   async function adminCommand(cmd) {
+    const buttons = [$("admin-share"), $("admin-unshare")];
+    buttons.forEach((b) => (b.disabled = true));
     note("…");
     try {
       const { res, body } = await postEdit({ input: cmd });
       note(res.ok ? body.message || "OK" : body.error || "HTTP " + res.status, !res.ok);
+    } catch (_) {
+      note(tr("Network error: the result is unknown, reload to check.", "Ошибка сети: результат неизвестен, обновите страницу."), true);
+    }
+    // Refreshing the status is separate: its failure must not rewrite the command's result.
+    try {
       const r = await fetch("/api/me");
       if (r.ok) applyMe(await r.json());
-    } catch (_) {
-      note(tr("Network error; nothing changed.", "Ошибка сети, ничего не изменилось."), true);
-    }
+    } catch (_) { /* the status line stays as it was */ }
+    buttons.forEach((b) => (b.disabled = false));
   }
   $("admin-share").addEventListener("click", () => adminCommand("/share"));
   $("admin-unshare").addEventListener("click", () => adminCommand("/unshare"));
