@@ -13,6 +13,7 @@
 
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { defaultSurface, validateSurface, type Surface } from "./catalog.ts";
+import { canonicalPlace } from "../feed/places.ts";
 
 interface Entry {
   surface: Surface;
@@ -116,6 +117,9 @@ export class SurfaceStore {
     if (problems.length) throw new SurfaceError(problems);
     const stored = clone(next);
     stored.surfaceId = "main";
+    // One spelling for a place, whoever typed the filter ("Cyprus", "Лимасол"): the data uses canonical names.
+    const loc = stored.ui?.filters?.location;
+    if (typeof loc === "string") stored.ui.filters!.location = canonicalPlace(loc) || loc;
     const rev = ++this.counter;
     if (key === "shared") {
       this.shared = stored;

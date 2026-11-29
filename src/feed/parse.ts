@@ -26,6 +26,8 @@ export interface Vacancy {
   location: string;
   /** Normalised places for grouping: city or country, no metro, no country suffix. */
   places: string[];
+  /** Countries the location names, canonical Russian; what location charts group by. */
+  countries: string[];
   format: WorkFormat;
   relocation: boolean;
   stack: string[];
@@ -57,34 +59,9 @@ export function stripWrapper(text: string): string {
   return text.replace(WRAPPER, "").trim();
 }
 
-// Spelling variants seen in the feed, mapped to one form. web/renderer.js applies
-// the same map to location filters: change both together.
-const SPELLING: Array<[RegExp, string]> = [
-  [/Лимасол/gi, "Лимассол"],
-  [/Объедин[её]нные Арабские Эмираты/gi, "ОАЭ"],
-];
-
-export function fixSpelling(s: string): string {
-  return SPELLING.reduce((acc, [re, to]) => acc.replace(re, to), s).replace(/\s+/g, " ").trim();
-}
-
-/**
- * "Москва (м. Парк культуры), Лимассол (Кипр), Сербия" -> ["Москва", "Лимассол", "Сербия"].
- * Metro stations and country suffixes are dropped so one city counts once.
- */
-export function normalizePlaces(location: string): string[] {
-  const out: string[] = [];
-  // Drop parentheticals first: "Москва (м. Белорусская, Маяковская)" has a
-  // comma inside them that must not split the place.
-  const flat = fixSpelling(location).replace(/\([^()]*\)/g, " ").replace(/[()]/g, " ");
-  for (const part of flat.split(/[,;]/)) {
-    const place = part.replace(/\s+/g, " ").trim();
-    if (!place) continue;
-    const canon = place.charAt(0).toUpperCase() + place.slice(1);
-    if (!out.some((p) => p.toLowerCase() === canon.toLowerCase())) out.push(canon);
-  }
-  return out;
-}
+// Place names live in places.ts; re-exported for callers and tests.
+export { canonicalPlace, fixSpelling, normalizeCountries, normalizePlaces } from "./places.ts";
+import { fixSpelling, normalizeCountries, normalizePlaces } from "./places.ts";
 
 const TITLE_LINE = /^(.{2,160}?)\s+@\s+(.{1,80})$/;
 const STACK_LINE = /^(?:Стек|Stack)\s*:\s*(.+)$/i;
@@ -152,6 +129,7 @@ export function parseVacancy(post: RawPost): Vacancy | null {
     currency: null,
     location: "",
     places: [],
+    countries: [],
     format: "unknown",
     relocation: /\[relocat/i.test(first),
     stack: [],
@@ -190,6 +168,7 @@ export function parseVacancy(post: RawPost): Vacancy | null {
     if (line.startsWith("📍")) {
       v.location = fixSpelling(line.replace("📍", "").trim());
       v.places = normalizePlaces(v.location);
+      v.countries = normalizeCountries(v.location);
       continue;
     }
     if (line.startsWith("🏢")) {
@@ -273,6 +252,7 @@ export function parseCampaign(post: RawPost): Vacancy | null {
     currency: null,
     location: "",
     places: [],
+    countries: [],
     format: "unknown",
     relocation: /релокац|переезд/i.test(text),
     stack: [],
