@@ -113,8 +113,9 @@ export function readProfile(text: string, vocabulary: Iterable<string>): Profile
   const years = yearsM ? Number(yearsM[1]) : null;
   // A grade stated in the headline (the first two lines) wins; the body is
   // full of other people's grades ("mentored junior developers") and dates
-  // ("since mid-2021"), so there experience years decide.
-  const headline = t.split("\n").map((l) => l.trim()).filter(Boolean).slice(0, 2).join("\n");
+  // ("since mid-2021"), so there experience years decide. Capped, so a
+  // resume pasted as one line does not make the whole text a headline.
+  const headline = t.split("\n").map((l) => l.trim()).filter(Boolean).slice(0, 2).join("\n").slice(0, 160);
   const grade: Grade | null =
     gradeOfTitle(headline) ?? (years !== null ? (years >= 8 ? "Lead+" : years >= 5 ? "Senior" : years >= 2 ? "Middle" : "Junior") : null);
 
