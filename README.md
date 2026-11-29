@@ -9,7 +9,8 @@ One A2UI v1.0 surface, rendered in two places:
   `updateDataModel`, `deleteSurface`) drive a small in-page renderer. Signed-in
   (Google) visitors change their own layout with slash commands or free text;
   free text goes to Claude with one tool, `apply_surface`, and never sees feed text.
-- **An MCP App.** `https://gm.mctl.ai/mcp` (public, no auth) exposes
+- **An MCP App.** `https://gm.mctl.ai/mcp` (public, no auth: in a client's connector form pick
+  "No authentication"; the server answers 404 on every OAuth discovery path and never 401) exposes
   `jobfeed_feed_dashboard` and `jobfeed_edit_dashboard`, both linked to
   `ui://mctl-jobfeed/dashboard-<hash>.html` (MCP Apps spec 2026-01-26; the hash of the view HTML, so hosts that cache by URI fetch a changed view; earlier URIs still resolve). In Claude or
   ChatGPT the host model is the editor. The site's "Inside an MCP client" tab is

@@ -176,6 +176,8 @@ body.gm-theme { background: var(--bg); color: var(--text); font: 15px/1.5 var(--
 .connect-banner[open] > summary { margin-bottom: 8px; }
 .connect-banner h2 { margin: 0 0 4px; font-size: 17px; color: var(--accent-ink); }
 .connect-banner p { margin: 0 0 10px; color: var(--text-2); font-size: 14px; max-width: 72ch; }
+.connect-banner .connect-auth { border-left: 3px solid var(--accent); padding-left: 10px; }
+.connect-banner .connect-auth strong { color: var(--accent-ink); }
 .connect-banner .copy code { background: var(--surface); }
 .preview-link { font-size: 14px; color: var(--accent-ink); margin-left: 4px; }
 .admin-bar { display: flex; gap: 12px 16px; align-items: center; flex-wrap: wrap; margin-top: 12px; padding: 10px 12px; border: 1px dashed var(--accent); border-radius: var(--mctl-radius-md); font-size: 14px; color: var(--text-2); }
