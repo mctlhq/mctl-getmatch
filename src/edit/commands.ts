@@ -26,10 +26,20 @@ export function isCommand(input: string): boolean {
   return input.trimStart().startsWith("/");
 }
 
-function setFilter(f: Filters, key: string, value: string): string | null {
+/** Chat models quote multi-word values (q:"AI Infrastructure"); the quotes are not part of the value. */
+function unquote(value: string): string {
+  const v = value.trim();
+  const close: Record<string, string> = { '"': '"', "'": "'", "«": "»", "“": "”", "„": "“" };
+  const want = close[v[0] ?? ""];
+  return want && v.length >= 2 && v.endsWith(want) ? v.slice(1, -1).trim() : value;
+}
+
+function setFilter(f: Filters, key: string, raw: string): string | null {
+  const value = unquote(raw);
   switch (key) {
     case "stack":
-      f.stack = value.split(",").map((s) => s.trim()).filter(Boolean).slice(0, 10);
+      // Stack names never contain quotes: strip them per item, whether the whole list or each item was quoted.
+      f.stack = raw.split(",").map((s) => s.trim().replace(/^["'«“„]+|["'»”“]+$/g, "").trim()).filter(Boolean).slice(0, 10);
       return null;
     case "location":
     case "company":

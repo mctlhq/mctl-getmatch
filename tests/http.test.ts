@@ -105,10 +105,17 @@ test("MCP: tools take no peer, render the ui:// view and apply edits", async () 
     assert.ok(mr.considered > 0 && mr.feed?.status);
     for (const m of mr.matches) assert.ok(m.matched.length > 0);
 
+    // Short, neutral tool descriptions: ChatGPT's tool classifier flagged the full
+    // component spec as "Suspicious Instruction"; the spec is served by /help instead.
+    const edit = tools.find((t) => t.name === "jobfeed_edit_dashboard")!;
+    assert.ok((edit.description ?? "").length < 600, `edit description is ${edit.description?.length} chars`);
+    assert.doesNotMatch(edit.description ?? "", /closed|exactly one|Component catalog/i);
     const res = await client.readResource({ uri: uri! });
     assert.equal(res.contents[0]?.mimeType, "text/html;profile=mcp-app");
     const legacy = await client.readResource({ uri: "ui://mctl-jobfeed/dashboard.html" });
     assert.equal((legacy.contents[0] as { text: string }).text, (res.contents[0] as { text: string }).text, "an old chat's URI serves the current view");
+    const help = await client.callTool({ name: "jobfeed_edit_dashboard", arguments: { dashboard_id: "m:00000000000000000000000000000000", command: "/help" } });
+    assert.match((help.content as Array<{ text: string }>)[0]!.text, /Component catalog[\s\S]*ui\.filters keys/, "/help carries the component reference");
     const stale = await client.readResource({ uri: "ui://mctl-jobfeed/dashboard-0123456789ab.html" });
     assert.equal(stale.contents[0]?.uri, "ui://mctl-jobfeed/dashboard-0123456789ab.html");
     assert.equal(stale.contents[0]?.mimeType, "text/html;profile=mcp-app");

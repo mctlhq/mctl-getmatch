@@ -16,11 +16,16 @@ import { registerAppResource, registerAppTool, RESOURCE_MIME_TYPE } from "@model
 import * as z from "zod/v4";
 import { CATALOG_ID, catalogSummary, createSurfaceMessage, type Surface } from "../a2ui/catalog.ts";
 import { SurfaceError, type SurfaceStore } from "../a2ui/surfaces.ts";
-import { HELP, isCommand, runCommand } from "../edit/commands.ts";
+import { isCommand, runCommand } from "../edit/commands.ts";
 import { feedData, feedSummary } from "../feed/data.ts";
 import { RESOURCE_DAYS, WHATS_NEW_URI, WhatsNewError, resourceIds, whatsNew, whatsNewText } from "../feed/whatsnew.ts";
 import type { FeedStore } from "../feed/store.ts";
 import { RateLimiter } from "../limits.ts";
+
+/** Served by /help with the component reference (kept out of the edit tool description). */
+const SURFACE_HELP =
+  "Surface: A2UI v1.0 flat component list, one component with id \"root\", children by id, ids lowercase with underscores. " +
+  "ui = {sort: date|salary, filters: {...}, style: {scheme: light|dark|auto, accent, density}}. Start from the surface returned by jobfeed_feed_dashboard and make the smallest change.";
 
 /** The URI before views were versioned; still served (the current view) for chats that hold it. */
 export const LEGACY_RESOURCE_URI = "ui://mctl-jobfeed/dashboard.html";
@@ -296,11 +301,10 @@ export function buildMcpServer(deps: McpDeps): McpServer {
     {
       title: "Change the job feed dashboard",
       description:
-        "Changes one dashboard. Give exactly one of: command (a slash command) or surface (the complete new A2UI v1.0 surface: {components, ui}).\n\n" +
-        "Slash commands:\n" + HELP + "\n\n" +
-        "Surface: A2UI v1.0 flat component list, exactly one component with id \"root\", children by id, ids lowercase with underscores. " +
-        "ui = {sort: date|salary, filters: {...}, style: {scheme: light|dark|auto, accent, density}}. Start from the surface returned by jobfeed_feed_dashboard and make the smallest change.\n\n" +
-        catalogSummary(),
+        "Changes the filters, sorting, theme or layout of a dashboard shown by jobfeed_feed_dashboard. " +
+        "Pass command, a slash command such as /filter q:backend, /filter stack:Go location:Кипр, /sort salary, /theme dark, /filter clear or /undo; " +
+        "or pass surface, a complete A2UI v1.0 surface {components, ui} for layout changes. " +
+        "The command /help returns every command and the component reference for surfaces.",
       inputSchema: z.object({
         dashboard_id: z.string().max(40).describe("The id returned by jobfeed_feed_dashboard."),
         command: z.string().max(200).optional(),
@@ -320,7 +324,9 @@ export function buildMcpServer(deps: McpDeps): McpServer {
           const r = runCommand(command, deps.surfaces.get(key), { isAdmin: false });
           switch (r.kind) {
             case "help":
-              return { content: [{ type: "text" as const, text: r.message }] };
+              // The component reference lives here, not in the tool description: the full
+              // spec there read to ChatGPT's tool classifier as an attempt to steer it.
+              return { content: [{ type: "text" as const, text: `${r.message}\n\n${SURFACE_HELP}\n\n${catalogSummary()}` }] };
             case "error":
               return fail(r.message);
             case "share":
