@@ -13,7 +13,7 @@
       unavailable: "The feed could not be read yet. No data is shown; this is not the same as zero vacancies.",
       stale: "The last refresh failed. Showing data from",
       all: "all", clear: "Clear filters", none: "No vacancies match these filters.",
-      other: "Other", unknown: "n/a", relocation: "relocation", reposts: "reposted",
+      other: "Other", unknown: "n/a", relocation: "relocation", reposts: "posted",
       fields: { salary: "Salary", location: "Location", format: "Format", stack: "Stack", english: "English", tasks: "Tasks",
         about: "About", date: "Posted", relocation: "Relocation", company: "Company", currency: "Currency" },
       formats: { office: "office", hybrid: "hybrid", remote: "remote", unknown: "n/a" },
@@ -25,7 +25,7 @@
       unavailable: "Ленту пока не удалось прочитать. Данных нет; это не то же самое, что ноль вакансий.",
       stale: "Последнее обновление не удалось. Данные на",
       all: "все", clear: "Сбросить фильтры", none: "Нет вакансий под эти фильтры.",
-      other: "Другое", unknown: "н/д", relocation: "релокация", reposts: "повторов",
+      other: "Другое", unknown: "н/д", relocation: "релокация", reposts: "публиковалась",
       fields: { salary: "Зарплата", location: "Локация", format: "Формат", stack: "Стек", english: "Английский", tasks: "Задачи",
         about: "О компании", date: "Опубликовано", relocation: "Релокация", company: "Компания", currency: "Валюта" },
       formats: { office: "офис", hybrid: "гибрид", remote: "удалёнка", unknown: "н/д" },
@@ -109,7 +109,12 @@
         const have = arr(v.stack).map((s) => str(s).toLowerCase());
         if (!f.stack.every((s) => have.includes(str(s).toLowerCase()))) return false;
       }
-      if (f.location && !ci(v.location, f.location)) return false;
+      if (f.location) {
+        // The feed's spellings were unified server-side (src/feed/parse.ts
+        // fixSpelling); apply the same map to the filter so old spellings match.
+        const want = str(f.location).replace(/Лимасол/g, "Лимассол").replace(/Объедин[её]нные Арабские Эмираты/g, "ОАЭ");
+        if (!ci(v.location, want) && !arr(v.places).some((p) => ci(p, want))) return false;
+      }
       if (f.company && !ci(v.company, f.company)) return false;
       if (f.format && v.format !== f.format) return false;
       if (f.currency && v.currency !== f.currency) return false;
@@ -131,7 +136,12 @@
     for (const v of vacancies) {
       switch (dataset) {
         case "byStack": for (const s of arr(v.stack)) add(str(s)); break;
-        case "byLocation": add(str(v.location).split(/[,;]/)[0].trim() || t.unknown); break;
+        case "byLocation": {
+          const places = arr(v.places).map(str).filter(Boolean);
+          if (places.length) for (const p of places) add(p);
+          else add(str(v.location).split(/[,;]/)[0].trim() || t.unknown);
+          break;
+        }
         case "byCompany": add(str(v.company) || t.unknown); break;
         case "byFormat": add(t.formats[v.format] || t.unknown); break;
         case "byCurrency": add(v.currency || t.unknown); break;
@@ -493,7 +503,7 @@
           meta.appendChild(item);
         }
         if (v.relocation && !fields.includes("relocation")) meta.appendChild(el("span", "gm-meta gm-badge", t.relocation));
-        if (v.reposts > 0) meta.appendChild(el("span", "gm-meta gm-muted", `${t.reposts} ×${v.reposts}`));
+        if (v.reposts > 0) meta.appendChild(el("span", "gm-meta gm-muted", `${t.reposts} ${v.reposts + 1}×`));
         card.insertBefore(meta, card.children[1] || null);
         grid.appendChild(card);
       }

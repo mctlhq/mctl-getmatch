@@ -34,7 +34,7 @@ const STATIC: Record<string, string> = {
 };
 
 const SITE_CSP =
-  "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; " +
+  "default-src 'none'; script-src 'self'; style-src 'self' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self'; " +
   "frame-src 'self'; form-action 'self' https://accounts.google.com; base-uri 'none'; frame-ancestors 'none'";
 // The MCP App document: everything inline, nothing external, always sandboxed.
 const APP_CSP =

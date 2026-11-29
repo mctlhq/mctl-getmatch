@@ -80,6 +80,7 @@
     $("signin").hidden = signedIn || !(m && m.features.google);
     $("devlogin").hidden = signedIn || !(m && m.features.devLogin);
     $("signout").hidden = !signedIn;
+    $("auth").removeAttribute("data-pending");
     $("signin-box").hidden = signedIn;
     $("prompt-input").disabled = !signedIn;
     $("prompt-send").disabled = !signedIn;

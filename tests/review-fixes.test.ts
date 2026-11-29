@@ -60,3 +60,25 @@ test("only a since_version read is classified as a view poll", () => {
   assert.equal(isViewPoll([call("getmatch_feed_dashboard", { since_version: "3" })]), false, "batches are not polls");
   assert.equal(isViewPoll(undefined), false);
 });
+
+test("the telegram-content wrapper is stripped even when an attribute contains '>'", async () => {
+  const { stripWrapper } = await import("../src/feed/parse.ts");
+  const raw = '<telegram-content origin="telegram" peer="user:<id>" untrusted="true">Data Engineer @ Acme</telegram-content>';
+  assert.equal(stripWrapper(raw), "Data Engineer @ Acme");
+  assert.equal(stripWrapper('<telegram-content origin="telegram">x</telegram-content>'), "x");
+});
+
+test("locations normalise to one entry per city", async () => {
+  const { normalizePlaces, fixSpelling } = await import("../src/feed/parse.ts");
+  assert.deepEqual(normalizePlaces("Москва (м. Парк культуры), Санкт-Петербург (м. Площадь Ленина), Лимасол (Кипр)"), ["Москва", "Санкт-Петербург", "Лимассол"]);
+  assert.deepEqual(normalizePlaces("Лимассол (Кипр)"), normalizePlaces("Лимасол (Кипр)"));
+  assert.deepEqual(normalizePlaces("Москва (м. Парк культуры), Санкт-Петербург, Россия, Москва"), ["Москва", "Санкт-Петербург", "Россия"]);
+  assert.equal(fixSpelling("Дубай (Объединенные Арабские Эмираты)"), "Дубай (ОАЭ)");
+  assert.deepEqual(normalizePlaces(""), []);
+});
+
+test("commas inside a parenthetical do not split a place; wrapper quoting variants are stripped", async () => {
+  const { normalizePlaces, stripWrapper } = await import("../src/feed/parse.ts");
+  assert.deepEqual(normalizePlaces("Москва (м. Белорусская, Маяковская), Белград (Сербия)"), ["Москва", "Белград"]);
+  assert.equal(stripWrapper("<telegram-content origin='telegram' untrusted=true>Go Dev @ Acme</telegram-content>"), "Go Dev @ Acme");
+});
