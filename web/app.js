@@ -197,6 +197,8 @@
   };
   $("hero-connect").addEventListener("click", heroTo("connect"));
   $("hero-match").addEventListener("click", heroTo("match", () => { $("match").open = true; }));
+  // One click to an explained result: the sample profile, ranked, no sign-in.
+  $("hero-try").addEventListener("click", heroTo("match", () => { $("match").open = true; $("match-sample").click(); }));
 
   // ---- theme: auto (follows the system) -> light -> dark; chosen before paint by theme.js
   const THEMES = ["auto", "light", "dark"];
