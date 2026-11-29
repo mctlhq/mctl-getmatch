@@ -8,6 +8,7 @@
 //   seniority fit:  grade read from the title vs the grade read from the profile;
 //   conditions:     salary expectation, remote / relocation wishes, English.
 
+import { listed } from "../feed/listing.ts";
 import { FX_EUR } from "../feed/data.ts";
 import { canonStack, type Vacancy } from "../feed/parse.ts";
 
@@ -178,8 +179,9 @@ function maxEur(v: Vacancy): number | null {
 /** A match from two years ago is not something to apply to: rank the last year only. */
 export const RANK_WINDOW_DAYS = 365;
 
-/** Posted within the window and not past its deadline. */
-export function isOpen(v: Pick<Vacancy, "date" | "deadline">, now: number, days = RANK_WINDOW_DAYS): boolean {
+/** Posted within the window, not past its deadline, and not closed on getmatch.ru. */
+export function isOpen(v: Pick<Vacancy, "date" | "deadline" | "listing">, now: number, days = RANK_WINDOW_DAYS): boolean {
+  if (!listed(v)) return false;
   const posted = Date.parse(v.date);
   if (Number.isNaN(posted) || now - posted > days * 86_400_000) return false;
   return !(v.deadline && Date.parse(v.deadline) < now);

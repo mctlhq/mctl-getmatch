@@ -5,6 +5,7 @@
 // has never been a successful read ("loading" / "unavailable").
 
 import { readFile } from "node:fs/promises";
+import { offerId, type ListingChecker } from "./listing.ts";
 import { parseFeed, type OtherCategory, type RawPost, type Vacancy } from "./parse.ts";
 import type { MessagesPage, TgFeedSource } from "./tgclient.ts";
 
@@ -31,11 +32,13 @@ export class FeedStore {
   private readonly src: TgFeedSource;
   private readonly peer: string;
   private readonly backfillPages: number;
+  private readonly listings: ListingChecker | null;
 
-  constructor(src: TgFeedSource, peer: string, backfillPages = 5) {
+  constructor(src: TgFeedSource, peer: string, backfillPages = 5, listings: ListingChecker | null = null) {
     this.src = src;
     this.peer = peer;
     this.backfillPages = backfillPages;
+    this.listings = listings;
     this.snapshot = {
       status: "loading",
       source: peer,
@@ -102,10 +105,30 @@ export class FeedStore {
       source: this.peer,
       fetchedAt: attempt,
       lastAttemptAt: attempt,
-      vacancies: parsed.vacancies,
+      vacancies: this.withListings(parsed.vacancies),
       otherPosts: parsed.other,
     });
+    void this.checkListings();
     return true;
+  }
+
+  private withListings(vacancies: Vacancy[]): Vacancy[] {
+    const l = this.listings;
+    return l ? vacancies.map((v) => ({ ...v, listing: l.get(offerId(v.url)) })) : vacancies;
+  }
+
+  /**
+   * Asks getmatch.ru about the linked roles that are due, newest first, and republishes
+   * the snapshot when an answer changed. Resolves when the sweep is done (tests await it).
+   */
+  async checkListings(): Promise<void> {
+    if (!this.listings) return;
+    const ids = [...this.snapshot.vacancies]
+      .sort((a, b) => (a.date < b.date ? 1 : -1))
+      .map((v) => offerId(v.url))
+      .filter((id): id is number => id !== null);
+    if (!ids.length) return;
+    if (await this.listings.sweep(ids)) this.publish({ ...this.snapshot, vacancies: this.withListings(this.snapshot.vacancies) });
   }
 
   start(intervalMs: number): void {

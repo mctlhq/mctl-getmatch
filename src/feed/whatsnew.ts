@@ -5,6 +5,7 @@
 // "Could not read the feed" and "nothing new" are different answers and are
 // never folded into each other: a snapshot with no data says so.
 
+import { listed } from "./listing.ts";
 import { scoreAll, type Match, type Profile } from "../match/rank.ts";
 import type { Vacancy } from "./parse.ts";
 import type { FeedSnapshot, FeedStatus } from "./store.ts";
@@ -75,10 +76,10 @@ export function salaryText(v: Vacancy): string | null {
   return `${range} ${v.currency}/month`;
 }
 
-/** Roles posted after sinceMs and not past a stated deadline, newest first; uncapped. */
+/** Roles posted after sinceMs, not past a stated deadline and not closed on getmatch.ru, newest first; uncapped. */
 export function freshVacancies(all: Vacancy[], sinceMs: number, now: number): Vacancy[] {
   return all
-    .filter((v) => Date.parse(v.date) > sinceMs && !(v.deadline && Date.parse(v.deadline) < now))
+    .filter((v) => Date.parse(v.date) > sinceMs && listed(v) && !(v.deadline && Date.parse(v.deadline) < now))
     .sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : b.id - a.id));
 }
 
@@ -161,7 +162,7 @@ export function whatsNewText(r: WhatsNew, publicUrl: string): string {
     lines.push(`- ${score}${v.title} @ ${v.company} (${day(v.date)}${v.repost ? ", reposted" : ""})${bits ? ": " + bits : ""}${v.deadline ? `; apply by ${day(v.deadline)}` : ""}${v.url ? ` ${v.url}` : ""}`);
   }
   if (r.truncated) lines.push(`(more not shown; narrow with min_score or a later since)`);
-  lines.push(`Apply through the @g_jobbot bot in Telegram. Dashboard: ${publicUrl}`);
+  lines.push(`Apply on the role's getmatch.ru page where a link is given. Dashboard: ${publicUrl}`);
   return lines.join("\n");
 }
 

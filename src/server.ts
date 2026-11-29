@@ -18,6 +18,7 @@ import { ClaudeEditor, EditError, type SurfaceEditor } from "./edit/llm.ts";
 import { NebiusEditor } from "./edit/nebius.ts";
 import { feedData } from "./feed/data.ts";
 import { FeedStore, FixtureSource } from "./feed/store.ts";
+import { ListingChecker } from "./feed/listing.ts";
 import { FeedReadError, TgMcpClient, type TgFeedSource } from "./feed/tgclient.ts";
 import { WorkerTokenKeeper } from "./feed/worker-token.ts";
 import { EventsHub } from "./events/hub.ts";
@@ -685,7 +686,9 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   const keeper = config.feed.token ? new WorkerTokenKeeper({ seed: config.feed.token, stateDir: config.stateDir, mcpUrl: config.feed.mcpUrl }) : null;
   await keeper?.load();
   keeper?.start();
-  const feed = new FeedStore(feedSource(config, keeper), FEED_PEER);
+  // A fixture feed is offline by design, so it does not ask getmatch.ru either.
+  const listings = config.feed.fixture ? null : new ListingChecker();
+  const feed = new FeedStore(feedSource(config, keeper), FEED_PEER, 5, listings);
   const events = new EventsHub({ stateDir: config.stateDir, publicUrl: config.publicUrl });
   await events.load();
   const surfaces = new SurfaceStore();

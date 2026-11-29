@@ -53,6 +53,8 @@ export interface Vacancy {
   campaign: boolean;
   /** The role's public page on getmatch.ru, when the post links one; never a query or fragment. */
   url: string | null;
+  /** Whether getmatch.ru still lists the role (feed/listing.ts); set by the store, absent = not asked. */
+  listing?: "open" | "closed" | "unknown";
 }
 
 export type OtherCategory = "survey" | "promo" | "other";

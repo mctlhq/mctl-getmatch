@@ -44,7 +44,20 @@ the text of every other post is dropped. A feed that could not be read is shown
 as unavailable or stale, never as zero vacancies. A card links the role's page on
 getmatch.ru when the post hides one behind its title (tg.mctl.ai `links`): only
 `https://getmatch.ru/vacancies/<id>-<slug>`, never a query or fragment, which
-can carry the reading account's tokens. Without one, the card links the bot.
+can carry the reading account's tokens. Without one, the card has no link: a
+bot chat has no public per-post links, so a link to the bot would not lead to
+the role.
+
+For a role with a page, the server asks getmatch's public offer endpoint
+(`/api/offers/<id>`, only its `is_active` flag is read) whether it is still
+listed: up to 20 requests per refresh, newest roles first, one at a time;
+open roles are re-asked after 6 h, archived ones after 24 h, a failed read
+after 30 min (`src/feed/listing.ts`). Archived roles are left out of matching,
+"what's new", event notifications and the market figures, and the list hides
+them behind a "Show archived on getmatch.ru" toggle. Only `is_active: false` or
+a 404 means archived: a timeout, an error or a body without the flag is a
+failed read, so a role never answered for stays "unknown" and is shown, and a
+role answered for before keeps its last answer. A fixture feed asks nothing.
 
 ## Run locally
 
@@ -60,7 +73,7 @@ Catalog: `/a2ui/v1/catalog.json`. Health: `/healthz`.
 The demo video on the home page (`web/demo-{en,ru}.mp4`, posters `.jpg`) is a
 screen recording of the live site, one per language; the server answers `Range`
 requests for it (Safari will not play an mp4 otherwise). Re-record it when the
-match view changes, and pick a role whose getmatch.ru page is not archived.
+match view changes.
 
 ## Configuration
 

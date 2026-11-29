@@ -12,7 +12,6 @@
   const CURRENT_DAYS = 30;
   const MARKET_DAYS = 365;
   const DAY = 86400000;
-  const BOT_URL = "https://t.me/g_jobbot";
   /** Only a getmatch.ru vacancy page is ever linked from a card, whatever the data says. */
   function vacancyHref(url) {
     return typeof url === "string" && /^https:\/\/getmatch\.ru\/vacancies\/\d+(?:-[a-z0-9-]{1,200})?\/?$/.test(url) ? url : null;
@@ -35,7 +34,8 @@
       prev: "Previous", next: "Next", of: "of", page: "Vacancies page", posted: "Posted",
       isNew: "New", closed: "Closed", campaign: "Hiring campaign", applyBy: "Apply by", left: "d left",
       since: "since", older: "older", showOlder: "Show older vacancies", hideOlder: "Hide older vacancies",
-      noCurrent: "Nothing posted in the last 30 days.", openBot: "Open in @g_jobbot", openSite: "Open on getmatch.ru", applyBot: "Apply in @g_jobbot",
+      noCurrent: "Nothing posted in the last 30 days.", openSite: "Open on getmatch.ru",
+      showArchived: "Show archived on getmatch.ru", hideArchived: "Hide archived", archivedFlag: "Archived on getmatch.ru",
       currentNote: "posted in the last 30 days",
       save: "Save", saved: "Saved", hide: "Hide", unhide: "Show again", applied: "Applied", markApplied: "I applied",
       sinceVisit: "New since your last visit", showHidden: "Show hidden", hideHidden: "Hide hidden", savedOnly: "Saved only",
@@ -57,7 +57,8 @@
       prev: "Назад", next: "Дальше", of: "из", page: "Страница вакансий", posted: "Опубликовано",
       isNew: "Новая", closed: "Закрыта", campaign: "Кампания найма", applyBy: "Отклик до", left: "дн осталось",
       since: "с", older: "старше", showOlder: "Показать более старые", hideOlder: "Скрыть более старые",
-      noCurrent: "За последние 30 дней новых вакансий нет.", openBot: "Открыть в @g_jobbot", openSite: "Открыть на getmatch.ru", applyBot: "Откликнуться в @g_jobbot",
+      noCurrent: "За последние 30 дней новых вакансий нет.", openSite: "Открыть на getmatch.ru",
+      showArchived: "Показать архивные на getmatch.ru", hideArchived: "Убрать архивные", archivedFlag: "В архиве на getmatch.ru",
       currentNote: "опубликованы за последние 30 дней",
       save: "Сохранить", saved: "Сохранено", hide: "Скрыть", unhide: "Вернуть", applied: "Отклик отправлен", markApplied: "Я откликнулся",
       sinceVisit: "Новая с прошлого визита", showHidden: "Показать скрытые", hideHidden: "Убрать скрытые", savedOnly: "Только сохранённые",
@@ -148,9 +149,30 @@
     const a = ageDays(v, now);
     return a <= NEW_DAYS ? "new" : a <= CURRENT_DAYS ? "current" : "archive";
   }
-  /** The roles market figures describe: posted within a year and still open. */
+  /**
+   * getmatch.ru said the role is archived. Only that answer counts: "unknown" (never
+   * asked, or the read failed) is shown like an open role, never hidden.
+   */
+  function delisted(v) {
+    return v.listing === "closed";
+  }
+  /**
+   * The roles a list shows for this viewer's toggles: "saved only" narrows to bookmarks,
+   * hidden roles and roles archived on getmatch.ru stay out unless asked for.
+   * delistedCount is how many archived ones the toggle would bring back.
+   */
+  function listRows(vac, markOf, o) {
+    const marked = vac.filter((v) => {
+      const m = markOf(v);
+      if (o.savedOnly) return m === "saved" || m === "applied";
+      return o.showHidden || m !== "hidden";
+    });
+    const delistedCount = marked.filter(delisted).length;
+    return { visible: o.showArchived ? marked : marked.filter((v) => !delisted(v)), delistedCount };
+  }
+  /** The roles market figures describe: posted within a year, still open, not archived on getmatch.ru. */
   function inMarket(v, now) {
-    return ageDays(v, now) <= MARKET_DAYS && !isClosed(v, now);
+    return ageDays(v, now) <= MARKET_DAYS && !isClosed(v, now) && !delisted(v);
   }
 
   /** Stable id of a role across reposts (the post id changes, title and company do not). */
@@ -384,6 +406,7 @@
     let personal = { marks: null, since: null, expectEUR: null };
     // Per list (by component id): one list's modes never flip another's.
     let showHiddenBy = {};
+    let archivedBy = {}; // viewer-local: VacancyList ids showing roles archived on getmatch.ru
     let savedOnlyBy = {};
     // A role the page asked to show (reveal): the first list holding it turns to its page.
     let revealId = null;
@@ -740,16 +763,15 @@
           revealed = c.id;
           savedOnlyBy[c.id] = false;
           if (markOf(target) === "hidden") showHiddenBy[c.id] = true;
+          if (delisted(target)) archivedBy[c.id] = true;
           if (freshness(target, now) === "archive") older[c.id] = true;
         }
       }
       const savedOnly = !!savedOnlyBy[c.id];
       const showHidden = !!showHiddenBy[c.id];
-      const visible = vac.filter((v) => {
-        const m = markOf(v);
-        if (savedOnly) return m === "saved" || m === "applied";
-        return showHidden || m !== "hidden";
-      });
+      // Roles archived on getmatch.ru stay out unless asked for, like hidden ones.
+      const showArchived = !!archivedBy[c.id];
+      const { visible, delistedCount } = listRows(vac, markOf, { savedOnly, showHidden, showArchived });
       // Current roles first; older ones (or past their deadline) only on request.
       // Saved roles are shown whatever their age: the viewer chose them.
       const current = visible.filter((v) => savedOnly || freshness(v, now) !== "archive");
@@ -767,7 +789,7 @@
       }
       if (!known) { n.appendChild(el("div", "gm-empty", "—")); return n; }
       // A mode that is on keeps its button, even with nothing left to show, so it can be left.
-      if (marks && (hiddenCount || savedCount || savedOnly || showHidden)) {
+      if (delistedCount || showArchived || (marks && (hiddenCount || savedCount || savedOnly || showHidden))) {
         const bar = el("div", "gm-list-tools");
         const tool = (label, on, fn) => {
           const b = el("button", "gm-fchip" + (on ? " on" : ""), label);
@@ -776,7 +798,8 @@
           bar.appendChild(b);
         };
         if (savedCount || savedOnly) tool(`${t.savedOnly} (${savedCount})`, savedOnly, () => { savedOnlyBy[c.id] = !savedOnly; });
-        if ((hiddenCount || showHidden) && !savedOnly) tool(showHidden ? t.hideHidden : `${t.showHidden} (${hiddenCount})`, showHidden, () => { showHiddenBy[c.id] = !showHidden; });
+        if (marks && (hiddenCount || showHidden) && !savedOnly) tool(showHidden ? t.hideHidden : `${t.showHidden} (${hiddenCount})`, showHidden, () => { showHiddenBy[c.id] = !showHidden; });
+        if (delistedCount || showArchived) tool(showArchived ? t.hideArchived : `${t.showArchived} (${delistedCount})`, showArchived, () => { archivedBy[c.id] = !showArchived; });
         n.appendChild(bar);
       }
       if (revealed === c.id && revealId !== null) {
@@ -799,7 +822,7 @@
         const tbody = el("tbody");
         for (const v of shown) {
           const fr = freshness(v, now);
-          const tr = el("tr", fr === "archive" ? "gm-archived" : "");
+          const tr = el("tr", fr === "archive" || delisted(v) ? "gm-archived" : "");
           const role = el("td", "gm-role", v.title);
           badges(v, fr, now).forEach((b) => role.appendChild(b));
           tr.appendChild(role);
@@ -832,6 +855,7 @@
       const t = I18N[lang];
       const out = [];
       const closed = isClosed(v, now);
+      if (delisted(v)) out.push(el("span", "gm-meta gm-flag gm-flag-closed", t.archivedFlag));
       if (closed) out.push(el("span", "gm-meta gm-flag gm-flag-closed", t.closed));
       else if (fr === "new") out.push(el("span", "gm-meta gm-flag gm-flag-new", t.isNew));
       if (!closed && str(v.deadline)) {
@@ -855,7 +879,7 @@
     function card(v, fields, withDate, layout, now, mark) {
       const t = I18N[lang];
       const fr = freshness(v, now);
-      const node = el("article", "gm-vac" + (fr === "archive" || mark === "hidden" ? " gm-archived" : "") + (mark === "saved" || mark === "applied" ? " gm-saved" : ""));
+      const node = el("article", "gm-vac" + (fr === "archive" || mark === "hidden" || delisted(v) ? " gm-archived" : "") + (mark === "saved" || mark === "applied" ? " gm-saved" : ""));
       node.dataset.vacId = String(v.id);
       node.appendChild(el("h4", "gm-vac-title", v.title));
       const meta = el("div", "gm-vac-meta");
@@ -888,18 +912,16 @@
       if (rn) meta.appendChild(rn);
       node.insertBefore(meta, node.children[1] || null);
       const foot = el("div", "gm-vac-foot");
-      // The role's own page when the post linked one; the bot stays for applying.
+      // The role's own page when the post linked one, and nothing otherwise: a bot chat
+      // has no public per-post links, so a link to the bot would not lead to this role.
       const page = vacancyHref(v.url);
-      const links = el("span", "gm-ctas");
       if (page) {
+        const links = el("span", "gm-ctas");
         const p = el("a", "gm-cta", t.openSite + " ↗");
         p.href = page; p.target = "_blank"; p.rel = "noopener noreferrer";
         links.appendChild(p);
+        foot.appendChild(links);
       }
-      const a = el("a", page ? "gm-cta gm-cta-2" : "gm-cta", (page ? t.applyBot : t.openBot) + " ↗");
-      a.href = BOT_URL; a.target = "_blank"; a.rel = "noopener noreferrer";
-      links.appendChild(a);
-      foot.appendChild(links);
       if (personal.marks) {
         const key = roleKey(v);
         const act = (label, next, on) => {
@@ -1007,5 +1029,5 @@
     return { process, reset, setLang, render, setView, setPersonal, reveal, state: () => surfaces };
   }
 
-  globalThis.GmA2UI = { create, CATALOG_ID, benchmark, inMarket, freshness, vacancyHref, matchGroups, _test: { vacancyHref, matchGroups, i18n: (lang) => I18N[lang], savedFilterText, savedCount, applyFilters, groupCounts, metric, salaryEUR, ptrSet, ptrGet, postedText, pageOf, freshness, inMarket, benchmark, roleKey } };
+  globalThis.GmA2UI = { create, CATALOG_ID, benchmark, inMarket, freshness, vacancyHref, matchGroups, _test: { vacancyHref, matchGroups, listRows, delisted, i18n: (lang) => I18N[lang], savedFilterText, savedCount, applyFilters, groupCounts, metric, salaryEUR, ptrSet, ptrGet, postedText, pageOf, freshness, inMarket, benchmark, roleKey } };
 })();
