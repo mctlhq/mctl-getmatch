@@ -21,6 +21,18 @@ One A2UI v1.0 surface, rendered in two places:
   a new role id appears (never on an unreadable feed), and the client re-asks
   `jobfeed_whats_new` with its own profile. Chat hosts that do not keep a listen
   stream open only get the pull side.
+- **MCP Events: a new role starts the AI's work.** One event, `vacancy.posted`,
+  delivered by signed webhook (`events/list`, `events/subscribe`,
+  `events/unsubscribe`). Advertised both as SEP-3415
+  (`capabilities.extensions["io.modelcontextprotocol/events"]`) and as OpenAI's
+  MCP Events (`capabilities.events`, ChatGPT Work chats and dots). Subscription
+  arguments are filters (stack, location, format, relocation, minSalaryEUR,
+  query), never a resume. Every callback must echo a signed challenge before any
+  delivery; only public HTTPS hosts on port 443 are reached, with the resolved
+  address checked on the connection itself and no redirects; Standard Webhooks
+  signatures; retries keep the `eventId`; `410` ends a subscription. A role is
+  announced once: the first readable feed after start is a baseline, and the
+  seen set and subscriptions live in `STATE_DIR/event-subscriptions.json`.
 
 The feed is read server to server from tg.mctl.ai with a read-only worker token
 and one allowlisted peer. Only parsed vacancy fields leave `src/feed/parse.ts`;

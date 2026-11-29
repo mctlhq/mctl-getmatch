@@ -20,6 +20,7 @@ import { feedData } from "./feed/data.ts";
 import { FeedStore, FixtureSource } from "./feed/store.ts";
 import { FeedReadError, TgMcpClient, type TgFeedSource } from "./feed/tgclient.ts";
 import { WorkerTokenKeeper } from "./feed/worker-token.ts";
+import { EventsHub } from "./events/hub.ts";
 import { RateLimiter } from "./limits.ts";
 import { mcpNodeHandler } from "./mcp/server.ts";
 
@@ -118,6 +119,8 @@ export interface AppDeps {
   sharedUnreadable?: boolean;
   /** The tg.mctl.ai worker token and its renewal state, for /healthz. */
   token?: WorkerTokenKeeper | null;
+  /** MCP Events hub; null turns events off. Defaults to an in-memory hub. */
+  events?: EventsHub | null;
 }
 
 /** Expiry only: the reason of a failed renewal goes to the log, not to a public endpoint. */
@@ -154,7 +157,8 @@ export function createApp(deps: AppDeps) {
   const matchPerIp = new RateLimiter(120, 60 * 60 * 1000);
   const appHtml = buildAppHtml();
   const indexHtml = readWeb("index.html");
-  const mcp = mcpNodeHandler({ feed, surfaces, appHtml: () => appHtml, publicUrl: config.publicUrl, version: VERSION });
+  const events = deps.events === undefined ? new EventsHub({ stateDir: null, publicUrl: config.publicUrl }) : deps.events;
+  const mcp = mcpNodeHandler({ feed, surfaces, appHtml: () => appHtml, publicUrl: config.publicUrl, version: VERSION, events });
   let sseCount = 0;
 
   const isAdmin = (s: Session | null) =>
@@ -550,7 +554,7 @@ export function createApp(deps: AppDeps) {
       if (path === "/readyz") return json(res, 200, { ok: true });
       if (path === "/healthz") {
         const s = feed.get();
-        return json(res, 200, { ok: true, version: VERSION, streams: sseCount, feed: { status: s.status, fetchedAt: s.fetchedAt, lastAttemptAt: s.lastAttemptAt }, token: tokenHealth(deps.token) });
+        return json(res, 200, { ok: true, version: VERSION, streams: sseCount, feed: { status: s.status, fetchedAt: s.fetchedAt, lastAttemptAt: s.lastAttemptAt }, token: tokenHealth(deps.token), events: events?.status() ?? null });
       }
       if (path === "/api/stream") return await stream(req, res, url);
       if (path === "/api/me") return json(res, 200, me(sessions?.get(req) ?? null));
@@ -585,6 +589,8 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   await keeper?.load();
   keeper?.start();
   const feed = new FeedStore(feedSource(config, keeper), FEED_PEER);
+  const events = new EventsHub({ stateDir: config.stateDir, publicUrl: config.publicUrl });
+  await events.load();
   const surfaces = new SurfaceStore();
   const sharedFile = config.stateDir ? new SharedLayoutFile(config.stateDir) : null;
   const restored = sharedFile ? await restoreShared(sharedFile, surfaces) : { publishedAt: null, unreadable: false };
@@ -600,7 +606,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
     : config.anthropic
       ? new ClaudeEditor(config.anthropic.apiKey, config.anthropic.model)
       : null;
-  const server = createServer(createApp({ config, feed, surfaces, editor, sharedFile, sharedPublishedAt, sharedUnreadable: restored.unreadable, shares, token: keeper }));
+  const server = createServer(createApp({ config, feed, surfaces, editor, sharedFile, sharedPublishedAt, sharedUnreadable: restored.unreadable, shares, token: keeper, events }));
   server.requestTimeout = 120_000;
   feed.start(config.feed.pollSeconds * 1000);
   server.listen(config.port, () => {

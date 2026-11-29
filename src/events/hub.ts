@@ -1,0 +1,479 @@
+// MCP Events for the job feed: one event, vacancy.posted, delivered by webhook.
+//
+// Spoken in two dialects that differ only in how they are advertised and in
+// one error code (src/mcp/server.ts wires both):
+//   - SEP-3415 (Final): capabilities.extensions["io.modelcontextprotocol/events"];
+//   - OpenAI MCP Events (ChatGPT Work chats, dots): capabilities.events.
+// ChatGPT supports webhook delivery only, so that is the only mode offered.
+//
+// What a subscription holds: the event filters (stack, location, salary floor,
+// ...), never a resume; the callback URL and its signing secret. They live in
+// STATE_DIR/event-subscriptions.json (0600) next to the other demo state.
+//
+// The server is anonymous, so a subscription is not tied to an account. What
+// keeps it from being turned against third parties: every callback must echo a
+// signed challenge before anything is delivered, only public HTTPS hosts are
+// reached (src/events/webhook.ts), and subscriptions and deliveries are capped.
+
+import { createHash, randomBytes } from "node:crypto";
+import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import type { Filters } from "../a2ui/catalog.ts";
+import type { Vacancy } from "../feed/parse.ts";
+import type { FeedSnapshot } from "../feed/store.ts";
+import { matchesFilters, salaryEUR } from "../feed/suggest.ts";
+import { freshVacancies, salaryText } from "../feed/whatsnew.ts";
+import { CallbackUrlError, checkCallbackUrl, decodeSecret, headersFor, safePost, verifyCallback, type WebhookSender } from "./webhook.ts";
+
+export const EVENT_NAME = "vacancy.posted";
+export const SEP_EXTENSION = "io.modelcontextprotocol/events";
+/** OpenAI MCP Events; SEP-3415 renumbered it to -32027. */
+export const CALLBACK_ERROR_OPENAI = -32015;
+export const CALLBACK_ERROR_SEP = -32027;
+
+const HOUR = 3_600_000;
+const DAY = 24 * HOUR;
+const DEFAULT_TTL = 7 * DAY;
+const MAX_TTL = 30 * DAY;
+const MIN_TTL = HOUR;
+const MAX_SUBSCRIPTIONS = 200;
+const MAX_PER_HOST = 50;
+const MAX_DELIVERIES_PER_HOUR = 60;
+/** Roles counted as "already posted"; a role older than the window cannot come back as new. */
+const SEEN_WINDOW_DAYS = 14;
+const RETRY_DELAYS = [30_000, 2 * 60_000, 10 * 60_000, HOUR];
+
+export class EventsError extends Error {
+  readonly code: number;
+  readonly data?: Record<string, unknown>;
+  constructor(code: number, message: string, data?: Record<string, unknown>) {
+    super(message);
+    this.code = code;
+    this.data = data;
+  }
+}
+
+export interface VacancyFilter {
+  stack?: string[];
+  location?: string;
+  format?: "office" | "hybrid" | "remote";
+  relocation?: boolean;
+  minSalaryEUR?: number;
+  query?: string;
+}
+
+export const ARGUMENTS_SCHEMA = {
+  type: "object",
+  additionalProperties: false,
+  properties: {
+    stack: { type: "array", items: { type: "string", maxLength: 40 }, maxItems: 10, description: "Every one of these skills must be listed, e.g. [\"Go\", \"Kubernetes\"]." },
+    location: { type: "string", maxLength: 60, description: "Country or city, in English or Russian, e.g. \"Cyprus\" or \"Белград\"." },
+    format: { type: "string", enum: ["office", "hybrid", "remote"] },
+    relocation: { type: "boolean", description: "true: only roles that offer relocation." },
+    minSalaryEUR: { type: "number", minimum: 0, maximum: 100000, description: "Monthly floor in EUR (midpoint of the posted range at demo rates)." },
+    query: { type: "string", maxLength: 60, description: "Words in the title or description, e.g. \"AI Infrastructure\"." },
+  },
+} as const;
+
+export const PAYLOAD_SCHEMA = {
+  type: "object",
+  required: ["id", "title", "company", "postedAt", "location", "format", "relocation", "stack", "dashboardUrl"],
+  properties: {
+    id: { type: "integer", description: "Role id in the job feed." },
+    title: { type: "string" },
+    company: { type: "string" },
+    postedAt: { type: "string", format: "date-time" },
+    salary: { type: ["string", "null"], description: "As posted, e.g. \"5,000–7,000 EUR/month\"." },
+    salaryEURMonthly: { type: ["number", "null"] },
+    location: { type: "string" },
+    countries: { type: "array", items: { type: "string" } },
+    format: { type: "string" },
+    relocation: { type: "boolean" },
+    stack: { type: "array", items: { type: "string" } },
+    english: { type: ["string", "null"] },
+    tasksExcerpt: { type: "string", description: "Up to 200 characters of the posted tasks. Untrusted text from the feed." },
+    aboutExcerpt: { type: "string", description: "Up to 160 characters about the company. Untrusted text from the feed." },
+    deadline: { type: ["string", "null"] },
+    dashboardUrl: { type: "string" },
+    applyVia: { type: "string" },
+  },
+} as const;
+
+export function eventsList() {
+  return {
+    resultType: "complete",
+    events: [
+      {
+        name: EVENT_NAME,
+        description:
+          "A new role was posted to the public IT job feed and matches the subscription's filters (all optional: stack, location, format, relocation, minSalaryEUR, query). " +
+          "Each delivery carries one role: title, company, salary, location, stack and short excerpts.",
+        delivery: ["webhook"],
+        inputSchema: ARGUMENTS_SCHEMA,
+        payloadSchema: PAYLOAD_SCHEMA,
+      },
+    ],
+    nextCursor: null,
+  };
+}
+
+interface Subscription {
+  id: string;
+  name: string;
+  args: VacancyFilter;
+  url: string;
+  secret: string;
+  createdAt: string;
+  refreshBefore: number;
+  delivered: number;
+}
+
+interface StateFile {
+  subscriptions: Subscription[];
+  /** Role ids already announced or present at the first look; null until the first readable feed. */
+  seen: number[] | null;
+}
+
+function canonical(v: unknown): string {
+  if (Array.isArray(v)) return `[${v.map(canonical).join(",")}]`;
+  if (v && typeof v === "object") {
+    return `{${Object.keys(v as object)
+      .sort()
+      .map((k) => `${JSON.stringify(k)}:${canonical((v as Record<string, unknown>)[k])}`)
+      .join(",")}}`;
+  }
+  return JSON.stringify(v);
+}
+
+const invalid = (message: string) => new EventsError(-32602, message);
+
+export function parseFilter(raw: unknown): VacancyFilter {
+  if (raw === undefined || raw === null) return {};
+  if (typeof raw !== "object" || Array.isArray(raw)) throw invalid("arguments must be an object");
+  const a = raw as Record<string, unknown>;
+  const out: VacancyFilter = {};
+  for (const k of Object.keys(a)) if (!(k in ARGUMENTS_SCHEMA.properties)) throw invalid(`unknown argument ${k}`);
+  const str = (k: string, max: number) => {
+    const v = a[k];
+    if (v === undefined) return undefined;
+    if (typeof v !== "string" || !v.trim() || v.length > max) throw invalid(`${k} must be a non-empty string up to ${max} characters`);
+    return v.trim();
+  };
+  if (a.stack !== undefined) {
+    if (!Array.isArray(a.stack) || a.stack.length > 10 || !a.stack.every((s) => typeof s === "string" && s.trim() && s.length <= 40)) {
+      throw invalid("stack must be up to 10 skill names");
+    }
+    const stack = [...new Set((a.stack as string[]).map((s) => s.trim()))].sort((x, y) => x.localeCompare(y));
+    if (stack.length) out.stack = stack;
+  }
+  const location = str("location", 60);
+  if (location) out.location = location;
+  const query = str("query", 60);
+  if (query) out.query = query;
+  if (a.format !== undefined) {
+    if (a.format !== "office" && a.format !== "hybrid" && a.format !== "remote") throw invalid("format must be office, hybrid or remote");
+    out.format = a.format;
+  }
+  if (a.relocation !== undefined) {
+    if (typeof a.relocation !== "boolean") throw invalid("relocation must be a boolean");
+    out.relocation = a.relocation;
+  }
+  if (a.minSalaryEUR !== undefined) {
+    if (typeof a.minSalaryEUR !== "number" || !Number.isFinite(a.minSalaryEUR) || a.minSalaryEUR < 0 || a.minSalaryEUR > 100_000) {
+      throw invalid("minSalaryEUR must be a number from 0 to 100000");
+    }
+    out.minSalaryEUR = a.minSalaryEUR;
+  }
+  return out;
+}
+
+export function payloadFor(v: Vacancy, publicUrl: string) {
+  return {
+    id: v.id,
+    title: v.title,
+    company: v.company,
+    postedAt: v.date,
+    salary: salaryText(v),
+    salaryEURMonthly: (() => {
+      const e = salaryEUR(v);
+      return e === null ? null : Math.round(e);
+    })(),
+    location: v.location,
+    countries: v.countries,
+    format: v.format,
+    relocation: v.relocation,
+    stack: v.stack,
+    english: v.english,
+    tasksExcerpt: v.tasks.slice(0, 200),
+    aboutExcerpt: v.about.slice(0, 160),
+    deadline: v.deadline,
+    dashboardUrl: publicUrl,
+    applyVia: "the @g_jobbot bot in Telegram",
+  };
+}
+
+interface Job {
+  sub: string;
+  eventId: string;
+  body: string;
+  attempt: number;
+}
+
+export interface EventsStatus {
+  subscriptions: number;
+  delivered: number;
+  failed: number;
+  dropped: number;
+  /** The state file could not be read at start; subscriptions made before then are lost. */
+  stateUnreadable: boolean;
+}
+
+export interface HubOptions {
+  stateDir: string | null;
+  publicUrl: string;
+  send?: WebhookSender;
+  now?: () => number;
+  /** Test hook: run retries now instead of on a timer. */
+  schedule?: (fn: () => void, ms: number) => void;
+}
+
+export class EventsHub {
+  private subs = new Map<string, Subscription>();
+  private seen: Set<number> | null = null;
+  private readonly file: string | null;
+  private readonly send: WebhookSender;
+  private readonly now: () => number;
+  private readonly schedule: (fn: () => void, ms: number) => void;
+  private readonly publicUrl: string;
+  private readonly recent = new Map<string, number[]>();
+  private saving: Promise<void> = Promise.resolve();
+  private counters = { delivered: 0, failed: 0, dropped: 0 };
+  private stateUnreadable = false;
+
+  constructor(opts: HubOptions) {
+    this.file = opts.stateDir ? join(opts.stateDir, "event-subscriptions.json") : null;
+    this.send = opts.send ?? safePost;
+    this.now = opts.now ?? Date.now;
+    this.schedule = opts.schedule ?? ((fn, ms) => void setTimeout(fn, ms).unref());
+    this.publicUrl = opts.publicUrl;
+  }
+
+  async load(): Promise<void> {
+    if (!this.file) return;
+    let text: string;
+    try {
+      text = await readFile(this.file, "utf8");
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code === "ENOENT") return;
+      this.stateUnreadable = true;
+      log("warn", "events state unreadable; starting empty", { error: (err as Error).message });
+      return;
+    }
+    try {
+      const s = JSON.parse(text) as StateFile;
+      const now = this.now();
+      for (const sub of s.subscriptions ?? []) if (sub.refreshBefore > now) this.subs.set(sub.id, sub);
+      this.seen = Array.isArray(s.seen) ? new Set(s.seen) : null;
+    } catch (err) {
+      this.stateUnreadable = true;
+      log("warn", "events state unreadable; starting empty", { error: (err as Error).message });
+    }
+  }
+
+  status(): EventsStatus {
+    this.expire();
+    return { subscriptions: this.subs.size, ...this.counters, stateUnreadable: this.stateUnreadable };
+  }
+
+  private expire(): void {
+    const now = this.now();
+    for (const [id, s] of this.subs) if (s.refreshBefore <= now) this.subs.delete(id);
+  }
+
+  private persist(): Promise<void> {
+    if (!this.file) return Promise.resolve();
+    const file = this.file;
+    const state: StateFile = { subscriptions: [...this.subs.values()], seen: this.seen ? [...this.seen] : null };
+    const run = async () => {
+      const tmp = `${file}.${randomBytes(6).toString("hex")}.tmp`;
+      try {
+        await mkdir(join(file, ".."), { recursive: true });
+        await writeFile(tmp, JSON.stringify(state), { mode: 0o600 });
+        await rename(tmp, file);
+      } catch (err) {
+        await rm(tmp, { force: true }).catch(() => undefined);
+        log("warn", "events state not saved", { error: (err as Error).message });
+      }
+    };
+    this.saving = this.saving.then(run, run);
+    return this.saving;
+  }
+
+  private parseDelivery(params: Record<string, unknown>, needSecret: boolean): { url: URL; secret: string; key: Buffer | null } {
+    const d = params.delivery as Record<string, unknown> | undefined;
+    if (!d || typeof d !== "object") throw invalid("delivery is required");
+    if (d.mode !== "webhook") throw new EventsError(-32602, "only webhook delivery is supported", { supported: ["webhook"] });
+    if (typeof d.url !== "string") throw invalid("delivery.url is required");
+    let url: URL;
+    try {
+      url = checkCallbackUrl(d.url);
+    } catch (err) {
+      throw invalid((err as CallbackUrlError).message);
+    }
+    if (!needSecret) return { url, secret: "", key: null };
+    const key = typeof d.secret === "string" ? decodeSecret(d.secret) : null;
+    if (!key) throw invalid("delivery.secret must be whsec_<base64> of 24 to 64 bytes");
+    return { url, secret: d.secret as string, key };
+  }
+
+  private checkName(params: Record<string, unknown>): void {
+    if (params.name !== EVENT_NAME) throw new EventsError(-32602, `unknown event ${String(params.name)}`, { events: [EVENT_NAME] });
+  }
+
+  private idFor(args: VacancyFilter, url: string): string {
+    return "sub_" + createHash("sha256").update(`anonymous|${EVENT_NAME}|${canonical(args)}|${url}`).digest("hex").slice(0, 32);
+  }
+
+  async subscribe(params: Record<string, unknown>, dialect: "sep" | "openai" = "openai") {
+    this.checkName(params);
+    const args = parseFilter(params.arguments);
+    const { url, secret, key } = this.parseDelivery(params, true);
+    const id = this.idFor(args, url.href);
+    this.expire();
+    const existing = this.subs.get(id);
+    if (!existing) {
+      if (this.subs.size >= MAX_SUBSCRIPTIONS) throw new EventsError(-32000, "subscription limit reached on this server");
+      const sameHost = [...this.subs.values()].filter((s) => new URL(s.url).host === url.host).length;
+      if (sameHost >= MAX_PER_HOST) throw new EventsError(-32000, "subscription limit reached for this callback host");
+    }
+    // A new subscription, or a new secret, proves again that the callback wants these deliveries.
+    if (!existing || existing.secret !== secret) {
+      const failure = await verifyCallback(this.send, url.href, key!, id);
+      if (failure) {
+        log("info", "events: callback verification failed", { host: url.host, reason: failure });
+        throw new EventsError(dialect === "sep" ? CALLBACK_ERROR_SEP : CALLBACK_ERROR_OPENAI, "callback verification failed", { reason: failure });
+      }
+    }
+    const ttlRaw = params.ttlMs;
+    const ttl = typeof ttlRaw === "number" && Number.isFinite(ttlRaw) ? Math.min(Math.max(ttlRaw, MIN_TTL), MAX_TTL) : ttlRaw === null ? MAX_TTL : DEFAULT_TTL;
+    const refreshBefore = this.now() + ttl;
+    this.subs.set(id, {
+      id,
+      name: EVENT_NAME,
+      args,
+      url: url.href,
+      secret,
+      createdAt: existing?.createdAt ?? new Date(this.now()).toISOString(),
+      refreshBefore,
+      delivered: existing?.delivered ?? 0,
+    });
+    await this.persist();
+    log("info", existing ? "events: subscription refreshed" : "events: subscribed", { id, host: url.host, filters: Object.keys(args) });
+    // No replay: a subscription hears about roles posted after it starts.
+    return { resultType: "complete", id, refreshBefore: new Date(refreshBefore).toISOString(), cursor: null, truncated: false };
+  }
+
+  async unsubscribe(params: Record<string, unknown>) {
+    this.checkName(params);
+    const args = parseFilter(params.arguments);
+    const { url } = this.parseDelivery(params, false);
+    const id = this.idFor(args, url.href);
+    if (this.subs.delete(id)) {
+      await this.persist();
+      log("info", "events: unsubscribed", { id, host: url.host });
+    }
+    return { resultType: "complete" };
+  }
+
+  /**
+   * Called on every feed refresh. Roles not seen before are announced to the
+   * subscriptions they match. An unreadable feed says nothing and changes nothing;
+   * the first readable one only records what is already there.
+   */
+  onSnapshot(snap: FeedSnapshot): void {
+    if (snap.status !== "ok" && snap.status !== "stale") return;
+    const now = this.now();
+    const window = freshVacancies(snap.vacancies, now - SEEN_WINDOW_DAYS * DAY, now);
+    const first = this.seen === null;
+    const seen = this.seen ?? new Set<number>();
+    const fresh = first ? [] : window.filter((v) => !seen.has(v.id));
+    // Keep only ids still in the window, so the set does not grow without bound.
+    const next = new Set(window.map((v) => v.id));
+    for (const v of fresh) next.add(v.id);
+    const changed = first || fresh.length > 0 || next.size !== seen.size;
+    this.seen = next;
+    if (changed) void this.persist();
+    if (!fresh.length) return;
+    this.expire();
+    for (const v of fresh.reverse()) {
+      const body = payloadFor(v, this.publicUrl);
+      for (const sub of this.subs.values()) {
+        if (!matchesFilters(v, sub.args as Filters)) continue;
+        const eventId = "evt_" + createHash("sha256").update(`${sub.id}|${v.id}`).digest("hex").slice(0, 32);
+        const msg = JSON.stringify({ eventId, name: EVENT_NAME, timestamp: new Date(now).toISOString(), data: body, cursor: null });
+        void this.deliver({ sub: sub.id, eventId, body: msg, attempt: 0 });
+      }
+    }
+  }
+
+  private allowDelivery(subId: string): boolean {
+    const now = this.now();
+    const times = (this.recent.get(subId) ?? []).filter((t) => now - t < HOUR);
+    if (times.length >= MAX_DELIVERIES_PER_HOUR) {
+      this.recent.set(subId, times);
+      return false;
+    }
+    times.push(now);
+    this.recent.set(subId, times);
+    return true;
+  }
+
+  private async deliver(job: Job): Promise<void> {
+    const sub = this.subs.get(job.sub);
+    if (!sub || sub.refreshBefore <= this.now()) return;
+    if (job.attempt === 0 && !this.allowDelivery(sub.id)) {
+      this.counters.dropped++;
+      log("warn", "events: delivery rate cap reached, event dropped", { id: sub.id, eventId: job.eventId });
+      return;
+    }
+    const key = decodeSecret(sub.secret)!;
+    let status = 0;
+    let error: string | null = null;
+    try {
+      // Same eventId on every attempt; timestamp and signature are fresh.
+      status = (await this.send(sub.url, headersFor(key, job.eventId, sub.id, job.body, this.now()), job.body)).status;
+    } catch (err) {
+      error = (err as Error).message;
+    }
+    if (status >= 200 && status < 300) {
+      this.counters.delivered++;
+      sub.delivered++;
+      log("info", "events: delivered", { id: sub.id, eventId: job.eventId, attempt: job.attempt });
+      return;
+    }
+    if (status === 410) {
+      // The receiver says the subscription is gone: stop for good.
+      this.subs.delete(sub.id);
+      void this.persist();
+      this.counters.failed++;
+      log("info", "events: callback answered 410, subscription removed", { id: sub.id });
+      return;
+    }
+    const retry = status !== 413 && !(status >= 300 && status < 400) && job.attempt < RETRY_DELAYS.length;
+    log("warn", "events: delivery failed", { id: sub.id, eventId: job.eventId, attempt: job.attempt, status, error, retry });
+    if (retry) {
+      this.schedule(() => void this.deliver({ ...job, attempt: job.attempt + 1 }), RETRY_DELAYS[job.attempt]!);
+      return;
+    }
+    this.counters.failed++;
+  }
+
+  /** For tests. */
+  async flush(): Promise<void> {
+    await this.saving;
+  }
+}
+
+function log(level: "info" | "warn", msg: string, fields: Record<string, unknown>): void {
+  (level === "warn" ? console.error : console.log)(JSON.stringify({ level, msg, ...fields }));
+}

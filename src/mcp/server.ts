@@ -10,7 +10,7 @@
 import { createHash } from "node:crypto";
 import { suggestions, suggestionsText } from "../feed/suggest.ts";
 import { matchText, rank } from "../match/rank.ts";
-import { McpServer, ResourceTemplate, createMcpHandler } from "@modelcontextprotocol/server";
+import { McpServer, ProtocolError, ResourceTemplate, createMcpHandler } from "@modelcontextprotocol/server";
 import { toNodeHandler } from "@modelcontextprotocol/node";
 import { registerAppResource, registerAppTool, RESOURCE_MIME_TYPE } from "@modelcontextprotocol/ext-apps/server";
 import * as z from "zod/v4";
@@ -21,6 +21,7 @@ import { feedData, feedSummary } from "../feed/data.ts";
 import { RESOURCE_DAYS, WHATS_NEW_URI, WhatsNewError, resourceIds, whatsNew, whatsNewText } from "../feed/whatsnew.ts";
 import type { FeedStore } from "../feed/store.ts";
 import { RateLimiter } from "../limits.ts";
+import { EventsError, SEP_EXTENSION, eventsList, type EventsHub } from "../events/hub.ts";
 
 /** Served by /help with the component reference (kept out of the edit tool description). */
 const SURFACE_HELP =
@@ -48,6 +49,8 @@ export interface McpDeps {
   appHtml: () => string;
   publicUrl: string;
   version: string;
+  /** MCP Events (vacancy.posted by webhook); absent = not offered. */
+  events?: EventsHub | null;
 }
 
 const editLimiter = new RateLimiter(120, 60 * 60 * 1000);
@@ -141,10 +144,18 @@ export function buildMcpServer(deps: McpDeps): McpServer {
         "Call jobfeed_feed_dashboard to show it. To change the layout, call jobfeed_edit_dashboard with the dashboard id it returned. " +
         "For \"what is new for me\", call jobfeed_whats_new with the user's profile and a min_score. " +
         `Clients on protocol 2026-07-28 can subscribe to ${WHATS_NEW_URI} (subscriptions/listen): it is updated when a new role is posted; ` +
-        "on that notification, call jobfeed_whats_new with the user's profile to decide whether to tell them. The server stores no profile.",
-      capabilities: { resources: { subscribe: true, listChanged: false } },
+        "on that notification, call jobfeed_whats_new with the user's profile to decide whether to tell them. " +
+        "Clients with MCP Events can subscribe to vacancy.posted (webhook) with filters such as stack, location or minSalaryEUR, and get each new matching role as it is posted. " +
+        "The server stores no profile.",
+      capabilities: {
+        resources: { subscribe: true, listChanged: false },
+        // MCP Events, advertised both ways: SEP-3415 reads the extension, ChatGPT (OpenAI's
+        // earlier draft) reads capabilities.events. One implementation answers both.
+        ...(deps.events ? { events: {}, extensions: { [SEP_EXTENSION]: { listChanged: false } } } : {}),
+      } as never,
     },
   );
+  if (deps.events) registerEvents(server, deps.events);
 
   server.registerResource(
     "new vacancies",
@@ -363,6 +374,33 @@ export function buildMcpServer(deps: McpDeps): McpServer {
   return server;
 }
 
+const EventParams = z.looseObject({});
+
+function registerEvents(server: McpServer, hub: EventsHub): void {
+  const dialect = (): "sep" | "openai" => {
+    const caps = server.server.getClientCapabilities() as { extensions?: Record<string, unknown> } | undefined;
+    return caps?.extensions?.[SEP_EXTENSION] ? "sep" : "openai";
+  };
+  const call = async <T>(method: string, fn: () => Promise<T> | T): Promise<T> => {
+    try {
+      return await fn();
+    } catch (err) {
+      if (err instanceof EventsError) {
+        logTool({ tool: method, outcome: "error", code: err.code, error: err.message.slice(0, 200) });
+        throw new ProtocolError(err.code, err.message, err.data);
+      }
+      throw err;
+    }
+  };
+  server.server.setRequestHandler("events/list", { params: EventParams }, () => eventsList() as never);
+  server.server.setRequestHandler("events/subscribe", { params: EventParams }, (p) =>
+    call("events/subscribe", () => hub.subscribe(p as Record<string, unknown>, dialect())) as never,
+  );
+  server.server.setRequestHandler("events/unsubscribe", { params: EventParams }, (p) =>
+    call("events/unsubscribe", () => hub.unsubscribe(p as Record<string, unknown>)) as never,
+  );
+}
+
 /**
  * Tells subscribers of WHATS_NEW_URI when a role appears in it. Only a role id
  * not seen in the previous readable snapshot counts: refreshes that change
@@ -384,6 +422,16 @@ export function mcpNodeHandler(deps: McpDeps) {
     onerror: (err) => console.error(JSON.stringify({ level: "warn", msg: "mcp request failed", error: err.message })),
     maxSubscriptions: 256,
   });
+  if (deps.events) {
+    const hub = deps.events;
+    deps.feed.onChange((snap) => {
+      try {
+        hub.onSnapshot(snap);
+      } catch (err) {
+        console.error(JSON.stringify({ level: "warn", msg: "events: announce failed", error: (err as Error).message }));
+      }
+    });
+  }
   watchNewRoles(deps.feed, (uri) => {
     // A push problem must not look like a failed feed refresh or skip other listeners.
     try {

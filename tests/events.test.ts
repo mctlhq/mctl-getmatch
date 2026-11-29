@@ -1,0 +1,225 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { createHmac } from "node:crypto";
+import { mkdtemp, readFile, stat } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { createServer } from "node:http";
+import { CALLBACK_ERROR_OPENAI, EVENT_NAME, EventsHub, parseFilter } from "../src/events/hub.ts";
+import { checkCallbackUrl, decodeSecret, isPublicAddress, makePublicLookup, sign, verifyCallback, type WebhookSender } from "../src/events/webhook.ts";
+import type { FeedSnapshot } from "../src/feed/store.ts";
+import type { Vacancy } from "../src/feed/parse.ts";
+import { SurfaceStore } from "../src/a2ui/surfaces.ts";
+import { loadConfig } from "../src/config.ts";
+import { FeedStore } from "../src/feed/store.ts";
+import { createApp } from "../src/server.ts";
+import { fixturePosts, ScriptedSource } from "./helpers.ts";
+
+const SECRET = "whsec_" + Buffer.alloc(32, 7).toString("base64");
+const NOW = Date.parse("2026-11-29T12:00:00Z");
+
+function vac(id: number, over: Partial<Vacancy> = {}): Vacancy {
+  const date = new Date(NOW - 3600_000).toISOString();
+  return {
+    id, date, title: `Role ${id}`, company: "Acme", salaryMin: 5000, salaryMax: 7000, currency: "EUR", location: "Белград",
+    places: ["Белград"], countries: ["Сербия"], format: "remote", relocation: false, stack: ["Go", "Kubernetes"], english: "B2",
+    tasks: "Build the platform. ".repeat(20), about: "We make things. ".repeat(20), reposts: 0, firstPosted: date, deadline: null, campaign: false,
+    ...over,
+  };
+}
+const snap = (vacancies: Vacancy[], status: FeedSnapshot["status"] = "ok") =>
+  ({ status, vacancies, fetchedAt: new Date(NOW).toISOString(), lastAttemptAt: null, other: {} }) as unknown as FeedSnapshot;
+
+/** A callback that echoes challenges and records deliveries. */
+function receiver(opts: { echo?: boolean; status?: number } = {}) {
+  const got: Array<{ url: string; headers: Record<string, string>; body: any }> = [];
+  const send: WebhookSender = async (url, headers, body) => {
+    const parsed = JSON.parse(body);
+    got.push({ url, headers, body: parsed });
+    if (parsed.type === "verification") {
+      return { status: 200, body: JSON.stringify({ challenge: opts.echo === false ? "wrong" : parsed.challenge }) };
+    }
+    return { status: opts.status ?? 204, body: "" };
+  };
+  return { got, send, deliveries: () => got.filter((g) => g.body.type !== "verification") };
+}
+
+const sub = (args: Record<string, unknown> = {}, url = "https://hooks.example.com/mcp") => ({
+  name: EVENT_NAME,
+  arguments: args,
+  delivery: { mode: "webhook", url, secret: SECRET },
+});
+
+test("Standard Webhooks signature matches the spec's reference vector", () => {
+  const key = decodeSecret("whsec_MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw")!;
+  assert.equal(sign(key, "msg_p5jXN8AQM9LWM0D4loKWxJek", 1614265330, '{"test": 2432232314}'), "v1,g0hM9SsE+OTPJTGt/tmIKtSyZlE3uFJELVlNIOLJ1OE=");
+  assert.equal(decodeSecret("whsec_" + Buffer.alloc(8).toString("base64")), null, "too short");
+  assert.equal(decodeSecret("nope"), null);
+});
+
+test("callback urls: only public https hosts", () => {
+  checkCallbackUrl("https://chatgpt.com/backend-api/mcp/events/abc");
+  for (const bad of ["http://example.com/x", "https://127.0.0.1/x", "https://[::1]/x", "https://localhost/x", "https://example.com:8443/x", "https://u:p@example.com/x", "https://intranet/x", "https://svc.internal/x"]) {
+    assert.throws(() => checkCallbackUrl(bad), bad);
+  }
+  for (const a of ["10.1.2.3", "100.64.0.1", "169.254.169.254", "172.20.0.1", "192.168.1.1", "127.0.0.1", "::1", "fd00::1", "fe80::1", "::ffff:10.0.0.1", "0.0.0.0"]) {
+    assert.equal(isPublicAddress(a), false, a);
+  }
+  for (const a of ["1.1.1.1", "104.18.0.1", "2606:4700::1111"]) assert.equal(isPublicAddress(a), true, a);
+});
+
+test("the connection's own lookup refuses a name with any non-public address", async () => {
+  const lookupWith = (addrs: string[]) =>
+    new Promise<{ err: any; address: string }>((res) =>
+      makePublicLookup((_h, _o, cb) => cb(null, addrs.map((a) => ({ address: a, family: a.includes(":") ? 6 : 4 }))))("h.example.com", {}, (err: any, address: any) => res({ err, address })),
+    );
+  assert.equal((await lookupWith(["93.184.216.34"])).address, "93.184.216.34");
+  assert.equal((await lookupWith(["93.184.216.34", "10.0.0.5"])).err?.code, "ENOTPUBLIC", "one private answer is enough to refuse");
+  assert.equal((await lookupWith(["169.254.169.254"])).err?.code, "ENOTPUBLIC");
+  assert.equal((await lookupWith([])).err?.code, "ENOTPUBLIC");
+});
+
+test("verification: the callback must echo the challenge, signed", async () => {
+  const r = receiver();
+  assert.equal(await verifyCallback(r.send, "https://hooks.example.com/x", decodeSecret(SECRET)!, "sub_1"), null);
+  const v = r.got[0]!;
+  assert.equal(v.body.type, "verification");
+  const expect = "v1," + createHmac("sha256", decodeSecret(SECRET)!).update(`${v.headers["webhook-id"]}.${v.headers["webhook-timestamp"]}.${JSON.stringify(v.body)}`).digest("base64");
+  assert.equal(v.headers["webhook-signature"], expect);
+  assert.equal(v.headers["x-mcp-subscription-id"], "sub_1");
+  assert.equal(await verifyCallback(receiver({ echo: false }).send, "https://h.example.com/x", decodeSecret(SECRET)!, "s"), "challenge_failed");
+  const redirect: WebhookSender = async () => ({ status: 302, body: "" });
+  assert.equal(await verifyCallback(redirect, "https://h.example.com/x", decodeSecret(SECRET)!, "s"), "redirect");
+});
+
+test("subscribe verifies, is idempotent, and an unverified callback gets the callback error", async () => {
+  const r = receiver();
+  const hub = new EventsHub({ stateDir: null, publicUrl: "https://gm.example", send: r.send, now: () => NOW });
+  const a = await hub.subscribe(sub({ stack: ["Kubernetes", "Go"] }));
+  const b = await hub.subscribe(sub({ stack: ["Go", "Kubernetes"] }));
+  assert.equal(a.id, b.id, "same filters in another order are the same subscription");
+  assert.equal(r.got.length, 1, "a repeat with the same secret is not verified again");
+  assert.equal(hub.status().subscriptions, 1);
+  assert.equal(Date.parse(a.refreshBefore), NOW + 7 * 86_400_000);
+  assert.equal(a.cursor, null);
+
+  const bad = new EventsHub({ stateDir: null, publicUrl: "https://gm.example", send: receiver({ echo: false }).send, now: () => NOW });
+  await assert.rejects(bad.subscribe(sub()), (e: any) => e.code === CALLBACK_ERROR_OPENAI && e.data.reason === "challenge_failed");
+  await assert.rejects(bad.subscribe(sub(), "sep"), (e: any) => e.code === -32027);
+  assert.equal(bad.status().subscriptions, 0);
+
+  await assert.rejects(hub.subscribe({ ...sub(), name: "other" }), (e: any) => e.code === -32602);
+  await assert.rejects(hub.subscribe({ ...sub(), delivery: { mode: "push" } }), (e: any) => e.code === -32602);
+  await assert.rejects(hub.subscribe(sub({ salary: 1 })), (e: any) => e.code === -32602);
+  await assert.rejects(hub.subscribe(sub({}, "https://10.0.0.1/x")), (e: any) => e.code === -32602);
+
+  assert.deepEqual(await hub.unsubscribe({ name: EVENT_NAME, arguments: { stack: ["Go", "Kubernetes"] }, delivery: { mode: "webhook", url: "https://hooks.example.com/mcp" } }), { resultType: "complete" });
+  assert.equal(hub.status().subscriptions, 0);
+});
+
+test("only roles new since the last look are delivered, to matching subscriptions, signed", async () => {
+  const r = receiver();
+  const hub = new EventsHub({ stateDir: null, publicUrl: "https://gm.example", send: r.send, now: () => NOW });
+  await hub.subscribe(sub({ stack: ["Go"], location: "Serbia" }));
+  await hub.subscribe(sub({ stack: ["Rust"] }, "https://other.example.com/cb"));
+  hub.onSnapshot(snap([vac(1)])); // first look: baseline only
+  hub.onSnapshot(snap([], "unavailable")); // unreadable: nothing
+  hub.onSnapshot(snap([vac(1), vac(2), vac(3, { stack: ["Python"] })]));
+  await new Promise((res) => setImmediate(res));
+  const d = r.deliveries();
+  assert.deepEqual(d.map((x) => x.body.data.id), [2], "role 1 was already there; role 3 does not match; Rust has no match");
+  const e = d[0]!;
+  assert.equal(e.url, "https://hooks.example.com/mcp");
+  assert.equal(e.body.name, EVENT_NAME);
+  assert.equal(e.headers["webhook-id"], e.body.eventId);
+  assert.equal(e.body.data.salary, "5,000–7,000 EUR/month");
+  assert.equal(e.body.data.tasksExcerpt.length, 200);
+  const expect = "v1," + createHmac("sha256", decodeSecret(SECRET)!).update(`${e.headers["webhook-id"]}.${e.headers["webhook-timestamp"]}.${JSON.stringify(e.body)}`).digest("base64");
+  assert.equal(e.headers["webhook-signature"], expect);
+  hub.onSnapshot(snap([vac(1), vac(2), vac(3)]));
+  await new Promise((res) => setImmediate(res));
+  assert.equal(r.deliveries().length, 1, "a role is announced once");
+});
+
+test("failed deliveries retry with the same eventId; 410 ends the subscription", async () => {
+  let status = 503;
+  const got: any[] = [];
+  const send: WebhookSender = async (_u, headers, body) => {
+    const p = JSON.parse(body);
+    if (p.type === "verification") return { status: 200, body: JSON.stringify({ challenge: p.challenge }) };
+    got.push(headers["webhook-id"]);
+    return { status, body: "" };
+  };
+  const later: Array<() => void> = [];
+  const hub = new EventsHub({ stateDir: null, publicUrl: "https://gm.example", send, now: () => NOW, schedule: (fn) => later.push(fn) });
+  await hub.subscribe(sub());
+  hub.onSnapshot(snap([]));
+  hub.onSnapshot(snap([vac(5)]));
+  await new Promise((res) => setImmediate(res));
+  assert.equal(later.length, 1, "a 503 is retried");
+  status = 410;
+  later.shift()!();
+  await new Promise((res) => setImmediate(res));
+  assert.equal(got.length, 2);
+  assert.equal(got[0], got[1], "same eventId on retry");
+  assert.equal(later.length, 0, "410 is not retried");
+  assert.equal(hub.status().subscriptions, 0, "410 removes the subscription");
+});
+
+test("subscriptions and the seen set survive a restart; the file is 0600", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "gm-ev-"));
+  const r = receiver();
+  const hub = new EventsHub({ stateDir: dir, publicUrl: "https://gm.example", send: r.send, now: () => NOW });
+  await hub.subscribe(sub());
+  hub.onSnapshot(snap([vac(1)]));
+  await hub.flush();
+  assert.equal((await stat(join(dir, "event-subscriptions.json"))).mode & 0o777, 0o600);
+  const again = new EventsHub({ stateDir: dir, publicUrl: "https://gm.example", send: r.send, now: () => NOW });
+  await again.load();
+  assert.equal(again.status().subscriptions, 1);
+  again.onSnapshot(snap([vac(1), vac(2)]));
+  await new Promise((res) => setImmediate(res));
+  assert.deepEqual(r.deliveries().map((x) => x.body.data.id), [2], "role 1 is not re-announced after a restart");
+  const expired = new EventsHub({ stateDir: dir, publicUrl: "https://gm.example", send: r.send, now: () => NOW + 8 * 86_400_000 });
+  await expired.load();
+  assert.equal(expired.status().subscriptions, 0, "past refreshBefore is gone");
+  assert.ok(!(await readFile(join(dir, "event-subscriptions.json"), "utf8")).includes("profile"));
+});
+
+test("parseFilter keeps only known keys and normalises the stack", () => {
+  assert.deepEqual(parseFilter({ stack: ["Go", " Go", "Rust"], location: " Кипр " }), { stack: ["Go", "Rust"], location: "Кипр" });
+  assert.throws(() => parseFilter({ profile: "my resume" }));
+});
+
+async function rpc(base: string, method: string, params: Record<string, unknown> = {}) {
+  const meta = { "io.modelcontextprotocol/protocolVersion": "2026-07-28", "io.modelcontextprotocol/clientInfo": { name: "t", version: "1" }, "io.modelcontextprotocol/clientCapabilities": {} };
+  const r = await fetch(base + "/mcp", {
+    method: "POST",
+    headers: { "content-type": "application/json", accept: "application/json, text/event-stream", "mcp-protocol-version": "2026-07-28", "mcp-method": method },
+    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params: { ...params, _meta: meta } }),
+  });
+  return (await r.json()) as { result?: any; error?: { code: number; message: string } };
+}
+
+test("the MCP endpoint advertises events both ways and answers events/list and subscribe", async () => {
+  const feed = new FeedStore(new ScriptedSource([fixturePosts()]), "@g_jobbot", 1);
+  await feed.refresh();
+  const srv = createServer();
+  await new Promise<void>((r) => srv.listen(0, "127.0.0.1", r));
+  const base = `http://127.0.0.1:${(srv.address() as { port: number }).port}`;
+  process.env.PUBLIC_URL = base;
+  srv.on("request", createApp({ config: loadConfig(), feed, surfaces: new SurfaceStore(), editor: null }));
+  try {
+    const caps = (await rpc(base, "server/discover")).result.capabilities;
+    assert.deepEqual(caps.events, {}, "OpenAI dialect: capabilities.events");
+    assert.ok(caps.extensions?.["io.modelcontextprotocol/events"], "SEP-3415: extension");
+    const list = (await rpc(base, "events/list")).result;
+    assert.equal(list.events[0].name, EVENT_NAME);
+    assert.deepEqual(list.events[0].delivery, ["webhook"]);
+    const bad = await rpc(base, "events/subscribe", { name: EVENT_NAME, arguments: {}, delivery: { mode: "webhook", url: "http://x.example.com/", secret: SECRET } });
+    assert.equal(bad.error?.code, -32602);
+    assert.match(bad.error?.message ?? "", /https/);
+  } finally {
+    await new Promise<void>((r) => srv.close(() => r()));
+  }
+});
