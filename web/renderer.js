@@ -20,7 +20,7 @@
       unavailable: "The feed could not be read yet. No data is shown; this is not the same as zero vacancies.",
       stale: "The last refresh failed. Showing data from",
       all: "all", clear: "Clear filters", none: "No vacancies match these filters.",
-      saved: "Dashboard filter:", clearSaved: "Clear", search: "search", fromEUR: "from €",
+      savedFilter: "Dashboard filter:", clearSaved: "Clear", search: "search", fromEUR: "from €",
       other: "Other", unknown: "n/a", relocation: "relocation", reposts: "posted",
       fields: { salary: "Salary", location: "Location", format: "Format", stack: "Stack", english: "English", tasks: "Tasks",
         about: "About", date: "Posted", relocation: "Relocation", company: "Company", currency: "Currency" },
@@ -41,7 +41,7 @@
       unavailable: "Ленту пока не удалось прочитать. Данных нет; это не то же самое, что ноль вакансий.",
       stale: "Последнее обновление не удалось. Данные на",
       all: "все", clear: "Сбросить фильтры", none: "Нет вакансий под эти фильтры.",
-      saved: "Фильтр дашборда:", clearSaved: "Сбросить", search: "поиск", fromEUR: "от €",
+      savedFilter: "Фильтр дашборда:", clearSaved: "Сбросить", search: "поиск", fromEUR: "от €",
       other: "Другое", unknown: "н/д", relocation: "релокация", reposts: "публиковалась",
       fields: { salary: "Зарплата", location: "Локация", format: "Формат", stack: "Стек", english: "Английский", tasks: "Задачи",
         about: "О компании", date: "Опубликовано", relocation: "Релокация", company: "Компания", currency: "Валюта" },
@@ -491,7 +491,7 @@
       if (saved) {
         const b = el("div", "gm-saved");
         b.setAttribute("role", "status");
-        b.appendChild(el("span", "gm-saved-label", t.saved + " "));
+        b.appendChild(el("span", "gm-saved-label", t.savedFilter + " "));
         b.appendChild(el("span", "gm-saved-text", saved));
         // A count only when the feed was read: "0 vacancies" while loading would claim an empty market.
         // Counted with the saved filters alone, which is what the label names.
@@ -946,5 +946,5 @@
     return { process, reset, setLang, render, setView, setPersonal, state: () => surfaces };
   }
 
-  globalThis.GmA2UI = { create, CATALOG_ID, benchmark, inMarket, freshness, _test: { savedFilterText, savedCount, applyFilters, groupCounts, metric, salaryEUR, ptrSet, ptrGet, postedText, pageOf, freshness, inMarket, benchmark, roleKey } };
+  globalThis.GmA2UI = { create, CATALOG_ID, benchmark, inMarket, freshness, _test: { i18n: (lang) => I18N[lang], savedFilterText, savedCount, applyFilters, groupCounts, metric, salaryEUR, ptrSet, ptrGet, postedText, pageOf, freshness, inMarket, benchmark, roleKey } };
 })();

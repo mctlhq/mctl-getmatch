@@ -26,7 +26,14 @@ export function isCommand(input: string): boolean {
   return input.trimStart().startsWith("/");
 }
 
-function setFilter(f: Filters, key: string, value: string): string | null {
+/** Chat models quote multi-word values (q:"AI Infrastructure"); the quotes are not part of the value. */
+function unquote(value: string): string {
+  const m = /^(["'«“„])(.*)(["'»”“])$/.exec(value.trim());
+  return m ? m[2]!.trim() : value;
+}
+
+function setFilter(f: Filters, key: string, raw: string): string | null {
+  const value = unquote(raw);
   switch (key) {
     case "stack":
       f.stack = value.split(",").map((s) => s.trim()).filter(Boolean).slice(0, 10);

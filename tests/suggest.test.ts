@@ -12,7 +12,7 @@ import { defaultSurface } from "../src/a2ui/catalog.ts";
 
 const ctx: Record<string, any> = { Date, Math, Number, Object, Array, String, JSON, Intl };
 runInNewContext(readFileSync(new URL("../web/renderer.js", import.meta.url), "utf8"), ctx);
-const { applyFilters, inMarket, savedFilterText, savedCount } = ctx.GmA2UI._test;
+const { applyFilters, inMarket, savedFilterText, savedCount, i18n } = ctx.GmA2UI._test;
 
 const NOW = Date.parse("2026-11-29T12:00:00Z");
 let id = 0;
@@ -102,6 +102,21 @@ test("no suggestions when the feed could not be read; few roles, no suggestion",
   assert.deepEqual(suggestions(snap([vac(30, "Кипр", ["Rust"], null, false)]), NOW), [], "one role is not worth a filter");
   assert.equal(suggestionsText([]), "");
   assert.match(suggestionsText(suggestions(feed, NOW)), /jobfeed_edit_dashboard command "\/filter location:Кипр"/);
+});
+
+test("a quoted filter value is stored without its quotes", () => {
+  for (const cmd of ['/filter q:"AI Infrastructure"', "/filter q:«AI Infrastructure»", "/filter q:“AI Infrastructure”", "/filter q:AI Infrastructure"]) {
+    const r = runCommand(cmd, defaultSurface("main"), { isAdmin: false }) as { surface: { ui: { filters: { query?: string } } } };
+    assert.equal(r.surface.ui.filters.query, "AI Infrastructure", cmd);
+  }
+  const r = runCommand('/filter q:"AI" location:"Кипр"', defaultSurface("main"), { isAdmin: false }) as { surface: { ui: { filters: Record<string, unknown> } } };
+  assert.deepEqual(r.surface.ui.filters, { query: "AI", location: "Кипр" });
+});
+
+test("the strip label is its own string, not the vacancy card's Save button", () => {
+  assert.equal(i18n("en").savedFilter, "Dashboard filter:");
+  assert.equal(i18n("ru").savedFilter, "Фильтр дашборда:");
+  assert.equal(i18n("en").saved, "Saved");
 });
 
 test("saved filters are spelled out for the viewer", () => {
