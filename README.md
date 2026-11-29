@@ -44,7 +44,7 @@ Catalog: `/a2ui/v1/catalog.json`. Health: `/healthz`.
 |---|---|
 | `PUBLIC_URL` | `https://gm.mctl.ai` in production (https required) |
 | `REDIRECT_HOSTS` | comma-separated old host names answered with 308 to `PUBLIC_URL` (e.g. `getmatch.mctl.ai`) |
-| `TG_WORKER_TOKEN` | tg.mctl.ai worker token, scope `telegram:messages:read` |
+| `TG_WORKER_TOKEN` | tg.mctl.ai worker token, scope `telegram:messages:read`. The server renews it in the last third of its lifetime (`/api/mcp/worker-token/renew`, chain capped at a year from the mint) and keeps renewals in `STATE_DIR/tg-worker-token`; a newer mint in this variable wins. `/healthz` shows `token.expiresAt` and `renewalFailing`. |
 | `TG_MCP_URL` | defaults to `https://tg.mctl.ai/mcp` |
 | `TRUST_CF_CONNECTING_IP` | `true` only when the host is reachable through Cloudflare alone; per-IP limits then use `CF-Connecting-IP`, otherwise the socket peer. `X-Forwarded-For` is never trusted |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Google OAuth client, redirect `<PUBLIC_URL>/auth/callback` |

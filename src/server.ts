@@ -19,6 +19,7 @@ import { NebiusEditor } from "./edit/nebius.ts";
 import { feedData } from "./feed/data.ts";
 import { FeedStore, FixtureSource } from "./feed/store.ts";
 import { FeedReadError, TgMcpClient, type TgFeedSource } from "./feed/tgclient.ts";
+import { WorkerTokenKeeper } from "./feed/worker-token.ts";
 import { RateLimiter } from "./limits.ts";
 import { mcpNodeHandler } from "./mcp/server.ts";
 
@@ -115,6 +116,15 @@ export interface AppDeps {
   shares?: ShareStore;
   /** A saved layout was found at start but could not be read or validated. */
   sharedUnreadable?: boolean;
+  /** The tg.mctl.ai worker token and its renewal state, for /healthz. */
+  token?: WorkerTokenKeeper | null;
+}
+
+/** Expiry only: the reason of a failed renewal goes to the log, not to a public endpoint. */
+function tokenHealth(keeper: WorkerTokenKeeper | null | undefined) {
+  if (!keeper) return null;
+  const t = keeper.status();
+  return { expiresAt: t.expiresAt, chainEndsAt: t.chainEndsAt, lastRenewedAt: t.lastRenewedAt, renewalFailing: t.lastError !== null };
 }
 
 const SHARE_PATH = /^\/s\/([^/]+)$/;
@@ -540,7 +550,7 @@ export function createApp(deps: AppDeps) {
       if (path === "/readyz") return json(res, 200, { ok: true });
       if (path === "/healthz") {
         const s = feed.get();
-        return json(res, 200, { ok: true, version: VERSION, streams: sseCount, feed: { status: s.status, fetchedAt: s.fetchedAt, lastAttemptAt: s.lastAttemptAt } });
+        return json(res, 200, { ok: true, version: VERSION, streams: sseCount, feed: { status: s.status, fetchedAt: s.fetchedAt, lastAttemptAt: s.lastAttemptAt }, token: tokenHealth(deps.token) });
       }
       if (path === "/api/stream") return await stream(req, res, url);
       if (path === "/api/me") return json(res, 200, me(sessions?.get(req) ?? null));
@@ -559,11 +569,8 @@ export function createApp(deps: AppDeps) {
   };
 }
 
-function feedSource(config: Config): TgFeedSource {
-  if (config.feed.token) {
-    const token = config.feed.token;
-    return new TgMcpClient(config.feed.mcpUrl, () => token);
-  }
+function feedSource(config: Config, keeper: WorkerTokenKeeper | null): TgFeedSource {
+  if (keeper) return new TgMcpClient(config.feed.mcpUrl, () => keeper.token());
   if (config.feed.fixture) return new FixtureSource(config.feed.fixture);
   return {
     getMessages: async () => {
@@ -574,7 +581,10 @@ function feedSource(config: Config): TgFeedSource {
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   const config = loadConfig();
-  const feed = new FeedStore(feedSource(config), FEED_PEER);
+  const keeper = config.feed.token ? new WorkerTokenKeeper({ seed: config.feed.token, stateDir: config.stateDir, mcpUrl: config.feed.mcpUrl }) : null;
+  await keeper?.load();
+  keeper?.start();
+  const feed = new FeedStore(feedSource(config, keeper), FEED_PEER);
   const surfaces = new SurfaceStore();
   const sharedFile = config.stateDir ? new SharedLayoutFile(config.stateDir) : null;
   const restored = sharedFile ? await restoreShared(sharedFile, surfaces) : { publishedAt: null, unreadable: false };
@@ -590,7 +600,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
     : config.anthropic
       ? new ClaudeEditor(config.anthropic.apiKey, config.anthropic.model)
       : null;
-  const server = createServer(createApp({ config, feed, surfaces, editor, sharedFile, sharedPublishedAt, sharedUnreadable: restored.unreadable, shares }));
+  const server = createServer(createApp({ config, feed, surfaces, editor, sharedFile, sharedPublishedAt, sharedUnreadable: restored.unreadable, shares, token: keeper }));
   server.requestTimeout = 120_000;
   feed.start(config.feed.pollSeconds * 1000);
   server.listen(config.port, () => {
@@ -598,6 +608,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   });
   const stop = () => {
     feed.stop();
+    keeper?.stop();
     server.close(() => process.exit(0));
     setTimeout(() => process.exit(0), 5000).unref();
   };
