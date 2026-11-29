@@ -109,7 +109,12 @@
         const have = arr(v.stack).map((s) => str(s).toLowerCase());
         if (!f.stack.every((s) => have.includes(str(s).toLowerCase()))) return false;
       }
-      if (f.location && !ci(v.location, f.location)) return false;
+      if (f.location) {
+        // The feed's spellings were unified server-side (src/feed/parse.ts
+        // fixSpelling); apply the same map to the filter so old spellings match.
+        const want = str(f.location).replace(/Лимасол/g, "Лимассол").replace(/Объедин[её]нные Арабские Эмираты/g, "ОАЭ");
+        if (!ci(v.location, want) && !arr(v.places).some((p) => ci(p, want))) return false;
+      }
       if (f.company && !ci(v.company, f.company)) return false;
       if (f.format && v.format !== f.format) return false;
       if (f.currency && v.currency !== f.currency) return false;

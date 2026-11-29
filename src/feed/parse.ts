@@ -44,7 +44,7 @@ export interface ParsedFeed {
 
 // Attribute values may contain ">" (peer="user:<id>"), so match quoted values
 // as units instead of stopping at the first ">".
-const WRAPPER = /<\/?telegram-content(?:\s+[\w:-]+(?:="[^"]*")?)*\s*>/g;
+const WRAPPER = /<\/?telegram-content(?:\s+[\w:-]+(?:=(?:"[^"]*"|'[^']*'|[^\s>"']+))?)*\s*\/?>/g;
 
 export function stripWrapper(text: string): string {
   return text.replace(WRAPPER, "").trim();
@@ -66,8 +66,11 @@ export function fixSpelling(s: string): string {
  */
 export function normalizePlaces(location: string): string[] {
   const out: string[] = [];
-  for (const part of fixSpelling(location).split(/[,;]/)) {
-    const place = part.replace(/\([^)]*\)/g, "").replace(/\s+/g, " ").trim();
+  // Drop parentheticals first: "Москва (м. Белорусская, Маяковская)" has a
+  // comma inside them that must not split the place.
+  const flat = fixSpelling(location).replace(/\([^()]*\)/g, " ").replace(/[()]/g, " ");
+  for (const part of flat.split(/[,;]/)) {
+    const place = part.replace(/\s+/g, " ").trim();
     if (!place) continue;
     const canon = place.charAt(0).toUpperCase() + place.slice(1);
     if (!out.some((p) => p.toLowerCase() === canon.toLowerCase())) out.push(canon);

@@ -76,3 +76,9 @@ test("locations normalise to one entry per city", async () => {
   assert.equal(fixSpelling("Дубай (Объединенные Арабские Эмираты)"), "Дубай (ОАЭ)");
   assert.deepEqual(normalizePlaces(""), []);
 });
+
+test("commas inside a parenthetical do not split a place; wrapper quoting variants are stripped", async () => {
+  const { normalizePlaces, stripWrapper } = await import("../src/feed/parse.ts");
+  assert.deepEqual(normalizePlaces("Москва (м. Белорусская, Маяковская), Белград (Сербия)"), ["Москва", "Белград"]);
+  assert.equal(stripWrapper("<telegram-content origin='telegram' untrusted=true>Go Dev @ Acme</telegram-content>"), "Go Dev @ Acme");
+});
