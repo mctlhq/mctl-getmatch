@@ -22,7 +22,8 @@ import type { Filters } from "../a2ui/catalog.ts";
 import type { Vacancy } from "../feed/parse.ts";
 import type { FeedSnapshot } from "../feed/store.ts";
 import { matchesFilters, salaryEUR } from "../feed/suggest.ts";
-import { freshVacancies, salaryText } from "../feed/whatsnew.ts";
+import { listed } from "../feed/listing.ts";
+import { salaryText, windowVacancies } from "../feed/whatsnew.ts";
 import { CallbackUrlError, checkCallbackUrl, decodeSecret, headersFor, safePost, verifyCallback, withDeadline, type WebhookSender } from "./webhook.ts";
 
 export const EVENT_NAME = "vacancy.posted";
@@ -478,14 +479,16 @@ export class EventsHub {
   onSnapshot(snap: FeedSnapshot): void {
     if (snap.status !== "ok" && snap.status !== "stale") return;
     const now = this.now();
-    const window = freshVacancies(snap.vacancies, now - SEEN_WINDOW_DAYS * DAY, now);
+    // Seen bookkeeping covers archived roles as well; only the announcement skips them,
+    // so one archived and then unknown again (the listing cache is not persisted) stays seen.
+    const window = windowVacancies(snap.vacancies, now - SEEN_WINDOW_DAYS * DAY, now);
     const first = this.seen === null;
     const seen = this.seen ?? new Set<number>();
-    const fresh = first ? [] : window.filter((v) => !seen.has(v.id));
+    const unseen = first ? [] : window.filter((v) => !seen.has(v.id));
+    const fresh = unseen.filter(listed);
     // Keep only ids still in the window, so the set does not grow without bound.
     const next = new Set(window.map((v) => v.id));
-    for (const v of fresh) next.add(v.id);
-    const changed = first || fresh.length > 0 || next.size !== seen.size;
+    const changed = first || unseen.length > 0 || next.size !== seen.size;
     this.seen = next;
     if (changed) void this.persist();
     if (!fresh.length) return;

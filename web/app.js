@@ -662,13 +662,16 @@
       show.textContent = tr("Show in the list ↓", "Показать в списке ↓");
       show.addEventListener("click", () => showRole(m.id));
       // The role's own getmatch.ru page when its post linked one (same allowlist as the
-      // cards); otherwise the bot, since a bot chat has no public per-post links.
+      // cards), and no link otherwise: the bot chat has no public per-post links.
       const page = GmA2UI.vacancyHref(m.url);
-      const out = document.createElement("a");
-      out.className = "gm-cta";
-      out.href = page || "https://t.me/g_jobbot"; out.target = "_blank"; out.rel = "noopener noreferrer";
-      out.textContent = page ? tr("Open on getmatch.ru ↗", "Открыть на getmatch.ru ↗") : tr("Open in @g_jobbot ↗", "Открыть в @g_jobbot ↗");
-      links.append(show, out);
+      links.append(show);
+      if (page) {
+        const out = document.createElement("a");
+        out.className = "gm-cta";
+        out.href = page; out.target = "_blank"; out.rel = "noopener noreferrer";
+        out.textContent = tr("Open on getmatch.ru ↗", "Открыть на getmatch.ru ↗");
+        links.append(out);
+      }
       body.append(title, when, reasons, links);
       li.append(score, body);
       list.appendChild(li);

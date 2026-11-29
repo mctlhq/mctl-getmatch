@@ -3,6 +3,7 @@
 // the feed does not have. Each one is a slash command the dashboard can run
 // directly, or (command null) a question for the host model.
 
+import { listed } from "./listing.ts";
 import type { Filters } from "../a2ui/catalog.ts";
 import { FX_EUR } from "./data.ts";
 import { PLACE_ALIASES } from "./places.ts";
@@ -81,7 +82,7 @@ const fmt = (n: number) => n.toLocaleString("en-GB");
  */
 export function suggestions(snap: FeedSnapshot, now = Date.now(), saved: Filters = {}): Suggestion[] {
   if (snap.status !== "ok" && snap.status !== "stale") return [];
-  const open = (v: Vacancy) => !(v.deadline && Date.parse(v.deadline) < now);
+  const open = (v: Vacancy) => listed(v) && !(v.deadline && Date.parse(v.deadline) < now);
   const all = snap.vacancies.filter((v) => now - Date.parse(v.date) <= 365 * DAY && open(v));
   const set = (k: keyof Filters) => saved[k] !== undefined && saved[k] !== null && saved[k] !== "" && !(Array.isArray(saved[k]) && !(saved[k] as unknown[]).length);
   const hasSaved = (Object.keys(saved) as Array<keyof Filters>).some(set);
