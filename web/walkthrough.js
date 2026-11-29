@@ -111,6 +111,7 @@
     if (h.live) return;
     const label = box.querySelector(".walk-label");
     if (label) label.replaceChildren(bi(h.en, h.ru));
+    box.setAttribute("aria-label", "Walkthrough: a sample profile ranked against a feed snapshot; the latest refresh failed");
     box.classList.add("stale");
   }
 
