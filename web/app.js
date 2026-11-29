@@ -9,7 +9,6 @@
   let lang = "en";
   // Declared up front: setLang runs before the sections that fill them.
   let me = null;
-  let mode = "web";
   let shim = null;
   let shimReady = null;
   let mirroredOnHello = false;
@@ -38,7 +37,8 @@
       $("tab-" + t).setAttribute("aria-selected", String(on));
       $("panel-" + t).hidden = !on;
     }
-    try { history.replaceState(null, "", name === "dash" ? location.pathname + (mode === "mcp" ? "#mcp" : "") : "#" + name); } catch (_) { /* ignore */ }
+    try { history.replaceState(null, "", name === "dash" ? location.pathname : "#" + name); } catch (_) { /* ignore */ }
+    if (name === "how") showPreview();
   }
   for (const t of tabs) $("tab-" + t).addEventListener("click", () => openTab(t));
   $("panel-dash").parentElement.addEventListener("keydown", (e) => {
@@ -48,14 +48,14 @@
     $("tab-" + next).focus();
   });
 
-  // ---- render mode: web page or MCP App view -----------------------------------------
-  // Both show the same A2UI layout. In "mcp" mode this page acts as an MCP Apps
-  // host: the ui:// view runs in a sandboxed iframe and the prompt bar edits the
-  // dashboard that view shows, the way a chat model would.
+  // ---- MCP App preview -------------------------------------------------------------
+  // "How it works" shows the ui:// view the way a chat client would: this page acts
+  // as an MCP Apps host and the view runs in a sandboxed iframe. It is mounted on
+  // first open and re-synced to the user's own layout on every open after that.
   function shimNote(text, err) {
     const n = $("shim-note");
     n.textContent = text === "ui/message"
-      ? tr("In a chat this text would go to the host model. Here, use the prompt bar above.", "В чате этот текст ушёл бы модели хоста. Здесь пишите в строку промпта сверху.")
+      ? tr("In a chat this text would go to the host model. Here, use the prompt bar on the Dashboard tab.", "В чате этот текст ушёл бы модели хоста. Здесь пишите в строку промпта на вкладке «Дашборд».")
       : text;
     n.style.color = err ? "var(--danger-ink)" : "";
   }
@@ -67,8 +67,8 @@
         log: $("shim-log"),
         theme: () => (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light"),
         onNote: shimNote,
-        // Start the view from the signed-in user's own layout, so switching modes
-        // changes how the layout is rendered, not which layout it is.
+        // Start the view from the signed-in user's own layout, so the preview shows
+        // the same dashboard as the Dashboard tab.
         onReady: async (id) => {
           if (me && me.user && id) await postEdit({ mirror: true, dashboard_id: id }).catch(() => {});
           resolve();
@@ -78,32 +78,22 @@
     });
     return shimReady;
   }
-  function setMode(m) {
-    mode = m === "mcp" ? "mcp" : "web";
-    const mcp = mode === "mcp";
-    $("mode-web").setAttribute("aria-checked", String(!mcp));
-    $("mode-mcp").setAttribute("aria-checked", String(mcp));
-    $("surface").hidden = mcp;
-    $("mcp-mode").hidden = !mcp;
-    $("mode-hint-web").hidden = mcp;
-    $("mode-hint-mcp").hidden = !mcp;
-    if (mcp) {
-      if (shim) {
-        // Re-sync after edits made in web mode.
-        const id = shim.dashboardId();
-        (me && me.user && id ? postEdit({ mirror: true, dashboard_id: id }) : Promise.resolve()).then(() => shim.refresh()).catch(() => {});
-      } else mountShim();
-    }
-    try { history.replaceState(null, "", location.pathname + (mcp ? "#mcp" : "")); } catch (_) { /* ignore */ }
+  function showPreview() {
+    if (!shim) { mountShim(); return; }
+    const id = shim.dashboardId();
+    (me && me.user && id ? postEdit({ mirror: true, dashboard_id: id }) : Promise.resolve()).then(() => shim.refresh()).catch(() => {});
   }
-  $("mode-web").addEventListener("click", () => setMode("web"));
-  $("mode-mcp").addEventListener("click", () => setMode("mcp"));
-  $("mode-web").parentElement.addEventListener("keydown", (e) => {
-    if (e.key === "ArrowRight" || e.key === "ArrowLeft") { setMode(mode === "web" ? "mcp" : "web"); $("mode-" + mode).focus(); }
+  $("preview-link").addEventListener("click", (e) => {
+    e.preventDefault();
+    openTab("how");
+    $("preview").scrollIntoView({ behavior: "smooth", block: "start" });
   });
 
-  if (location.hash === "#how") openTab("how");
-  else { openTab("dash"); if (location.hash === "#mcp") setMode("mcp"); }
+  // #preview links to the preview; #mcp is the old link to the same place.
+  if (location.hash === "#how" || location.hash === "#mcp" || location.hash === "#preview") {
+    openTab("how");
+    if (location.hash !== "#how") setTimeout(() => $("preview").scrollIntoView({ block: "start" }), 0);
+  } else openTab("dash");
 
   $("mcp-url").textContent = location.origin + "/mcp";
   const copyFrom = (btn, get) => btn.addEventListener("click", async () => {
@@ -149,10 +139,10 @@
     $("cta-devlogin").hidden = f.google || !f.devLogin;
     $("prompt-send").disabled = !signedIn;
     setPlaceholder();
-    // A deep link to #mcp mounts the view before the session is known; mirror now,
-    // once: applyMe runs again on every SSE reconnect and must not overwrite
+    // A deep link to the preview mounts the view before the session is known; mirror
+    // now, once: applyMe runs again on every SSE reconnect and must not overwrite
     // edits made to the view since.
-    if (signedIn && mode === "mcp" && shim && !mirroredOnHello) {
+    if (signedIn && shim && !mirroredOnHello) {
       mirroredOnHello = true;
       shimReady.then(() => {
         const id = shim.dashboardId();
@@ -192,16 +182,11 @@
     $("prompt-send").disabled = true;
     note(input.startsWith("/") ? "…" : tr("The model is editing the layout…", "Модель правит раскладку…"));
     try {
-      const target = mode === "mcp" && shim ? (await shimReady, shim.dashboardId()) : null;
-      if (mode === "mcp" && !target) {
-        note(tr("The MCP view did not start; switch to Web page or reload.", "MCP-view не запустился: переключитесь на веб-страницу или перезагрузите."), true);
-        return;
-      }
-      const { res, body } = await postEdit(target ? { input, dashboard_id: target } : { input });
+      // Edits go to the user's own layout; the preview mirrors it when opened.
+      const { res, body } = await postEdit({ input });
       if (res.ok) {
         note(body.message || "OK");
         $("prompt-input").value = "";
-        if (target) await shim.refresh().catch(() => {});
       } else note((body.error || "HTTP " + res.status) + (Array.isArray(body.problems) ? "\n" + body.problems.join("\n") : ""), true);
     } catch (_) {
       note(tr("Network error; nothing changed.", "Ошибка сети, ничего не изменилось."), true);
