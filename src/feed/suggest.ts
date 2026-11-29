@@ -58,7 +58,9 @@ export function matchesFilters(v: Vacancy, f: Filters): boolean {
     const e = salaryEUR(v);
     if (e === null || e < f.minSalaryEUR) return false;
   }
-  if (f.query && !(ci(v.title, f.query) || ci(v.tasks, f.query) || ci(v.about, f.query))) return false;
+  // Title only: the posted prose is not published, so it must not decide what matches
+  // either (counts would differ from the page, and a query could probe the hidden text).
+  if (f.query && !ci(v.title, f.query)) return false;
   return true;
 }
 

@@ -15,7 +15,7 @@
   const BOT_URL = "https://t.me/g_jobbot";
   /** Only a getmatch.ru vacancy page is ever linked from a card, whatever the data says. */
   function vacancyHref(url) {
-    return typeof url === "string" && /^https:\/\/getmatch\.ru\/vacancies\/\d+(?:-[a-z0-9-]+)?\/?$/.test(url) ? url : null;
+    return typeof url === "string" && /^https:\/\/getmatch\.ru\/vacancies\/\d+(?:-[a-z0-9-]{1,200})?\/?$/.test(url) ? url : null;
   }
 
   const I18N = {
@@ -220,7 +220,7 @@
         const e = salaryEUR(v, fx);
         if (e === null || e < f.minSalaryEUR) return false;
       }
-      if (f.query && !(ci(v.title, f.query) || ci(v.tasks, f.query) || ci(v.about, f.query))) return false;
+      if (f.query && !ci(v.title, f.query)) return false;
       return true;
     });
   }

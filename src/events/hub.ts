@@ -85,7 +85,7 @@ export const ARGUMENTS_SCHEMA = {
     format: { type: "string", enum: ["office", "hybrid", "remote"] },
     relocation: { type: "boolean", description: "true: only roles that offer relocation." },
     minSalaryEUR: { type: "number", minimum: 0, maximum: 100000, description: "Monthly floor in EUR (midpoint of the posted range at demo rates)." },
-    query: { type: "string", maxLength: 60, description: "Words in the title or description, e.g. \"AI Infrastructure\"." },
+    query: { type: "string", maxLength: 60, description: "Words in the title, e.g. \"AI Infrastructure\"." },
   },
 } as const;
 

@@ -53,3 +53,12 @@ test("the renderer links only a getmatch.ru vacancy page", () => {
   assert.equal(vacancyHref(PAGE), PAGE);
   for (const bad of ["https://evil.example/vacancies/1", "javascript:alert(1)", PAGE + "?x=1", null, 5]) assert.equal(vacancyHref(bad), null, String(bad));
 });
+
+test("a campaign replacing a card keeps its own page, or takes the card's", () => {
+  const card = { id: 5, date: "2026-10-01T09:00:00Z", text: "Senior QA Engineer @ Northwind\n\nот 4 000 €\n\nСтек: Python, Playwright", links: [{ text: "Senior QA Engineer", url: "https://getmatch.ru/vacancies/5-qa" }] };
+  const campaign = { id: 9, date: "2026-11-27T09:00:00Z", text: "Northwind ищет Senior QA Engineer: заявки до 5 декабря" };
+  const [a] = parseFeed([campaign, card]).vacancies;
+  assert.equal(a!.url, "https://getmatch.ru/vacancies/5-qa");
+  const [b] = parseFeed([{ ...campaign, links: [{ text: "Senior QA Engineer", url: "https://getmatch.ru/vacancies/9-qa" }] }, card]).vacancies;
+  assert.equal(b!.url, "https://getmatch.ru/vacancies/9-qa");
+});
