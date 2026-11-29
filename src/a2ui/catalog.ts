@@ -377,7 +377,7 @@ export function defaultSurface(surfaceId: string): Surface {
         title: t("Vacancies", "Вакансии"),
         layout: "cards",
         limit: 24,
-        fields: ["company", "salary", "location", "format", "stack", "english", "tasks"],
+        fields: ["company", "salary", "location", "format", "stack", "english"],
       },
     ],
   };
