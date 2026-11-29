@@ -73,6 +73,13 @@ function salaryText(v: Vacancy): string | null {
   return `${range} ${v.currency}/month`;
 }
 
+/** Roles posted after sinceMs and not past a stated deadline, newest first; uncapped. */
+function freshVacancies(all: Vacancy[], sinceMs: number, now: number): Vacancy[] {
+  return all
+    .filter((v) => Date.parse(v.date) > sinceMs && !(v.deadline && Date.parse(v.deadline) < now))
+    .sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : b.id - a.id));
+}
+
 export function whatsNew(
   snap: FeedSnapshot,
   opts: { since?: string; days?: number; profile?: string; minScore?: number; limit?: number },
@@ -84,10 +91,7 @@ export function whatsNew(
   const known = snap.status === "ok" || snap.status === "stale";
   if (!known) return { state: "unknown", feed, since, newCount: 0, roles: [], truncated: false };
 
-  const open = (v: Vacancy) => !(v.deadline && Date.parse(v.deadline) < now);
-  const fresh = snap.vacancies
-    .filter((v) => Date.parse(v.date) > sinceMs && open(v))
-    .sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : b.id - a.id));
+  const fresh = freshVacancies(snap.vacancies, sinceMs, now);
 
   const toRole = (v: Vacancy): NewRole => ({
     id: v.id,
@@ -161,5 +165,6 @@ export function whatsNewText(r: WhatsNew, publicUrl: string): string {
 /** Ids of the roles the subscribable resource lists; a new id is what a subscriber is told about. */
 export function resourceIds(snap: FeedSnapshot, now = Date.now()): Set<number> | null {
   if (snap.status !== "ok" && snap.status !== "stale") return null;
-  return new Set(whatsNew(snap, { days: RESOURCE_DAYS, limit: MAX_ITEMS }, now).roles.map((v) => v.id));
+  // Every role in the window, not the capped list: a role leaving the top 50 must not look like a new one.
+  return new Set(freshVacancies(snap.vacancies, now - RESOURCE_DAYS * 86_400_000, now).map((v) => v.id));
 }

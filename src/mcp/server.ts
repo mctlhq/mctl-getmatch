@@ -299,8 +299,13 @@ export function mcpNodeHandler(deps: McpDeps) {
     maxSubscriptions: 256,
   });
   watchNewRoles(deps.feed, (uri) => {
-    handler.notify.resourceUpdated(uri);
-    console.log(JSON.stringify({ level: "info", msg: "new roles: subscribers notified", uri }));
+    // A push problem must not look like a failed feed refresh or skip other listeners.
+    try {
+      handler.notify.resourceUpdated(uri);
+      console.log(JSON.stringify({ level: "info", msg: "new roles: subscribers notified", uri }));
+    } catch (err) {
+      console.error(JSON.stringify({ level: "warn", msg: "new roles: notify failed", error: (err as Error).message }));
+    }
   });
   return toNodeHandler(handler);
 }

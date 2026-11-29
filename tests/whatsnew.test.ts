@@ -5,7 +5,7 @@ import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/cli
 import { SurfaceStore } from "../src/a2ui/surfaces.ts";
 import { loadConfig } from "../src/config.ts";
 import { FeedStore, type FeedSnapshot } from "../src/feed/store.ts";
-import { WHATS_NEW_URI, resolveSince, whatsNew, whatsNewText } from "../src/feed/whatsnew.ts";
+import { WHATS_NEW_URI, resolveSince, resourceIds, whatsNew, whatsNewText } from "../src/feed/whatsnew.ts";
 import { watchNewRoles } from "../src/mcp/server.ts";
 import { createApp } from "../src/server.ts";
 import type { RawPost } from "../src/feed/parse.ts";
@@ -112,6 +112,21 @@ test("subscribers are told only when a new role appears", async () => {
   assert.deepEqual(sent, [WHATS_NEW_URI]);
   await feed.refresh(); // still the same set
   assert.deepEqual(sent, [WHATS_NEW_URI]);
+});
+
+test("a role leaving a window of more than 50 does not make the 51st look new", async () => {
+  const now = Date.now();
+  const many = Array.from({ length: 60 }, (_, i) => post(20_000 + i, now - (i + 1) * 3_600_000, `Role ${i} engineer`, `Co ${i}`));
+  const before = await snapOf(many);
+  assert.ok(before.vacancies.length > 50);
+  const newest = before.vacancies.reduce((a, b) => (a.date > b.date ? a : b));
+  const after: FeedSnapshot = {
+    ...before,
+    vacancies: before.vacancies.map((v) => (v.id === newest.id ? { ...v, deadline: new Date(now - 1000).toISOString() } : v)),
+  };
+  const a = resourceIds(before, now)!, b = resourceIds(after, now)!;
+  assert.equal(a.size, 60);
+  assert.deepEqual([...b].filter((id) => !a.has(id)), [], "no id appears that was not there before");
 });
 
 test("MCP: getmatch_whats_new over HTTP, and a listen subscription hears a new role", async () => {
