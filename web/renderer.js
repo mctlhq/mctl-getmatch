@@ -19,6 +19,7 @@
       formats: { office: "office", hybrid: "hybrid", remote: "remote", unknown: "n/a" },
       from: "from", upTo: "up to", perMonth: "/mo", vacancies: "vacancies", yes: "yes", no: "no",
       ago: { m: "min ago", h: "h ago", d: "d ago" }, salaryAxis: "€/month, approx.",
+      prev: "Previous", next: "Next", of: "of", page: "Vacancies page", posted: "Posted",
     },
     ru: {
       loading: "Загружаю ленту…",
@@ -31,6 +32,7 @@
       formats: { office: "офис", hybrid: "гибрид", remote: "удалёнка", unknown: "н/д" },
       from: "от", upTo: "до", perMonth: "/мес", vacancies: "вакансий", yes: "да", no: "нет",
       ago: { m: "мин назад", h: "ч назад", d: "дн назад" }, salaryAxis: "€/мес, примерно",
+      prev: "Назад", next: "Дальше", of: "из", page: "Страница вакансий", posted: "Опубликовано",
     },
   };
   const SYM = { RUB: "₽", EUR: "€", USD: "$" };
@@ -182,6 +184,26 @@
     return "—";
   }
 
+  // "5 h ago" for the last two days, then a calendar date: how fresh a post is.
+  function postedText(date, lang, now) {
+    const ms = Date.parse(date);
+    if (Number.isNaN(ms)) return "";
+    const t = I18N[lang];
+    const min = Math.max(0, ((now || Date.now()) - ms) / 60000);
+    if (min < 60) return Math.max(1, Math.round(min)) + " " + t.ago.m;
+    if (min < 2880) return Math.round(min / 60) + " " + t.ago.h;
+    const d = new Date(ms);
+    const sameYear = d.getUTCFullYear() === new Date(now || Date.now()).getUTCFullYear();
+    return d.toLocaleDateString(lang === "ru" ? "ru-RU" : "en-GB", sameYear ? { day: "numeric", month: "short", timeZone: "UTC" } : { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
+  }
+
+  /** Clamp a page number and slice one page of rows. */
+  function pageOf(rows, size, page) {
+    const pages = Math.max(1, Math.ceil(rows.length / size));
+    const p = Math.min(Math.max(0, page | 0), pages - 1);
+    return { rows: rows.slice(p * size, p * size + size), page: p, pages, from: rows.length ? p * size + 1 : 0, to: Math.min(rows.length, p * size + size) };
+  }
+
   function salaryText(v, lang) {
     const t = I18N[lang];
     const f = (n) => new Intl.NumberFormat(lang === "ru" ? "ru-RU" : "en-GB", { maximumFractionDigits: 0 }).format(n);
@@ -200,6 +222,7 @@
     const surfaces = new Map(); // surfaceId -> {components: Map, data: {}}
     let lang = options.lang === "ru" ? "ru" : "en";
     let local = {}; // viewer-local filters from FilterBar chips (not saved)
+    let pages = {}; // viewer-local page per VacancyList id (not saved); filters reset it
     let tip = null;
 
     function error(code, message, surfaceId) {
@@ -233,7 +256,7 @@
       render();
     }
 
-    function reset() { surfaces.clear(); local = {}; render(); }
+    function reset() { surfaces.clear(); local = {}; pages = {}; render(); }
     function setLang(l) { lang = l === "ru" ? "ru" : "en"; render(); }
 
     function text(v, data) {
@@ -452,7 +475,7 @@
         case "english": return str(v.english) || t.unknown;
         case "tasks": return str(v.tasks);
         case "about": return str(v.about);
-        case "date": return str(v.date).slice(0, 10);
+        case "date": return postedText(v.date, lang);
         case "relocation": return v.relocation ? t.yes : t.no;
         case "company": return str(v.company);
       }
@@ -465,26 +488,35 @@
       const layout = ["cards", "table", "compact"].includes(c.layout) ? c.layout : "cards";
       const fields = arr(c.fields).length ? arr(c.fields) : ["company", "salary", "location", "stack"];
       const n = el("section", "gm-list layout-" + layout);
+      n.dataset.gmList = str(c.id);
       const title = text(c.title, data);
       if (title) { const h = el("h3", "gm-card-title", title); h.appendChild(el("span", "gm-count", known ? ` ${vac.length}` : "")); n.appendChild(h); }
       if (!known) { n.appendChild(el("div", "gm-empty", "—")); return n; }
-      const shown = vac.slice(0, c.limit || 24);
+      const pg = pageOf(vac, c.limit || 24, pages[c.id]);
+      const shown = pg.rows;
       if (!shown.length) { n.appendChild(el("div", "gm-empty", t.none)); return n; }
+      // Every row shows when it was posted, whether or not "date" is a chosen field.
+      const withDate = fields.includes("date") ? fields : fields.concat("date");
       if (layout === "table") {
         const wrap = el("div", "gm-table-wrap");
         const table = el("table", "gm-table");
         const head = el("tr");
         head.appendChild(el("th", "", lang === "ru" ? "Вакансия" : "Role"));
-        for (const f of fields.filter((f) => f !== "tasks" && f !== "about")) head.appendChild(el("th", "", t.fields[f]));
+        for (const f of withDate.filter((f) => f !== "tasks" && f !== "about")) head.appendChild(el("th", "", t.fields[f]));
         const thead = el("thead"); thead.appendChild(head); table.appendChild(thead);
         const tbody = el("tbody");
         for (const v of shown) {
           const tr = el("tr");
           tr.appendChild(el("td", "gm-role", v.title));
-          for (const f of fields.filter((f) => f !== "tasks" && f !== "about")) tr.appendChild(el("td", "", field(v, f)));
+          for (const f of withDate.filter((f) => f !== "tasks" && f !== "about")) {
+            const td = el("td", f === "date" ? "gm-nowrap" : "", field(v, f));
+            if (f === "date") td.title = str(v.date).slice(0, 16).replace("T", " ") + " UTC";
+            tr.appendChild(td);
+          }
           tbody.appendChild(tr);
         }
         table.appendChild(tbody); wrap.appendChild(table); n.appendChild(wrap);
+        pager(n, c, pg, vac.length);
         return n;
       }
       const grid = el("div", "gm-vac-grid");
@@ -492,14 +524,14 @@
         const card = el("article", "gm-vac");
         card.appendChild(el("h4", "gm-vac-title", v.title));
         const meta = el("div", "gm-vac-meta");
-        for (const f of fields) {
+        for (const f of withDate) {
           if (layout === "compact" && (f === "tasks" || f === "about")) continue;
           const val = field(v, f);
           if (!val || (f === "english" && !v.english)) continue;
           if (f === "tasks" || f === "about") { card.appendChild(el("p", "gm-vac-text", val)); continue; }
           if (f === "stack") { const chips = el("div", "gm-chips"); for (const s of arr(v.stack).slice(0, 8)) chips.appendChild(el("span", "gm-chip", s)); card.appendChild(chips); continue; }
           const item = el("span", "gm-meta gm-meta-" + f, val);
-          item.title = t.fields[f];
+          item.title = f === "date" ? t.posted + ": " + str(v.date).slice(0, 16).replace("T", " ") + " UTC" : t.fields[f];
           meta.appendChild(item);
         }
         if (v.relocation && !fields.includes("relocation")) meta.appendChild(el("span", "gm-meta gm-badge", t.relocation));
@@ -508,7 +540,33 @@
         grid.appendChild(card);
       }
       n.appendChild(grid);
+      pager(n, c, pg, vac.length);
       return n;
+    }
+
+    function pager(n, c, pg, total) {
+      if (pg.pages < 2) return;
+      const t = I18N[lang];
+      const nav = el("nav", "gm-pager");
+      nav.setAttribute("aria-label", t.page);
+      const go = (p) => {
+        pages[c.id] = p;
+        render();
+        // Keep the list's top in view when the new page is shorter or the list scrolled away.
+        const top = host.querySelector('[data-gm-list="' + c.id + '"]');
+        if (top && top.getBoundingClientRect().top < 0) top.scrollIntoView({ block: "start" });
+      };
+      const btn = (label, p, disabled) => {
+        const b = el("button", "gm-fchip", label);
+        b.type = "button";
+        b.disabled = disabled;
+        b.addEventListener("click", () => go(p));
+        return b;
+      };
+      nav.appendChild(btn("‹ " + t.prev, pg.page - 1, pg.page === 0));
+      nav.appendChild(el("span", "gm-pager-pos", `${pg.from}–${pg.to} ${t.of} ${total}`));
+      nav.appendChild(btn(t.next + " ›", pg.page + 1, pg.page >= pg.pages - 1));
+      n.appendChild(nav);
     }
 
     function filterBar(c, ctx) {
@@ -530,6 +588,7 @@
             if (value === undefined || current === value) delete next[f];
             else next[f] = f === "stack" ? [value] : value;
             local = next;
+            pages = {};
             render();
           });
           return b;
@@ -546,7 +605,7 @@
       if (Object.keys(local).length) {
         const clear = el("button", "gm-fclear", t.clear);
         clear.type = "button";
-        clear.addEventListener("click", () => { local = {}; render(); });
+        clear.addEventListener("click", () => { local = {}; pages = {}; render(); });
         n.appendChild(clear);
       }
       return n;
@@ -555,5 +614,5 @@
     return { process, reset, setLang, render, state: () => surfaces };
   }
 
-  globalThis.GmA2UI = { create, CATALOG_ID, _test: { applyFilters, groupCounts, metric, salaryEUR, ptrSet, ptrGet } };
+  globalThis.GmA2UI = { create, CATALOG_ID, _test: { applyFilters, groupCounts, metric, salaryEUR, ptrSet, ptrGet, postedText, pageOf } };
 })();
