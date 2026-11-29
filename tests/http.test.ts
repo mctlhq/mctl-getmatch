@@ -110,7 +110,7 @@ test("MCP: tools take no peer, render the ui:// view and apply edits", async () 
     const edit = tools.find((t) => t.name === "jobfeed_edit_dashboard")!;
     assert.ok((edit.description ?? "").length < 600, `edit description is ${edit.description?.length} chars`);
     assert.doesNotMatch(edit.description ?? "", /closed|exactly one|Component catalog/i);
-        const res = await client.readResource({ uri: uri! });
+    const res = await client.readResource({ uri: uri! });
     assert.equal(res.contents[0]?.mimeType, "text/html;profile=mcp-app");
     const legacy = await client.readResource({ uri: "ui://mctl-jobfeed/dashboard.html" });
     assert.equal((legacy.contents[0] as { text: string }).text, (res.contents[0] as { text: string }).text, "an old chat's URI serves the current view");

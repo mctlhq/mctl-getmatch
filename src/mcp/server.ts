@@ -22,6 +22,11 @@ import { RESOURCE_DAYS, WHATS_NEW_URI, WhatsNewError, resourceIds, whatsNew, wha
 import type { FeedStore } from "../feed/store.ts";
 import { RateLimiter } from "../limits.ts";
 
+/** Served by /help with the component reference (kept out of the edit tool description). */
+const SURFACE_HELP =
+  "Surface: A2UI v1.0 flat component list, one component with id \"root\", children by id, ids lowercase with underscores. " +
+  "ui = {sort: date|salary, filters: {...}, style: {scheme: light|dark|auto, accent, density}}. Start from the surface returned by jobfeed_feed_dashboard and make the smallest change.";
+
 /** The URI before views were versioned; still served (the current view) for chats that hold it. */
 export const LEGACY_RESOURCE_URI = "ui://mctl-jobfeed/dashboard.html";
 
@@ -30,10 +35,6 @@ export const LEGACY_RESOURCE_URI = "ui://mctl-jobfeed/dashboard.html";
  * (ChatGPT kept rendering an old view after a deploy), so a changed view must be
  * a new URI; an unchanged one keeps its URI and its cache.
  */
-const SURFACE_HELP =
-  "Surface: A2UI v1.0 flat component list, one component with id \"root\", children by id, ids lowercase with underscores. " +
-  "ui = {sort: date|salary, filters: {...}, style: {scheme: light|dark|auto, accent, density}}. Start from the surface returned by jobfeed_feed_dashboard and make the smallest change.";
-
 let viewUriCache: { html: string; uri: string } | null = null;
 export function viewUri(html: string): string {
   // buildMcpServer runs per request; the HTML is built once, so hash it once.

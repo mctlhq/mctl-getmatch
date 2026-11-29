@@ -111,6 +111,12 @@ test("a quoted filter value is stored without its quotes", () => {
   }
   const r = runCommand('/filter q:"AI" location:"Кипр"', defaultSurface("main"), { isAdmin: false }) as { surface: { ui: { filters: Record<string, unknown> } } };
   assert.deepEqual(r.surface.ui.filters, { query: "AI", location: "Кипр" });
+  const st = runCommand('/filter stack:"Go","Python"', defaultSurface("main"), { isAdmin: false }) as { surface: { ui: { filters: { stack?: string[] } } } };
+  assert.deepEqual(st.surface.ui.filters.stack, ["Go", "Python"], "each list item is unquoted");
+  const whole = runCommand('/filter stack:"Go, Python"', defaultSurface("main"), { isAdmin: false }) as { surface: { ui: { filters: { stack?: string[] } } } };
+  assert.deepEqual(whole.surface.ui.filters.stack, ["Go", "Python"], "a quoted list is unquoted too");
+  const odd = runCommand('/filter q:"foo»', defaultSurface("main"), { isAdmin: false }) as { surface: { ui: { filters: { query?: string } } } };
+  assert.equal(odd.surface.ui.filters.query, '"foo»', "mismatched quotes are left alone");
 });
 
 test("the strip label is its own string, not the vacancy card's Save button", () => {
