@@ -185,7 +185,16 @@
   } else openTab("dash");
 
   $("mcp-url").textContent = location.origin + "/mcp";
-  $("hero-match").addEventListener("click", () => { $("match").open = true; });
+  // The hero sits above both tabs, its targets inside the dashboard: switch to it first,
+  // then scroll (openTab rewrites the hash, so the anchor alone would not move).
+  const heroTo = (id, before) => (e) => {
+    e.preventDefault();
+    openTab("dash");
+    if (before) before();
+    $(id).scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "start" });
+  };
+  $("hero-connect").addEventListener("click", heroTo("connect"));
+  $("hero-match").addEventListener("click", heroTo("match", () => { $("match").open = true; }));
 
   // ---- theme: auto (follows the system) -> light -> dark; chosen before paint by theme.js
   const THEMES = ["auto", "light", "dark"];
