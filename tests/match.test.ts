@@ -148,3 +148,9 @@ test("weak is set by the server from one threshold", () => {
   assert.equal(r.matches.find((m) => m.id === 905)!.weak, true);
   assert.equal(r.matches.find((m) => m.id === 906)!.weak, false);
 });
+
+test("a profile with no conditions is not told every role meets them", () => {
+  const text = matchText(rank([vac(907, "Senior Go Engineer", ["Go"])], "Go"));
+  assert.match(text, /\[no conditions stated\]/);
+  assert.doesNotMatch(text, /meets the stated conditions/);
+});

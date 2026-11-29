@@ -287,10 +287,12 @@ export function matchText(r: MatchResult): string {
   ];
   if (staleNote) head.push(staleNote);
   if (!r.open) return head.concat(`The feed was read (${r.considered} vacancies), but none was posted in the last 12 months and is still open, so there is nothing current to rank.`).join("\n");
+  // Same rule as the page's grouping: with no stated condition there is nothing to meet.
+  const stated = !!(p.salaryEur || p.remote || p.relocation || p.english);
   if (!r.matches.length) return head.concat(`No vacancy posted in the last 12 months (${r.open}) shares a skill with this profile.`).join("\n");
   return head
     .concat(r.matches.map((m, i) => `${i + 1}. ${m.score}/100 ${m.title} @ ${m.company} (posted ${m.date.slice(0, 10)}${m.deadline ? `, apply by ${m.deadline.slice(0, 10)}` : ""})` +
-      ` [${m.unmet.length ? `close option, misses: ${m.unmet.join(", ")}` : m.unstated.length ? `close option, the post does not state: ${m.unstated.join(", ")}` : "meets the stated conditions"}${m.weak ? "; weak match" : ""}]` +
+      ` [${!stated ? "no conditions stated" : m.unmet.length ? `close option, misses: ${m.unmet.join(", ")}` : m.unstated.length ? `close option, the post does not state: ${m.unstated.join(", ")}` : "meets the stated conditions"}${m.weak ? "; weak match" : ""}]` +
       `${m.url ? ` ${m.url}` : ""}: ${m.reasons.map((x) => (x.ok ? "+ " : "- ") + x.text).join("; ")}`))
     .join("\n");
 }

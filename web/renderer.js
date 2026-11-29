@@ -167,13 +167,6 @@
     return lo === null ? null : [lo * rate, hi * rate];
   }
 
-  /**
-   * Where an expected salary sits against the ranges employers posted. Counts, not a
-   * percentile: the feed holds a few dozen roles a year, too few for one. Roles that
-   * share a skill with the profile are used when there are at least minN of them;
-   * otherwise all roles, and the scope says so. Currencies are kept apart, since a
-   * rouble role in Moscow and a euro role with relocation are different markets.
-   */
   // Splits ranked matches for the page. A role "meets your conditions" only when the
   // profile states at least one condition and the post confirms every one of them: a
   // condition the post leaves out (no salary, no format) is not a pass. Without stated
@@ -187,6 +180,13 @@
     return { stated, meets: list.filter((m) => !open(m)), close: list.filter(open) };
   }
 
+  /**
+   * Where an expected salary sits against the ranges employers posted. Counts, not a
+   * percentile: the feed holds a few dozen roles a year, too few for one. Roles that
+   * share a skill with the profile are used when there are at least minN of them;
+   * otherwise all roles, and the scope says so. Currencies are kept apart, since a
+   * rouble role in Moscow and a euro role with relocation are different markets.
+   */
   function benchmark(vacancies, expectEUR, skills, fx, minN) {
     const need = minN || 10;
     const have = new Set(arr(skills).map((x) => str(x).toLowerCase()));
