@@ -33,6 +33,8 @@ test("a city and its country count as one country", () => {
   assert.deepEqual(normalizeCountries(""), []);
   assert.deepEqual(normalizeCountries("Тула (гибрид)"), ["Тула"], "a work format in brackets is not a country");
   assert.deepEqual(normalizeCountries("Удалённо (любая страна)"), ["Удалённо"]);
+  assert.deepEqual(normalizeCountries("Munich (Germany)"), ["Германия"], "a country name that contains a stop word is still a country");
+  assert.deepEqual(normalizeCountries("Lyon (France), Kraków (Poland)"), ["Франция", "Польша"]);
 });
 
 test("a filter that never passed the server (?location=Cyprus) uses the alias table from the data model", () => {

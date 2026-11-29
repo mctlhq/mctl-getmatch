@@ -41,7 +41,8 @@ const ALIASES: Record<string, string> = {
 export const PLACE_ALIASES: Readonly<Record<string, string>> = Object.freeze({ ...ALIASES });
 
 /** Bracketed words that describe the work, not a place: "Тула (гибрид)" names no country "Гибрид". */
-const NOT_A_PLACE = /гибрид|офис|удал[её]н|remote|hybrid|office|любая|any|anywhere|full[- ]?time|part[- ]?time/i;
+// English words are whole-word only: "Germany" contains "any".
+const NOT_A_PLACE = /гибрид|офис|удал[её]н|любая|\b(?:remote|hybrid|office|any(?:where)?|full[- ]?time|part[- ]?time)\b/i;
 
 const RUSSIA = "Россия";
 /** City -> country, for posts that name a city without "(Country)". */
