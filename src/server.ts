@@ -130,7 +130,7 @@ export function createApp(deps: AppDeps) {
   let sseCount = 0;
 
   const isAdmin = (s: Session | null) =>
-    !!s && ((s.admin === true && !!config.adminEmail) || (!!config.adminSub && s.sub === config.adminSub));
+    !!s && (!!sessions?.isAdminFor(s, config.adminEmail) || (!!config.adminSub && s.sub === config.adminSub));
   const keyFor = (s: Session | null) => (s ? `u:${s.sub}` : "shared");
   const me = (s: Session | null) => ({
     user: s ? { name: s.name, admin: isAdmin(s) } : null,
@@ -266,7 +266,8 @@ export function createApp(deps: AppDeps) {
         if (!code || !login) return redirect("/?login=failed");
         try {
           const who = await exchangeCode({ ...config.google, redirectUri: `${config.publicUrl}/auth/callback` }, code, login.verifier);
-          sessions.start(res, who.sub, who.name, login.admin && isAdminEmail(who.email, config.adminEmail));
+          const admin = login.admin && isAdminEmail(who.email, config.adminEmail);
+          sessions.start(res, who.sub, who.name, admin ? who.email : null);
           return redirect("/");
         } catch (err) {
           if (!(err instanceof GoogleAuthError)) console.error(JSON.stringify({ level: "error", msg: "login failed", error: (err as Error).message }));
