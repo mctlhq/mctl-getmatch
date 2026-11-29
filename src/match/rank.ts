@@ -52,8 +52,17 @@ export interface Match {
    * The profile's stated conditions (salary, remote, relocation, English) this role does
    * not meet. Empty: the role passes all of them. Skills and grade are fit, not conditions.
    */
-  unmet: Array<"salary" | "format" | "relocation" | "english">;
+  unmet: Condition[];
+  /**
+   * Stated conditions the post says nothing about (no salary, no format, no English level).
+   * Not a miss, and not a pass either: such a role is never "meets your conditions".
+   */
+  unstated: Condition[];
+  /** Score under WEAK_SCORE: shares little with the profile. One threshold, set here. */
+  weak: boolean;
 }
+
+export type Condition = "salary" | "format" | "relocation" | "english";
 
 /** Below this a match shares little with the profile: the page labels it weak. */
 export const WEAK_SCORE = 40;
@@ -212,7 +221,11 @@ export function scoreAll(all: Vacancy[], text: string, now = Date.now()): MatchR
     }
 
     const parts: number[] = [];
+    const unstated: Condition[] = [];
     const top = maxEur(v);
+    if (profile.salaryEur !== null && top === null) unstated.push("salary");
+    if (profile.remote && v.format === "unknown") unstated.push("format");
+    if (profile.english && !v.english) unstated.push("english");
     if (profile.salaryEur !== null && top !== null) {
       const ok = top >= profile.salaryEur;
       parts.push(ok ? 1 : top >= profile.salaryEur * 0.85 ? 0.5 : 0);
@@ -239,6 +252,7 @@ export function scoreAll(all: Vacancy[], text: string, now = Date.now()): MatchR
       const left = Math.ceil((Date.parse(v.deadline) - now) / 86_400_000);
       if (left <= 7) reasons.push({ kind: "deadline", ok: true, text: `apply within ${left} d`, textRu: `откликнуться в течение ${left} дн` });
     }
+    const score = Math.round((0.7 * skill + 0.15 * grade + 0.15 * cond) * 100);
     reasons.unshift({ kind: "skill", ok: true, text: `has ${matched.join(", ")}`, textRu: `есть ${matched.join(", ")}` });
     if (missing.length) reasons.splice(1, 0, { kind: "missing", ok: false, text: `missing ${missing.slice(0, 3).join(", ")}`, textRu: `не хватает ${missing.slice(0, 3).join(", ")}` });
     matches.push({
@@ -248,11 +262,13 @@ export function scoreAll(all: Vacancy[], text: string, now = Date.now()): MatchR
       date: v.date,
       deadline: v.deadline,
       url: v.url,
-      score: Math.round((0.7 * skill + 0.15 * grade + 0.15 * cond) * 100),
+      score,
+      weak: score < WEAK_SCORE,
       matched,
       missing,
       reasons,
-      unmet: reasons.filter((r) => !r.ok && CONDITION_KINDS.has(r.kind)).map((r) => r.kind as Match["unmet"][number]),
+      unmet: reasons.filter((r) => !r.ok && CONDITION_KINDS.has(r.kind)).map((r) => r.kind as Condition),
+      unstated,
     });
   }
   matches.sort((a, b) => b.score - a.score || (a.date < b.date ? 1 : a.date > b.date ? -1 : 0) || b.id - a.id);
@@ -274,7 +290,7 @@ export function matchText(r: MatchResult): string {
   if (!r.matches.length) return head.concat(`No vacancy posted in the last 12 months (${r.open}) shares a skill with this profile.`).join("\n");
   return head
     .concat(r.matches.map((m, i) => `${i + 1}. ${m.score}/100 ${m.title} @ ${m.company} (posted ${m.date.slice(0, 10)}${m.deadline ? `, apply by ${m.deadline.slice(0, 10)}` : ""})` +
-      ` [${m.unmet.length ? `close option, misses: ${m.unmet.join(", ")}` : "meets the stated conditions"}${m.score < WEAK_SCORE ? "; weak match" : ""}]` +
+      ` [${m.unmet.length ? `close option, misses: ${m.unmet.join(", ")}` : m.unstated.length ? `close option, the post does not state: ${m.unstated.join(", ")}` : "meets the stated conditions"}${m.weak ? "; weak match" : ""}]` +
       `${m.url ? ` ${m.url}` : ""}: ${m.reasons.map((x) => (x.ok ? "+ " : "- ") + x.text).join("; ")}`))
     .join("\n");
 }

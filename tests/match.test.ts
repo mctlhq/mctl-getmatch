@@ -133,3 +133,18 @@ test("skills and grade are fit, not conditions: a missing skill leaves unmet emp
   assert.deepEqual(r.matches[0]!.unmet, []);
   assert.match(matchText(r), /weak match/, "one skill of four scores under the weak line");
 });
+
+test("a condition the post does not state is not a pass: the role is a close option", () => {
+  const r = rank([vac(904, "Senior Go Engineer", ["Go", "Kafka"], { relocation: true })], "Go, Kafka, relocation, from 6000 EUR, English B2");
+  const m = r.matches[0]!;
+  assert.deepEqual(m.unmet, []);
+  assert.deepEqual(m.unstated.sort(), ["english", "salary"]);
+  assert.match(matchText(r), /close option, the post does not state: (salary, english|english, salary)/);
+  assert.doesNotMatch(matchText(r), /meets the stated conditions/);
+});
+
+test("weak is set by the server from one threshold", () => {
+  const r = rank([vac(905, "Senior Go Engineer", ["Go", "Rust", "Kafka", "Postgres"]), vac(906, "Senior Go Engineer", ["Go"])], "Go, senior");
+  assert.equal(r.matches.find((m) => m.id === 905)!.weak, true);
+  assert.equal(r.matches.find((m) => m.id === 906)!.weak, false);
+});

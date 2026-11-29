@@ -595,14 +595,14 @@
         : r.considered && !r.open ? tr(`The feed has ${r.considered} vacancies, but none was posted in the last 12 months and is still open.`, `В ленте ${r.considered} вакансий, но ни одна не опубликована за последние 12 месяцев или не открыта.`)
         : tr(`No vacancy posted in the last 12 months (${r.open}) shares a skill with this profile.`, `Ни одна из ${r.open} вакансий за 12 месяцев не пересекается с профилем по навыкам.`)) +
       (r.feed && r.feed.status !== "ok" ? " " + tr("The feed is not up to date: these come from an older snapshot.", "Лента сейчас не обновляется: результаты по более старому снимку.") : ""));
-    // Roles that pass every condition the profile states (salary, remote, relocation,
-    // English) come first; the rest are close options, labelled with what they miss.
-    const stated = !!(p.salaryEur || p.remote || p.relocation || p.english);
+    // Roles whose posts confirm every condition the profile states (salary, remote,
+    // relocation, English) come first; the rest are close options, labelled with what
+    // they miss or what their post does not say.
+    const { stated, meets, close } = GmA2UI.matchGroups(r.matches, p);
     const UNMET = { salary: tr("salary", "зарплата"), format: tr("format", "формат"), relocation: tr("relocation", "релокация"), english: tr("English", "английский") };
-    const meets = r.matches.filter((m) => !(m.unmet && m.unmet.length));
-    const close = r.matches.filter((m) => m.unmet && m.unmet.length);
-    const head = (text) => { const h = document.createElement("li"); h.className = "match-group"; h.textContent = text; list.appendChild(h); };
-    const groups = stated ? [[meets, tr(`Meet your conditions (${meets.length})`, `Проходят ваши условия (${meets.length})`)], [close, tr(`Close options (${close.length}): miss a condition you set`, `Близкие варианты (${close.length}): не проходят одно из ваших условий`)]] : [[r.matches, ""]];
+    // A heading row, not a list entry: screen readers do not count it as an item.
+    const head = (text) => { const h = document.createElement("li"); h.className = "match-group"; h.setAttribute("role", "presentation"); h.textContent = text; list.appendChild(h); };
+    const groups = stated ? [[meets, tr(`Meet your conditions (${meets.length})`, `Проходят ваши условия (${meets.length})`)], [close, tr(`Close options (${close.length}): miss a condition you set, or the post does not say`, `Близкие варианты (${close.length}): не проходят условие или в посте о нём не сказано`)]] : [[r.matches, ""]];
     for (const [group, label] of groups) {
     if (!group.length) continue;
     if (label) head(label);
@@ -643,9 +643,9 @@
       }
       const reasons = document.createElement("div");
       reasons.className = "match-reasons";
-      // Mirrors WEAK_SCORE in src/match/rank.ts.
-      if (Number(m.score) < 40) { const w = document.createElement("span"); w.className = "weak"; w.textContent = tr("weak match", "слабое совпадение"); reasons.appendChild(w); }
+      if (m.weak) { const w = document.createElement("span"); w.className = "weak"; w.textContent = tr("weak match", "слабое совпадение"); reasons.appendChild(w); }
       if (m.unmet && m.unmet.length) { const u = document.createElement("span"); u.className = "no"; u.textContent = tr("misses: ", "не проходит: ") + m.unmet.map((k) => UNMET[k] || k).join(", "); reasons.appendChild(u); }
+      if (stated && m.unstated && m.unstated.length) { const u = document.createElement("span"); u.className = "no"; u.textContent = tr("post does not state: ", "в посте не указано: ") + m.unstated.map((k) => UNMET[k] || k).join(", "); reasons.appendChild(u); }
       for (const x of m.reasons || []) {
         const s = document.createElement("span");
         s.className = x.ok ? "ok" : "no";

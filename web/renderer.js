@@ -174,6 +174,19 @@
    * otherwise all roles, and the scope says so. Currencies are kept apart, since a
    * rouble role in Moscow and a euro role with relocation are different markets.
    */
+  // Splits ranked matches for the page. A role "meets your conditions" only when the
+  // profile states at least one condition and the post confirms every one of them: a
+  // condition the post leaves out (no salary, no format) is not a pass. Without stated
+  // conditions there is nothing to meet, so the list stays one group.
+  function matchGroups(matches, profile) {
+    const p = profile || {};
+    const stated = !!(p.salaryEur || p.remote || p.relocation || p.english);
+    const list = Array.isArray(matches) ? matches : [];
+    if (!stated) return { stated, meets: list, close: [] };
+    const open = (m) => (Array.isArray(m.unmet) && m.unmet.length) || (Array.isArray(m.unstated) && m.unstated.length);
+    return { stated, meets: list.filter((m) => !open(m)), close: list.filter(open) };
+  }
+
   function benchmark(vacancies, expectEUR, skills, fx, minN) {
     const need = minN || 10;
     const have = new Set(arr(skills).map((x) => str(x).toLowerCase()));
@@ -994,5 +1007,5 @@
     return { process, reset, setLang, render, setView, setPersonal, reveal, state: () => surfaces };
   }
 
-  globalThis.GmA2UI = { create, CATALOG_ID, benchmark, inMarket, freshness, vacancyHref, _test: { vacancyHref, i18n: (lang) => I18N[lang], savedFilterText, savedCount, applyFilters, groupCounts, metric, salaryEUR, ptrSet, ptrGet, postedText, pageOf, freshness, inMarket, benchmark, roleKey } };
+  globalThis.GmA2UI = { create, CATALOG_ID, benchmark, inMarket, freshness, vacancyHref, matchGroups, _test: { vacancyHref, matchGroups, i18n: (lang) => I18N[lang], savedFilterText, savedCount, applyFilters, groupCounts, metric, salaryEUR, ptrSet, ptrGet, postedText, pageOf, freshness, inMarket, benchmark, roleKey } };
 })();

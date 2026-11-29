@@ -80,3 +80,18 @@ test("roleKey survives a repost: same title and company, any spacing or case", (
   assert.equal(roleKey({ title: "Senior  QA", company: "Mayflower" }), roleKey({ title: "senior qa", company: "MAYFLOWER " }));
   assert.notEqual(roleKey({ title: "Senior QA", company: "A" }), roleKey({ title: "Senior QA", company: "B" }));
 });
+
+test("matchGroups: only roles that confirm every stated condition meet them", () => {
+  const { matchGroups } = ctx.GmA2UI._test;
+  const ok = { id: 1, unmet: [], unstated: [] };
+  const miss = { id: 2, unmet: ["salary"], unstated: [] };
+  const silent = { id: 3, unmet: [], unstated: ["salary"] };
+  const g = matchGroups([ok, miss, silent], { salaryEur: 6000 });
+  assert.equal(g.stated, true);
+  assert.deepEqual(g.meets.map((m: { id: number }) => m.id), [1]);
+  assert.deepEqual(g.close.map((m: { id: number }) => m.id), [2, 3]);
+  const none = matchGroups([ok, miss, silent], { salaryEur: null, remote: false, relocation: false, english: null });
+  assert.equal(none.stated, false);
+  assert.equal(none.meets.length, 3);
+  assert.equal(none.close.length, 0);
+});
