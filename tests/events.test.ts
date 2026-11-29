@@ -87,14 +87,34 @@ test("a callback that never answers cannot hold a subscribe open", async () => {
   await assert.rejects(withDeadline(new Promise(() => undefined), 20), /timed out/);
 });
 
-test("verification attempts per callback host are capped", async () => {
-  const hub = new EventsHub({ stateDir: null, publicUrl: "https://gm.example", send: receiver({ echo: false }).send, now: () => NOW });
+test("failed verifications are capped per domain and globally; a working receiver is never blocked", async () => {
+  let echo = false;
+  const send: WebhookSender = async (_u, _h, body) => {
+    const p = JSON.parse(body);
+    return { status: 200, body: JSON.stringify({ challenge: echo ? p.challenge : "wrong" }) };
+  };
+  let now = NOW;
+  const hub = new EventsHub({ stateDir: null, publicUrl: "https://gm.example", send, now: () => now });
   const codes: number[] = [];
   for (let i = 0; i < 12; i++) await hub.subscribe(sub({ query: `q${i}` }, "https://relay.example.com/x")).catch((e) => codes.push(e.code));
   assert.deepEqual(codes.slice(0, 10), Array(10).fill(CALLBACK_ERROR_OPENAI));
-  assert.deepEqual(codes.slice(10), [-32000, -32000], "after 10 attempts the server stops posting to that host");
+  assert.deepEqual(codes.slice(10), [-32000, -32000], "after 10 failures the server stops posting to that domain");
   const rotated = await hub.subscribe(sub({ query: "z" }, "https://a99.relay.example.com/x")).catch((e) => e.code);
   assert.equal(rotated, -32000, "a new subdomain of the same domain shares the budget");
+
+  echo = true;
+  for (let i = 0; i < 30; i++) await hub.subscribe(sub({ query: `ok${i}` }, `https://u${i}.chatgpt.example/cb`));
+  assert.equal(hub.status().subscriptions, 30, "successes cost nothing: many users of one receiver domain all subscribe");
+
+  echo = false;
+  for (let d = 0; d < 20; d++) for (let i = 0; i < 10; i++) await hub.subscribe(sub({ query: `f${i}` }, `https://x.junk${d}.example/x`)).catch(() => undefined);
+  const fresh = await hub.subscribe(sub({}, "https://new.other.example/x")).catch((e) => e.code);
+  assert.equal(fresh, -32000, "past the global failure count, unknown domains wait");
+  echo = true;
+  const known = await hub.subscribe(sub({ query: "known" }, "https://u99.chatgpt.example/cb"));
+  assert.ok(known.id, "a domain that verified before is still served");
+  now += 3_600_001;
+  assert.ok((await hub.subscribe(sub({ query: "later" }, "https://new.other.example/x"))).id, "the window rolls over");
 });
 
 test("verification: the callback must echo the challenge, signed", async () => {

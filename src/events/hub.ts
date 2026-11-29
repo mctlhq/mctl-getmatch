@@ -23,7 +23,6 @@ import type { Vacancy } from "../feed/parse.ts";
 import type { FeedSnapshot } from "../feed/store.ts";
 import { matchesFilters, salaryEUR } from "../feed/suggest.ts";
 import { freshVacancies, salaryText } from "../feed/whatsnew.ts";
-import { RateLimiter } from "../limits.ts";
 import { CallbackUrlError, checkCallbackUrl, decodeSecret, headersFor, safePost, verifyCallback, withDeadline, type WebhookSender } from "./webhook.ts";
 
 export const EVENT_NAME = "vacancy.posted";
@@ -42,9 +41,15 @@ const MAX_PER_HOST = 50;
 const MAX_DELIVERIES_PER_HOUR = 60;
 /** Roles counted as "already posted"; a role older than the window cannot come back as new. */
 const SEEN_WINDOW_DAYS = 14;
-/** Each verification is one outbound POST: bound them so the server is no free POST relay. */
-const VERIFY_PER_HOST_PER_HOUR = 10;
-const VERIFY_PER_HOUR = 200;
+/**
+ * Failed verifications are what abuse looks like (a POST to a host that did not ask
+ * for it), so only failures are counted: a domain whose callbacks keep failing is
+ * refused for the hour, and past the global count only domains that have verified
+ * before are still tried. A busy, legitimate receiver (all ChatGPT users share one
+ * domain) never spends either budget.
+ */
+const FAILURES_PER_SITE_PER_HOUR = 10;
+const FAILURES_PER_HOUR = 200;
 const RETRY_DELAYS = [30_000, 2 * 60_000, 10 * 60_000, HOUR];
 
 export class EventsError extends Error {
@@ -253,8 +258,10 @@ export class EventsHub {
   private saving: Promise<void> = Promise.resolve();
   private counters = { delivered: 0, failed: 0, dropped: 0 };
   private stateUnreadable = false;
-  private readonly verifyLimit = new RateLimiter(VERIFY_PER_HOST_PER_HOUR, HOUR);
-  private readonly verifyGlobal = new RateLimiter(VERIFY_PER_HOUR, HOUR);
+  private readonly failures = new Map<string, number[]>();
+  private globalFailures: number[] = [];
+  /** Domains with at least one verified callback; the global failure cap does not block them. */
+  private readonly goodSites = new Set<string>();
 
   constructor(opts: HubOptions) {
     this.file = opts.stateDir ? join(opts.stateDir, "event-subscriptions.json") : null;
@@ -278,7 +285,11 @@ export class EventsHub {
     try {
       const s = JSON.parse(text) as StateFile;
       const now = this.now();
-      for (const sub of s.subscriptions ?? []) if (sub.refreshBefore > now) this.subs.set(sub.id, sub);
+      for (const sub of s.subscriptions ?? []) {
+        if (sub.refreshBefore <= now) continue;
+        this.subs.set(sub.id, sub);
+        this.goodSites.add(siteOf(new URL(sub.url).hostname));
+      }
       this.seen = Array.isArray(s.seen) ? new Set(s.seen) : null;
     } catch (err) {
       this.stateUnreadable = true;
@@ -350,17 +361,16 @@ export class EventsHub {
     if (!existing) this.checkCaps(url);
     // A new subscription, or a new secret, proves again that the callback wants these deliveries.
     if (!existing || existing.secret !== secret) {
-      // Keyed on the registrable-ish domain (last two labels): rotating subdomains of one
-      // domain does not buy more attempts, so one sender cannot use up the global budget.
-      if (!this.verifyLimit.take(siteOf(url.hostname), this.now()) || !this.verifyGlobal.take("all", this.now())) {
-        throw new EventsError(-32000, "too many subscription attempts; try again later");
-      }
+      const site = siteOf(url.hostname);
+      if (!this.mayVerify(site)) throw new EventsError(-32000, "too many failed subscription attempts; try again later");
       const failure = await verifyCallback(this.send, url.href, key!, id);
       if (failure) {
+        this.recordFailure(site);
         log("info", "events: callback verification failed", { host: url.host, reason: failure });
         throw new EventsError(dialect === "sep" ? CALLBACK_ERROR_SEP : CALLBACK_ERROR_OPENAI, "callback verification failed", { reason: failure });
       }
     }
+    if (!existing || existing.secret !== secret) this.goodSites.add(siteOf(url.hostname));
     // Checked again: other subscribes may have completed while this one was verifying.
     if (!this.subs.has(id)) this.checkCaps(url);
     const ttlRaw = params.ttlMs;
@@ -380,6 +390,22 @@ export class EventsHub {
     log("info", existing ? "events: subscription refreshed" : "events: subscribed", { id, host: url.host, filters: Object.keys(args) });
     // No replay: a subscription hears about roles posted after it starts.
     return { resultType: "complete", id, refreshBefore: new Date(refreshBefore).toISOString(), cursor: null, truncated: false };
+  }
+
+  private mayVerify(site: string): boolean {
+    const now = this.now();
+    const recent = (this.failures.get(site) ?? []).filter((t) => now - t < HOUR);
+    this.failures.set(site, recent);
+    if (recent.length >= FAILURES_PER_SITE_PER_HOUR) return false;
+    this.globalFailures = this.globalFailures.filter((t) => now - t < HOUR);
+    return this.globalFailures.length < FAILURES_PER_HOUR || this.goodSites.has(site);
+  }
+
+  private recordFailure(site: string): void {
+    const now = this.now();
+    this.failures.set(site, [...(this.failures.get(site) ?? []), now]);
+    this.globalFailures.push(now);
+    if (this.failures.size > 5_000) for (const [k, v] of this.failures) if (!v.some((t) => now - t < HOUR)) this.failures.delete(k);
   }
 
   private checkCaps(url: URL): void {
