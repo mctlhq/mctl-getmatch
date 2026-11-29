@@ -14,6 +14,13 @@ One A2UI v1.0 surface, rendered in two places:
   `ui://mctl-getmatch/dashboard.html` (MCP Apps spec 2026-01-26). In Claude or
   ChatGPT the host model is the editor. The site's "Inside an MCP client" tab is
   a minimal host shim that shows the same view without installing anything.
+- **What is new, pulled or pushed.** `getmatch_whats_new {since|days, profile?,
+  min_score?}` lists roles posted since a moment, scored against a profile the
+  server does not store. Clients on protocol 2026-07-28 can `subscriptions/listen`
+  to `getmatch://vacancies/new`: a `notifications/resources/updated` arrives when
+  a new role id appears (never on an unreadable feed), and the client re-asks
+  `getmatch_whats_new` with its own profile. Chat hosts that do not keep a listen
+  stream open only get the pull side.
 
 The feed is read server to server from tg.mctl.ai with a read-only worker token
 and one allowlisted peer. Only parsed vacancy fields leave `src/feed/parse.ts`;
