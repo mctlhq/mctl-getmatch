@@ -38,6 +38,12 @@ test("grade in a resume: years win, Cyrillic stems do not misfire, 'go' the verb
   assert.equal(readProfile("Senior Python developer", ["Python"]).grade, "Senior");
   assert.deepEqual(readProfile("Python dev, ready to go remote", ["Go", "Python"]).skills, ["Python"]);
   assert.deepEqual(readProfile("Go and Python", ["Go", "Python"]).skills, ["Go", "Python"]);
+  assert.deepEqual(readProfile("python, go, rust, kubernetes", ["Go", "Python", "Rust", "Kubernetes"]).skills, ["Go", "Kubernetes", "Python", "Rust"]);
+  // Age is not experience; a stated grade beats one job's tenure.
+  assert.equal(readProfile("Мужчина, 29 лет, родился 1997. Junior Python-разработчик.", ["Python"]).grade, "Junior");
+  assert.equal(readProfile("Мужчина, 29 лет. Опыт работы 6 лет. Python.", ["Python"]).grade, "Senior");
+  assert.equal(readProfile("Senior engineer, 3 years at Acme. Python.", ["Python"]).grade, "Senior");
+  assert.equal(readProfile("6 years of experience with Python", ["Python"]).years, 6);
 });
 
 test("ranking: skills dominate, grade and conditions break ties, reasons explain", () => {

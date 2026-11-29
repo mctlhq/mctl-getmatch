@@ -69,9 +69,11 @@ function escapeRe(s: string): string {
 
 /** Whole-token match that also works for C++, C#, CI/CD and Node.js. */
 function mentions(text: string, token: string): boolean {
-  const flags = CASE_SENSITIVE.has(token) ? "u" : "iu";
-  const re = new RegExp(`(^|[^\\p{L}\\p{N}+#])${escapeRe(token)}(?=$|[^\\p{L}\\p{N}+#])`, flags);
-  return re.test(text);
+  const t = escapeRe(token);
+  if (!CASE_SENSITIVE.has(token)) return new RegExp(`(^|[^\\p{L}\\p{N}+#])${t}(?=$|[^\\p{L}\\p{N}+#])`, "iu").test(text);
+  // In its own casing anywhere; lowercase only as a list item ("python, go, rust").
+  if (new RegExp(`(^|[^\\p{L}\\p{N}+#])${t}(?=$|[^\\p{L}\\p{N}+#])`, "u").test(text)) return true;
+  return new RegExp(`(?:^|[,;/|•·\\n])[ \\t]*${t}[ \\t]*(?=$|[,;/|•·.\\n])`, "imu").test(text);
 }
 
 // Cyrillic stems are anchored at a word start (\b is ASCII-only in JS), and
@@ -92,7 +94,7 @@ export function gradeOfTitle(title: string): Grade | null {
 
 // English words that are also skill names: matched only in their own casing,
 // so "ready to go remote" is not Go.
-const CASE_SENSITIVE = new Set(["Go", "Rust", "Swift", "Dart", "Ruby", "Elixir", "Spring", "Express", "R"]);
+const CASE_SENSITIVE = new Set(["Go", "Rust", "Swift", "Dart", "Ruby", "Elixir", "Spring", "Express"]);
 
 /** Reads a profile from free text, against the skills the feed actually uses. */
 export function readProfile(text: string, vocabulary: Iterable<string>): Profile {
@@ -101,13 +103,17 @@ export function readProfile(text: string, vocabulary: Iterable<string>): Profile
   for (const skill of vocabulary) if (skill.length > 1 && mentions(t, skill)) skills.add(skill);
   for (const [alias, skill] of Object.entries(ALIASES)) if (mentions(t, alias)) skills.add(canonStack(skill));
 
+  // Years count only next to an experience word: the first "29 лет" in an
+  // hh.ru export is the age, and "3 years at Acme" is one job's tenure.
   // \b is ASCII-only in JS, so Cyrillic words get explicit letter lookarounds.
-  const yearsM = /(?<!\d)(\d{1,2})\+?\s*(?:years?|yrs?|лет|года?)(?!\p{L})/iu.exec(t);
+  const N = "(?<!\\d)(\\d{1,2})\\+?\\s*(?:years?|yrs?|лет|года?)(?!\\p{L})";
+  const yearsM =
+    new RegExp(`(?:опыт\\p{L}*|стаж(?!\\p{L}*[её]р)\\p{L}*|experience)[^\\d\\n]{0,25}${N}`, "iu").exec(t) ??
+    new RegExp(`${N}[^\\d\\n.]{0,15}(?:experience|опыт\\p{L}*|стаж\\p{L}*)`, "iu").exec(t);
   const years = yearsM ? Number(yearsM[1]) : null;
-  // Years are the stronger signal in a resume: prose mentions other people's
-  // grades ("worked with senior engineers"). A grade word decides only alone.
+  // A stated grade wins; experience years decide only when none is stated.
   const grade: Grade | null =
-    years !== null ? (years >= 8 ? "Lead+" : years >= 5 ? "Senior" : years >= 2 ? "Middle" : "Junior") : gradeOfTitle(t);
+    gradeOfTitle(t) ?? (years !== null ? (years >= 8 ? "Lead+" : years >= 5 ? "Senior" : years >= 2 ? "Middle" : "Junior") : null);
 
   // "от 5000 €", "6 000 EUR", "300k ₽", "350 000 руб", "$7000"
   let salaryEur: number | null = null;
