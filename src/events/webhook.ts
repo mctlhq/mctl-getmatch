@@ -8,7 +8,7 @@
 //     goes to the address that was checked (the lookup is the connection's
 //     own, so a second, rebinding answer is never used);
 //   - redirects are not followed (a 3xx is a failed delivery);
-//   - 10 s timeout, the response body read up to 4 KiB.
+//   - a 10 s wall-clock deadline; the response body read up to 4096 characters.
 
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { lookup as dnsLookup } from "node:dns";
@@ -123,7 +123,8 @@ export const safePost: WebhookSender = (raw, headers, body) =>
         res.setEncoding("utf8");
         res.on("data", (c: string) => {
           got += c.slice(0, 4096 - got.length);
-          // Enough read: stop, so a callback cannot keep the socket busy with a long body.
+          // 4096 characters read (UTF-16 units, a cap rather than a byte count): stop, so a
+          // callback cannot keep the socket busy with a long body.
           if (got.length >= 4096) {
             res.removeAllListeners("end");
             res.destroy();

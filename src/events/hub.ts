@@ -350,7 +350,9 @@ export class EventsHub {
     if (!existing) this.checkCaps(url);
     // A new subscription, or a new secret, proves again that the callback wants these deliveries.
     if (!existing || existing.secret !== secret) {
-      if (!this.verifyLimit.take(url.host, this.now()) || !this.verifyGlobal.take("all", this.now())) {
+      // Keyed on the registrable-ish domain (last two labels): rotating subdomains of one
+      // domain does not buy more attempts, so one sender cannot use up the global budget.
+      if (!this.verifyLimit.take(siteOf(url.hostname), this.now()) || !this.verifyGlobal.take("all", this.now())) {
         throw new EventsError(-32000, "too many subscription attempts; try again later");
       }
       const failure = await verifyCallback(this.send, url.href, key!, id);
@@ -485,6 +487,11 @@ export class EventsHub {
   async flush(): Promise<void> {
     await this.saving;
   }
+}
+
+/** "a1.evil.example" -> "evil.example". Not the public suffix list: a cheap bound, not an identity. */
+export function siteOf(hostname: string): string {
+  return hostname.toLowerCase().split(".").slice(-2).join(".");
 }
 
 function log(level: "info" | "warn", msg: string, fields: Record<string, unknown>): void {

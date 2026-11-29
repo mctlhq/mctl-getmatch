@@ -93,6 +93,8 @@ test("verification attempts per callback host are capped", async () => {
   for (let i = 0; i < 12; i++) await hub.subscribe(sub({ query: `q${i}` }, "https://relay.example.com/x")).catch((e) => codes.push(e.code));
   assert.deepEqual(codes.slice(0, 10), Array(10).fill(CALLBACK_ERROR_OPENAI));
   assert.deepEqual(codes.slice(10), [-32000, -32000], "after 10 attempts the server stops posting to that host");
+  const rotated = await hub.subscribe(sub({ query: "z" }, "https://a99.relay.example.com/x")).catch((e) => e.code);
+  assert.equal(rotated, -32000, "a new subdomain of the same domain shares the budget");
 });
 
 test("verification: the callback must echo the challenge, signed", async () => {
