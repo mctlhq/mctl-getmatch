@@ -300,6 +300,10 @@ figure { margin: 0; }
 .gm-meta-company { color: var(--text); }
 .gm-badge { color: var(--accent-ink); background: var(--accent-soft); border-radius: 4px; padding: 0 6px; }
 .gm-muted { color: var(--text-3); }
+.gm-meta-date { color: var(--text-3); }
+.gm-nowrap { white-space: nowrap; }
+.gm-pager { display: flex; align-items: center; justify-content: center; gap: 12px; margin-top: 14px; font-size: 0.9em; color: var(--text-2); }
+.gm-pager button:disabled { opacity: 0.4; cursor: default; }
 .gm-chips { display: flex; flex-wrap: wrap; gap: 4px; margin: 2px 0 6px; }
 .gm-chip { font-size: 0.75em; background: var(--surface-2); border-radius: 4px; padding: 1px 6px; color: var(--text-2); }
 .gm-vac-text { margin: 4px 0 0; font-size: 0.85em; color: var(--text-2); display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }

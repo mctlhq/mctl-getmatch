@@ -78,8 +78,16 @@
   }
 
   let lastH = 0;
+  // The content's own height, not documentElement.scrollHeight: that never drops
+  // below the iframe's current height, so a view the host once grew (e.g. while
+  // it rendered in a narrow column) could never shrink back and left a blank tail.
+  function contentHeight() {
+    const b = document.body;
+    const cs = getComputedStyle(b);
+    return Math.ceil(b.getBoundingClientRect().height + parseFloat(cs.marginTop || "0") + parseFloat(cs.marginBottom || "0"));
+  }
   function sizeChanged() {
-    const h = Math.ceil(document.documentElement.scrollHeight);
+    const h = contentHeight();
     if (Math.abs(h - lastH) < 2) return;
     lastH = h;
     notify("ui/notifications/size-changed", { width: Math.ceil(document.documentElement.scrollWidth), height: h });
@@ -127,7 +135,7 @@
 
   $("bar").addEventListener("submit", (e) => { e.preventDefault(); const i = $("cmd"); submit(i.value); i.value = ""; });
   $("lang").addEventListener("click", () => { lang = lang === "ru" ? "en" : "ru"; renderer.setLang(lang); $("lang").textContent = lang === "ru" ? "EN" : "RU"; sizeChanged(); });
-  new ResizeObserver(sizeChanged).observe(document.documentElement);
+  new ResizeObserver(sizeChanged).observe(document.body);
 
   (async function init() {
     try {

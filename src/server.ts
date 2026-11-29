@@ -246,6 +246,7 @@ export function createApp(deps: AppDeps) {
                 console.error(JSON.stringify({ level: "error", msg: "shared layout not saved", error: (err as Error).message }));
                 return json(res, 200, { ok: true, message: "published, but NOT saved to disk: the next restart or deploy resets it. Try /share again." });
               }
+              console.log(JSON.stringify({ level: "info", msg: "shared layout published", publishedAt }));
               return json(res, 200, { ok: true, message: "published: everyone now sees your layout, and it survives restarts and deploys" });
             }
           case "unshare":
@@ -260,6 +261,7 @@ export function createApp(deps: AppDeps) {
                 return json(res, 200, { ok: true, message: "everyone sees the default layout again, but the saved copy could not be removed: a restart would bring it back. Try /unshare again." });
               }
             }
+            console.log(JSON.stringify({ level: "info", msg: "shared layout reset to the default" }));
             return json(res, 200, { ok: true, message: "everyone sees the default layout again" });
           case "surface":
             surfaces.set(key, r.surface);
