@@ -89,19 +89,30 @@ test("MCP: tools take no peer, render the ui:// view and apply edits", async () 
   try {
     const { tools } = await client.listTools();
     assert.deepEqual(tools.map((t) => t.name).sort(), ["jobfeed_edit_dashboard", "jobfeed_feed_dashboard", "jobfeed_match_vacancies", "jobfeed_whats_new"]);
+    const uris = new Set<string>();
     for (const t of tools) {
       const props = Object.keys((t.inputSchema as { properties?: object }).properties ?? {});
       assert.ok(!props.some((p) => /peer|chat|channel/i.test(p)), `${t.name} exposes ${props}`);
       if (t.name === "jobfeed_match_vacancies" || t.name === "jobfeed_whats_new") continue; // text tools, no view
-      assert.equal((t._meta as { ui?: { resourceUri?: string } })?.ui?.resourceUri, "ui://mctl-jobfeed/dashboard.html");
+      uris.add((t._meta as { ui?: { resourceUri?: string } })?.ui?.resourceUri ?? "");
     }
+    // The view URI names the view's content, so a host that caches by URI fetches a changed view.
+    assert.equal(uris.size, 1);
+    const [uri] = [...uris];
+    assert.match(uri!, /^ui:\/\/mctl-jobfeed\/dashboard-[0-9a-f]{12}\.html$/);
     const matched = await client.callTool({ name: "jobfeed_match_vacancies", arguments: { profile: "Python, Django, PostgreSQL" } });
     const mr = matched.structuredContent as { considered: number; feed?: { status: string }; matches: Array<{ matched: string[] }> };
     assert.ok(mr.considered > 0 && mr.feed?.status);
     for (const m of mr.matches) assert.ok(m.matched.length > 0);
 
-    const res = await client.readResource({ uri: "ui://mctl-jobfeed/dashboard.html" });
+    const res = await client.readResource({ uri: uri! });
     assert.equal(res.contents[0]?.mimeType, "text/html;profile=mcp-app");
+    const legacy = await client.readResource({ uri: "ui://mctl-jobfeed/dashboard.html" });
+    assert.equal((legacy.contents[0] as { text: string }).text, (res.contents[0] as { text: string }).text, "an old chat's URI serves the current view");
+    const stale = await client.readResource({ uri: "ui://mctl-jobfeed/dashboard-0123456789ab.html" });
+    assert.equal(stale.contents[0]?.uri, "ui://mctl-jobfeed/dashboard-0123456789ab.html");
+    assert.equal(stale.contents[0]?.mimeType, "text/html;profile=mcp-app");
+    assert.equal((stale.contents[0] as { text: string }).text, (res.contents[0] as { text: string }).text, "an earlier hashed URI serves the current view");
 
     const shown = await client.callTool({ name: "jobfeed_feed_dashboard", arguments: {} });
     const sc = shown.structuredContent as { dashboardId: string; version: string; a2ui: unknown[] };
@@ -204,4 +215,10 @@ test("MCP: every tool call leaves one log line with what the dashboard now shows
   assert.equal(lines[2]!.outcome, "error");
   assert.ok(!JSON.stringify(lines).includes("SECRET-PROFILE"));
   assert.equal(lines[3]!.profileChars, "SECRET-PROFILE Python".length);
+});
+
+test("the view URI changes with the view's HTML and only then", async () => {
+  const { viewUri } = await import("../src/mcp/server.ts");
+  assert.equal(viewUri("<p>a</p>"), viewUri("<p>a</p>"));
+  assert.notEqual(viewUri("<p>a</p>"), viewUri("<p>b</p>"));
 });
