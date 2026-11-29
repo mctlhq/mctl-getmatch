@@ -516,8 +516,11 @@ export function createApp(deps: AppDeps) {
    */
   function logConnect(req: IncomingMessage, res: ServerResponse, path: string): void {
     const t0 = Date.now();
-    res.once("finish", () => {
-      if (viewPolls.has(req) && res.statusCode < 400) return; // the view's own polling would drown the rest
+    // "close" fires for finished and aborted responses alike; a client that gives up
+    // mid-handshake is exactly what this log is for.
+    res.once("close", () => {
+      const aborted = !res.writableFinished;
+      if (viewPolls.has(req) && res.statusCode < 400 && !aborted) return; // the view's own polling would drown the rest
       console.log(
         JSON.stringify({
           level: "info",
@@ -529,6 +532,7 @@ export function createApp(deps: AppDeps) {
           auth: Boolean(req.headers.authorization),
           ua: String(req.headers["user-agent"] ?? "").slice(0, 120),
           ms: Date.now() - t0,
+          ...(aborted ? { aborted: true } : {}),
         }),
       );
     });
@@ -547,8 +551,9 @@ export function createApp(deps: AppDeps) {
     }
     const m = (parsed as { method?: unknown } | undefined)?.method;
     rpcMethod.set(req, Array.isArray(parsed) ? "batch" : typeof m === "string" ? m.slice(0, 60) : null);
-    if (isViewPoll(parsed)) viewPolls.add(req);
-    const limiter = isViewPoll(parsed) ? mcpPollPerIp : mcpPerIp;
+    const poll = isViewPoll(parsed);
+    if (poll) viewPolls.add(req);
+    const limiter = poll ? mcpPollPerIp : mcpPerIp;
     if (!limiter.take(ip)) return json(res, 429, { error: "rate limited" });
     await mcp(req, res, parsed);
   }
