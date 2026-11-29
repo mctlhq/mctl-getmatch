@@ -159,10 +159,7 @@
   /**
    * The roles a list shows for this viewer's toggles: "saved only" narrows to bookmarks,
    * hidden roles and roles archived on getmatch.ru stay out unless asked for.
-   * delistedCount is how many archived ones the toggle would bring back into view:
-   * o.inView (optional) says which roles the list shows at all, so roles older than a
-   * month stay out of the count while "show older" is off. A count of roles a click
-   * would not show reads as a broken button.
+   * delistedCount is how many archived ones the toggle would bring back.
    */
   function listRows(vac, markOf, o) {
     const marked = vac.filter((v) => {
@@ -170,8 +167,17 @@
       if (o.savedOnly) return m === "saved" || m === "applied";
       return o.showHidden || m !== "hidden";
     });
-    const delistedCount = marked.filter((v) => delisted(v) && (!o.inView || o.inView(v))).length;
+    const delistedCount = marked.filter(delisted).length;
     return { visible: o.showArchived ? marked : marked.filter((v) => !delisted(v)), delistedCount };
+  }
+  /**
+   * The list's toggles after a click on "show archived". Its count covers every archived
+   * role, and most are older than the list's window, so showing them also expands the
+   * older roles: otherwise the click could change nothing on screen. Hiding them leaves
+   * "show older" as it was.
+   */
+  function toggleArchived(st) {
+    return st.showArchived ? { showArchived: false, showOlder: st.showOlder } : { showArchived: true, showOlder: true };
   }
   /** The roles market figures describe: posted within a year, still open, not archived on getmatch.ru. */
   function inMarket(v, now) {
@@ -777,8 +783,7 @@
       // Current roles first; older ones (or past their deadline) only on request.
       // Saved roles are shown whatever their age: the viewer chose them.
       const showOlder = !!older[c.id];
-      const inView = (v) => savedOnly || showOlder || freshness(v, now) !== "archive";
-      const { visible, delistedCount } = listRows(vac, markOf, { savedOnly, showHidden, showArchived, inView });
+      const { visible, delistedCount } = listRows(vac, markOf, { savedOnly, showHidden, showArchived });
       const current = visible.filter((v) => savedOnly || freshness(v, now) !== "archive");
       const archived = savedOnly ? [] : visible.filter((v) => freshness(v, now) === "archive");
       const rows = showOlder ? current.concat(archived) : current;
@@ -803,7 +808,11 @@
         };
         if (savedCount || savedOnly) tool(`${t.savedOnly} (${savedCount})`, savedOnly, () => { savedOnlyBy[c.id] = !savedOnly; });
         if (marks && (hiddenCount || showHidden) && !savedOnly) tool(showHidden ? t.hideHidden : `${t.showHidden} (${hiddenCount})`, showHidden, () => { showHiddenBy[c.id] = !showHidden; });
-        if (delistedCount || showArchived) tool(showArchived ? t.hideArchived : `${t.showArchived} (${delistedCount})`, showArchived, () => { archivedBy[c.id] = !showArchived; });
+        if (delistedCount || showArchived) tool(showArchived ? t.hideArchived : `${t.showArchived} (${delistedCount})`, showArchived, () => {
+          const next = toggleArchived({ showArchived, showOlder });
+          archivedBy[c.id] = next.showArchived;
+          older[c.id] = next.showOlder;
+        });
         n.appendChild(bar);
       }
       if (revealed === c.id && revealId !== null) {
@@ -1033,5 +1042,5 @@
     return { process, reset, setLang, render, setView, setPersonal, reveal, state: () => surfaces };
   }
 
-  globalThis.GmA2UI = { create, CATALOG_ID, benchmark, inMarket, freshness, vacancyHref, matchGroups, _test: { vacancyHref, matchGroups, listRows, delisted, i18n: (lang) => I18N[lang], savedFilterText, savedCount, applyFilters, groupCounts, metric, salaryEUR, ptrSet, ptrGet, postedText, pageOf, freshness, inMarket, benchmark, roleKey } };
+  globalThis.GmA2UI = { create, CATALOG_ID, benchmark, inMarket, freshness, vacancyHref, matchGroups, _test: { vacancyHref, matchGroups, listRows, delisted, toggleArchived, i18n: (lang) => I18N[lang], savedFilterText, savedCount, applyFilters, groupCounts, metric, salaryEUR, ptrSet, ptrGet, postedText, pageOf, freshness, inMarket, benchmark, roleKey } };
 })();

@@ -104,13 +104,25 @@ test("the renderer hides roles archived on getmatch.ru until asked, and keeps un
   const on = listRows(vac, none, { savedOnly: false, showHidden: false, showArchived: true });
   assert.deepEqual(on.visible.map((v: { id: number }) => v.id), [1, 2, 3, 4]);
   assert.equal(delisted({ listing: "unknown" }), false);
-  // The toggle counts only archived roles a click would show: older ones wait for "show older".
-  const recent = (v: { id: number }) => v.id !== 2;
-  const scoped = listRows(vac, none, { savedOnly: false, showHidden: false, showArchived: false, inView: recent });
-  assert.equal(scoped.delistedCount, 0, "an archived role older than the list window is not counted");
-  assert.deepEqual(scoped.visible.map((v: { id: number }) => v.id), [1, 3, 4]);
-  const scopedOn = listRows(vac, none, { savedOnly: false, showHidden: false, showArchived: true, inView: recent });
-  assert.deepEqual(scopedOn.visible.map((v: { id: number }) => v.id), [1, 2, 3, 4], "inView only scopes the count");
+  // Every archived role is older than the list's month: the toggle still appears, and a
+  // click on it also expands the older roles, so the archived ones actually show.
+  const { toggleArchived, freshness } = ctx.GmA2UI._test;
+  const old = new Date(now - 90 * 86_400_000).toISOString();
+  const fresh = new Date(now).toISOString();
+  const feed = [
+    { id: 1, title: "recent", date: fresh, listing: "open" },
+    { id: 2, title: "old archived", date: old, listing: "closed" },
+  ];
+  const shown = (st: { showArchived: boolean; showOlder: boolean }) =>
+    listRows(feed, none, { savedOnly: false, showHidden: false, showArchived: st.showArchived }).visible
+      .filter((v: { date: string }) => st.showOlder || freshness(v, now) !== "archive")
+      .map((v: { id: number }) => v.id);
+  const before = { showArchived: false, showOlder: false };
+  assert.equal(listRows(feed, none, { savedOnly: false, showHidden: false, showArchived: false }).delistedCount, 1, "the toggle is offered");
+  const after = toggleArchived(before);
+  assert.deepEqual(shown(before), [1]);
+  assert.deepEqual(shown(after), [1, 2], "the click shows the archived role it counted");
+  assert.deepEqual({ ...toggleArchived(after) }, { showArchived: false, showOlder: true }, "hiding leaves older roles as they were");
   assert.equal(ctx.GmA2UI.inMarket({ date: new Date(now).toISOString(), deadline: null, listing: "closed" }, now), false, "archived roles leave the market figures");
   assert.equal(ctx.GmA2UI.inMarket({ date: new Date(now).toISOString(), deadline: null, listing: "unknown" }, now), true);
 });
