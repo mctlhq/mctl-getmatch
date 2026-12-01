@@ -1,7 +1,8 @@
-// Hero walkthrough, a loop of two scenes. First an edit by prompt: the steps of
-// an AG-UI run replayed (no model call) while the vacancy list moves to the top
-// and narrows to relocation, over the vacancies in the feed now. Then the sample
-// profile, ranked against the live feed, played as a chat. Every value from the server is set with textContent; links are
+// Hero walkthrough, a loop of two scenes. First an edit by prompt: a real model
+// run recorded by the server (steps, durations, reply and the layout the model
+// produced) while the vacancy list moves up and narrows to relocation, over the
+// vacancies in the feed now; without a usable recording, a scripted replay
+// labelled as such. Then the sample profile, ranked against the live feed. Every value from the server is set with textContent; links are
 // https only. With reduced motion the final frame is shown and nothing moves.
 (function () {
   "use strict";
@@ -42,7 +43,28 @@
     if (!view.kept) return { en: "None of " + view.total + " open recent roles offers relocation.", ru: "Релокацию не предлагает ни одна из " + view.total + " свежих открытых вакансий." };
     return { en: view.kept + " of " + view.total + " open recent roles offer relocation.", ru: "Релокацию предлагают " + view.kept + " из " + view.total + " свежих открытых вакансий." };
   }
-  window.GmWalk = { _test: { headState, emptyText, editView, keptText } };
+  const EDIT = {
+    en: "Put the vacancy list first and show only jobs with relocation",
+    ru: "Поставь список вакансий первым и покажи только вакансии с релокацией",
+  };
+  const REPLY = { en: "Moved the list to the top and kept relocation only.", ru: "Список перенесён наверх, оставлена только релокация." };
+
+  const SCRIPT = {
+    before: [{ id: "title", component: "Text" }, { id: "kpis", component: "Row" }, { id: "charts", component: "Row" }, { id: "jobs", component: "Column", hasList: true }],
+    after: [{ id: "jobs", component: "Column", hasList: true }, { id: "title", component: "Text" }, { id: "kpis", component: "Row" }, { id: "charts", component: "Row" }],
+  };
+  /** What the edit scene plays: the server's recorded real run when it can be drawn, else the script. */
+  function editPlan(record) {
+    const ok = record && record.usable === true && Array.isArray(record.steps) && Array.isArray(record.before) && Array.isArray(record.after);
+    if (!ok) return { real: false, prompt: EDIT.en, promptRu: EDIT.ru, steps: [{ name: "generate" }, { name: "validate" }], reply: REPLY.en, replyRu: REPLY.ru, before: SCRIPT.before, after: SCRIPT.after };
+    return { real: true, prompt: String(record.prompt), steps: record.steps, reply: String(record.reply), before: record.before, after: record.after, at: record.at, model: record.model };
+  }
+  /** "recorded 19:30 UTC": the time the model run finished. */
+  function recordedAt(at) {
+    const d = new Date(at);
+    return Number.isNaN(d.getTime()) ? "" : d.toISOString().slice(11, 16) + " UTC";
+  }
+  window.GmWalk = { _test: { headState, emptyText, editView, keptText, editPlan, recordedAt } };
   const box = document.getElementById("walk");
   if (!box) return;
   const PROFILE = {
@@ -98,25 +120,20 @@
     return [me, tool].concat(cards);
   }
 
-  const EDIT = {
-    en: "Put the vacancy list first and show only jobs with relocation",
-    ru: "Поставь список вакансий первым и покажи только вакансии с релокацией",
-  };
-  const REPLY = { en: "Moved the list to the top and kept relocation only.", ru: "Список перенесён наверх, оставлена только релокация." };
-
   function line(cls, en, ru) {
     const n = el("div", cls);
     n.appendChild(bi(en, ru));
     return n;
   }
+  const BLOCK = { title: ["Heading", "Заголовок"], kpis: ["Figures", "Показатели"], filters: ["Filters", "Фильтры"], charts: ["Charts", "Графики"], jobs: ["Vacancies", "Вакансии"] };
+  const msText = (ms) => (ms < 100 ? "<0.1" : (ms / 1000).toFixed(1)) + " s";
   /** The edit scene's nodes and the moments that change them. */
-  function editScene(view) {
+  function editScene(view, plan) {
     const ask = el("div", "walk-msg me");
-    ask.appendChild(bi(EDIT.en, EDIT.ru));
-    const names = ["RUN_STARTED", "generate", "validate", "RUN_FINISHED"];
-    const chips = names.map((n) => el("li", null, [n]));
+    ask.appendChild(bi(plan.prompt, plan.promptRu == null ? plan.prompt : plan.promptRu));
+    const chipTexts = ["RUN_STARTED"].concat(plan.steps.map((st) => st.name + (typeof st.ms === "number" ? " · " + msText(st.ms) : "")), ["RUN_FINISHED"]);
+    const chips = chipTexts.map((t) => el("li", null, [t]));
     const run = el("div", "walk-run", [el("span", "walk-tool", ["AG-UI"]), el("ol", "walk-steps", chips)]);
-    const block = (cls, en, ru, kids) => el("div", "walk-block " + cls, [line("walk-block-title", en, ru)].concat(kids || []));
     const bars = (n) => el("div", "walk-bars", Array.from({ length: n }, () => el("i")));
     const rows = view.rows.map((v) => {
       const li = el("li", v.relocation ? "stays" : "goes", [el("span", null, [String(v.title || "")]), el("small", null, [String(v.company || "")])]);
@@ -124,43 +141,57 @@
       return li;
     });
     const t = keptText(view);
-    const count = line("walk-count", t.en, t.ru);
     const filter = el("em", "walk-filter", ["relocation: yes"]);
-    const list = block("walk-list", "Vacancies", "Вакансии", [filter, el("ul", null, rows), count]);
-    const board = el("div", "walk-board", [
-      block("walk-kpis", "Figures", "Показатели", [bars(4)]),
-      block("walk-charts", "Charts", "Графики", [bars(3)]),
-      list,
-    ]);
-    const reply = line("walk-reply", REPLY.en, REPLY.ru);
+    const nodes = new Map();
+    let list = null;
+    for (const b of plan.before.concat(plan.after)) {
+      if (nodes.has(b.id)) continue;
+      const names = BLOCK[b.id] || [b.component, b.component];
+      const title = line("walk-block-title", names[0], names[1]);
+      let node;
+      if (b.hasList) {
+        node = el("div", "walk-block walk-list", [title, filter, el("ul", null, rows), line("walk-count", t.en, t.ru)]);
+        list = node;
+      } else node = el("div", "walk-block", [title].concat(b.component === "Text" ? [] : [bars(b.component === "Row" && b.id === "kpis" ? 4 : 3)]));
+      nodes.set(b.id, node);
+    }
+    const board = el("div", "walk-board");
+    const place = (order) => { for (const b of order) board.appendChild(nodes.get(b.id)); };
+    place(plan.before);
+    const reply = line("walk-reply", plan.reply, plan.replyRu == null ? plan.reply : plan.replyRu);
     const on = (n) => () => n.classList.add("on");
-    const step = (i) => () => {
+    const activate = (i) => () => {
       if (i) chips[i - 1].classList.replace("now", "past");
       chips[i].classList.add(i === chips.length - 1 ? "past" : "now");
     };
-    /** Moves the list to the top, sliding each block from where it was. */
+    /** Moves the blocks into the model's order, each sliding from where it was, and applies the filter. */
     function rearrange() {
-      const blocks = Array.from(board.children);
-      const before = new Map(blocks.map((b) => [b, b.offsetTop]));
-      board.prepend(list);
-      list.classList.add("filtered");
+      const all = Array.from(board.children);
+      const before = new Map(all.map((b) => [b, b.offsetTop]));
+      place(plan.after);
+      if (list) list.classList.add("filtered");
       if (still) return;
-      for (const b of blocks) {
+      for (const b of all) {
         const dy = before.get(b) - b.offsetTop;
         if (dy && b.animate) b.animate([{ transform: "translateY(" + dy + "px)" }, { transform: "none" }], { duration: 700, easing: "ease" });
       }
     }
+    // A recorded step is shown for as long as it took, within reason; a script, for a fixed time.
+    const dwell = (st) => (typeof st.ms === "number" ? Math.min(1800, Math.max(350, st.ms)) : 800);
+    const beats = [[300, on(ask)], [700, on(board)], [900, () => { on(run)(); activate(0)(); }]];
+    plan.steps.forEach((st, i) => beats.push([i === 0 ? 500 : dwell(plan.steps[i - 1]), activate(i + 1)]));
+    beats.push([dwell(plan.steps[plan.steps.length - 1]), () => { activate(chips.length - 1)(); rearrange(); }], [900, on(reply)]);
     return {
       name: "edit",
+      real: plan.real,
       nodes: [ask, run, board, reply],
-      // [pause before it, what happens]
-      beats: [[300, on(ask)], [700, on(board)], [900, () => { on(run)(); step(0)(); }], [500, step(1)], [1800, step(2)], [600, () => { step(3)(); rearrange(); }], [900, on(reply)]],
+      beats,
       hold: 4500,
       reset() {
         for (const n of this.nodes) n.classList.remove("on");
         for (const c of chips) c.classList.remove("now", "past");
-        list.classList.remove("filtered");
-        board.appendChild(list);
+        if (list) list.classList.remove("filtered");
+        place(plan.before);
       },
     };
   }
@@ -178,7 +209,7 @@
   let scenes = [], current = 0, beat = 0, timer = null, visible = true;
   const label = box.querySelector(".walk-label");
   let matchLabel = label ? Array.from(label.childNodes) : [];
-  const editLabel = el("span", null, [bi("Replay · edit by prompt, vacancies from the feed", "Повтор · правка промптом, вакансии из ленты")]);
+  let editLabel = el("span", null, [bi("Replay · edit by prompt, vacancies from the feed", "Повтор · правка промптом, вакансии из ленты")]);
   let staleLabel = null;
   const host = box.querySelector(".walk-host");
   const hosts = host ? host.textContent : "";
@@ -229,15 +260,29 @@
       return read && Array.isArray(model.vacancies) ? model.vacancies : null;
     });
   }
+  /** The server's recorded real model run; null = none, which is not "the model did nothing". */
+  function readDemo() {
+    return fetch("/api/demo-run")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => (d && d.status === "ok" ? d.record : null))
+      .catch(() => null);
+  }
   function readMatch() {
     return fetch("/api/match", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ profile: PROFILE.en }) })
       .then((r) => (r.ok ? r.json() : Promise.reject(new Error("HTTP " + r.status))))
       .catch(() => null);
   }
 
-  Promise.all([readMatch(), readVacancies()]).then(([data, vacancies]) => {
+  Promise.all([readMatch(), readVacancies(), readDemo()]).then(([data, vacancies, record]) => {
     if (data) setHead(data);
-    if (vacancies) scenes.push(editScene(editView(vacancies, (v) => GmA2UI.freshness(v, Date.now()))));
+    if (vacancies) {
+      const plan = editPlan(record);
+      if (plan.real) {
+        const when = recordedAt(plan.at);
+        editLabel = el("span", null, [bi("Real model run · recorded " + when + " · " + plan.model, "Реальный запуск модели · записан " + when + " · " + plan.model)]);
+      }
+      scenes.push(editScene(editView(vacancies, (v) => GmA2UI.freshness(v, Date.now())), plan));
+    }
     const matched = data && Array.isArray(data.matches) && data.matches.length;
     if (matched) scenes.push(matchScene(data));
     if (!scenes.length) return stage.replaceChildren(note(emptyText(data)));
