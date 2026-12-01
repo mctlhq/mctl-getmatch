@@ -20,6 +20,10 @@
   const shareId = shareMatch ? shareMatch[1] : null;
   let shareState = null;
   let es = null;
+  // The first data model the stream delivers, for the hero walkthrough: one
+  // stream per page.
+  let firstData;
+  window.GmFirstData = new Promise((resolve) => { firstData = resolve; });
   try { if (localStorage.getItem("gm-lang") === "ru") lang = "ru"; } catch (_) { /* private mode */ }
   const renderer = GmA2UI.create($("surface"), {
     lang,
@@ -549,15 +553,22 @@
           $("prompt-input").value = "";
         } else note((body.error || "HTTP " + res.status) + (Array.isArray(body.problems) ? "\n" + body.problems.join("\n") : ""), true);
       } else {
+        $("run-status").textContent = "";
         run = GmRunLog.start(input, performance.now());
         runLog.add(run);
         await runPrompt(input, (event) => { GmRunLog.apply(run, event, performance.now()); runLog.render(); });
+        // Screen readers get the outcome once, not the whole log on every step.
+        $("run-status").textContent = run.reply;
         // The prompt stays, selected: easy to adjust, and typing replaces it.
         $("prompt-input").select();
       }
     } catch (_) {
       // The server applies an edit whether or not the answer reaches the page.
-      if (run) { GmRunLog.lose(run, performance.now()); runLog.render(); }
+      if (run) {
+        GmRunLog.lose(run, performance.now());
+        runLog.render();
+        $("run-status").textContent = tr("The connection dropped: the edit may or may not have been applied.", "Соединение оборвалось: правка могла примениться, а могла и нет.");
+      }
       else note(tr("Network error: the command may or may not have been applied; check the dashboard.", "Ошибка сети: команда могла примениться, а могла и нет; проверьте дашборд."), true);
     } finally {
       busy = false;
@@ -873,6 +884,7 @@
       try { msgs = JSON.parse(ev.data); } catch (_) { return; }
       if (!Array.isArray(msgs)) return;
       renderer.process(msgs);
+      if (msgs[0] && msgs[0].createSurface) firstData(msgs[0].createSurface.dataModel);
       inspect(msgs);
       showSinceVisit();
       if (lastProfile) renderBench();

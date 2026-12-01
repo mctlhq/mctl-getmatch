@@ -220,21 +220,13 @@
     box.setAttribute("aria-label", "Walkthrough over a feed snapshot; the latest refresh failed");
     box.classList.add("stale");
   }
-  /** The vacancies in the feed now, from the first message of the page's own stream; null = not read. */
+  /** The vacancies in the feed now, from the page's own stream (app.js); null = not read. */
   function readVacancies() {
-    return new Promise((resolve) => {
-      if (!window.EventSource || !window.GmA2UI) return resolve(null);
-      const source = new EventSource("/api/stream");
-      const done = (v) => { clearTimeout(limit); source.close(); resolve(v); };
-      const limit = setTimeout(() => done(null), 8000);
-      source.addEventListener("a2ui", (e) => {
-        try {
-          const model = JSON.parse(e.data)[0].createSurface.dataModel;
-          const read = model.feed.status === "ok" || model.feed.status === "stale";
-          done(read && Array.isArray(model.vacancies) ? model.vacancies : null);
-        } catch (_) { done(null); }
-      });
-      source.onerror = () => done(null);
+    if (!window.GmFirstData || !window.GmA2UI) return Promise.resolve(null);
+    const limit = new Promise((resolve) => setTimeout(() => resolve(null), 8000));
+    return Promise.race([window.GmFirstData, limit]).then((model) => {
+      const read = model && model.feed && (model.feed.status === "ok" || model.feed.status === "stale");
+      return read && Array.isArray(model.vacancies) ? model.vacancies : null;
     });
   }
   function readMatch() {

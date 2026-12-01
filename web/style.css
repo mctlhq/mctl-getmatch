@@ -191,6 +191,7 @@ body.gm-theme { background: var(--bg); color: var(--text); font: 16px/1.55 var(-
 .prompt-note { font-size: 14px; color: var(--text-2); min-height: 20px; margin-bottom: 8px; white-space: pre-wrap; }
 .prompt-note.err { color: var(--danger-ink); }
 .prompt-note:empty { min-height: 0; margin: 0; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .run-log { margin: 4px 0 12px; padding: 0; list-style: none; display: grid; gap: 8px; max-height: 360px; overflow-y: auto; }
 .run { border: 1px solid var(--border); border-radius: var(--mctl-radius-md); background: var(--surface); padding: 10px 14px; display: grid; gap: 6px; }
 .run p { margin: 0; font-size: 14px; }

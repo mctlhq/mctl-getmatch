@@ -43,6 +43,9 @@ test("a failed run and a dropped one are told apart", () => {
 test("the reply language follows the request", () => {
   assert.equal(replyLanguage("Make the salary histogram large, €5000!"), "English");
   assert.equal(replyLanguage("Покажи стек облаком тегов"), "Russian");
+  assert.equal(replyLanguage("show only Яндекс roles"), "English");
+  assert.equal(replyLanguage("Покажи только Python, Go и Kubernetes с FastAPI, Kafka, Redis"), "Russian");
+  assert.equal(replyLanguage("/"), "English");
   assert.equal(replyLanguage("把列表放在最前面"), "the language of the request");
   assert.match(editRequest({ surfaceId: "main" }, "dark"), /Request: dark\n\nWrite "reply" in English\.$/);
 });
