@@ -508,8 +508,9 @@ export function createApp(deps: AppDeps) {
         },
         async (onStep) => {
           const result = await editor.edit(surfaces.get(key), prompt, onStep);
-          surfaces.set(key, result.surface);
-          return { reply: result.reply, operations: [createSurfaceMessage(result.surface, feedData(feed.get()))] };
+          // The stored copy is normalised; the activity must show that one.
+          const stored = surfaces.set(key, result.surface);
+          return { reply: result.reply, operations: [createSurfaceMessage(stored, feedData(feed.get()))] };
         },
         editFailure,
       );
@@ -520,7 +521,7 @@ export function createApp(deps: AppDeps) {
   }
 
   function editFailure(err: unknown): RunFailure {
-    if (err instanceof SurfaceError) return { code: "invalid_layout", message: "invalid layout, nothing changed" };
+    if (err instanceof SurfaceError) return { code: "invalid_layout", message: ["invalid layout, nothing changed", ...err.problems.slice(0, 10)].join("\n") };
     if (err instanceof EditError) return { code: "edit_failed", message: err.message };
     console.error(JSON.stringify({ level: "error", msg: "edit failed", error: (err as Error).message }));
     return { code: "edit_failed", message: "the edit failed; nothing changed" };

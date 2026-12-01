@@ -26,6 +26,8 @@ const editor: SurfaceEditor = {
     if (prompt === "crash") throw new Error("secret upstream detail");
     onStep?.("validate");
     const surface = structuredClone(current);
+    if (prompt === "invalid") surface.components = [];
+    if (prompt === "limassol") surface.ui.filters.location = "Лимасол";
     surface.ui.style.scheme = "dark";
     return { surface, reply: "Dark now." };
   },
@@ -104,6 +106,17 @@ test("agui: refused requests get a status, no stream and no model call", async (
     await res.text();
   }
   assert.equal(calls, seen);
+});
+
+test("agui: the activity carries the stored layout, and an invalid one lists its problems", async () => {
+  const got = await events(await post(input("limassol")));
+  const shown = got.find((e) => e.type === "ACTIVITY_SNAPSHOT").content.a2ui_operations[0].createSurface.dataModel.ui;
+  assert.deepEqual(shown, surfaces.get("u:dev").ui);
+  assert.notEqual(shown.filters.location, "Лимасол");
+  const failed = (await events(await post(input("invalid")))).at(-1);
+  assert.equal(failed.type, "RUN_ERROR");
+  assert.equal(failed.code, "invalid_layout");
+  assert.match(failed.message, /^invalid layout, nothing changed\n.+/);
 });
 
 // Last: it spends the user's hourly budget.
