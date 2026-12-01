@@ -20,6 +20,10 @@
   const shareId = shareMatch ? shareMatch[1] : null;
   let shareState = null;
   let es = null;
+  // The first data model the stream delivers, for the hero walkthrough: one
+  // stream per page.
+  let firstData;
+  window.GmFirstData = new Promise((resolve) => { firstData = resolve; });
   try { if (localStorage.getItem("gm-lang") === "ru") lang = "ru"; } catch (_) { /* private mode */ }
   const renderer = GmA2UI.create($("surface"), {
     lang,
@@ -494,8 +498,9 @@
   }
 
   // A free-text edit runs over AG-UI (/agui), so the page can say what the
-  // model is doing. Resolves to {ok, message}; throws when the outcome is unknown.
-  async function runPrompt(text, onStep) {
+  // model is doing. Resolves to true when the run finished, false when it was
+  // refused or failed; throws when the outcome is unknown.
+  async function runPrompt(text, onEvent) {
     const id = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
     const res = await fetch("/agui", {
       method: "POST",
@@ -504,12 +509,12 @@
     });
     if (!res.ok) {
       const body = await res.json().catch(() => ({}));
-      return { ok: false, message: body.error || "HTTP " + res.status };
+      onEvent({ type: "RUN_ERROR", message: body.error || "HTTP " + res.status });
+      return false;
     }
     const reader = res.body.getReader();
     const decoder = new TextDecoder();
     let buffer = "";
-    let reply = "";
     for (;;) {
       const { done, value } = await reader.read();
       if (done) break;
@@ -519,23 +524,16 @@
       for (const block of blocks) {
         if (!block.startsWith("data:")) continue; // keep-alive comments
         const event = JSON.parse(block.slice(5));
-        if (event.type === "STEP_STARTED") onStep(event.stepName);
-        else if (event.type === "TEXT_MESSAGE_CONTENT") reply += event.delta;
-        else if (event.type === "RUN_ERROR") return { ok: false, message: event.message };
-        else if (event.type === "RUN_FINISHED") return { ok: true, message: reply };
+        onEvent(event);
+        if (event.type === "RUN_ERROR" || event.type === "RUN_FINISHED") return event.type === "RUN_FINISHED";
       }
     }
     throw new Error("the run ended without a result");
   }
 
-  function stepText(step) {
-    if (step === "validate") return tr("Checking the new layout against the catalog…", "Проверяю новую раскладку по каталогу…");
-    if (step === "retry") return tr("The first layout was invalid; the model is trying again…", "Первая раскладка не прошла проверку, модель пробует ещё раз…");
-    return tr("The model is editing the layout…", "Модель правит раскладку…");
-  }
-
   function note(text, err) { const n = $("prompt-note"); n.textContent = text || ""; n.classList.toggle("err", !!err); }
 
+  const runLog = GmRunLog.mount($("run-log"));
   let busy = false;
   $("prompt").addEventListener("submit", async (e) => {
     e.preventDefault();
@@ -544,7 +542,8 @@
     busy = true;
     $("prompt-send").disabled = true;
     const command = input.startsWith("/");
-    note(command ? "…" : stepText("generate"));
+    note(command ? "…" : "");
+    let run = null;
     try {
       // Edits go to the user's own layout; the preview mirrors it when opened.
       if (command) {
@@ -554,13 +553,23 @@
           $("prompt-input").value = "";
         } else note((body.error || "HTTP " + res.status) + (Array.isArray(body.problems) ? "\n" + body.problems.join("\n") : ""), true);
       } else {
-        const r = await runPrompt(input, (step) => note(stepText(step)));
-        note(r.message || "OK", !r.ok);
-        if (r.ok) $("prompt-input").value = "";
+        $("run-status").textContent = "";
+        run = GmRunLog.start(input, performance.now());
+        runLog.add(run);
+        await runPrompt(input, (event) => { GmRunLog.apply(run, event, performance.now()); runLog.render(); });
+        // Screen readers get the outcome once, not the whole log on every step.
+        $("run-status").textContent = run.reply;
+        // The prompt stays, selected: easy to adjust, and typing replaces it.
+        $("prompt-input").select();
       }
     } catch (_) {
       // The server applies an edit whether or not the answer reaches the page.
-      note(tr("Network error: the edit may or may not have been applied; check the dashboard.", "Ошибка сети: правка могла примениться, а могла и нет; проверьте дашборд."), true);
+      if (run) {
+        GmRunLog.lose(run, performance.now());
+        runLog.render();
+        $("run-status").textContent = tr("The connection dropped: the edit may or may not have been applied.", "Соединение оборвалось: правка могла примениться, а могла и нет.");
+      }
+      else note(tr("Network error: the command may or may not have been applied; check the dashboard.", "Ошибка сети: команда могла примениться, а могла и нет; проверьте дашборд."), true);
     } finally {
       busy = false;
       $("prompt-send").disabled = !(me && me.user);
@@ -875,6 +884,7 @@
       try { msgs = JSON.parse(ev.data); } catch (_) { return; }
       if (!Array.isArray(msgs)) return;
       renderer.process(msgs);
+      if (msgs[0] && msgs[0].createSurface) firstData(msgs[0].createSurface.dataModel);
       inspect(msgs);
       showSinceVisit();
       if (lastProfile) renderBench();

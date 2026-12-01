@@ -9,6 +9,7 @@
 
 import { validateSurface, type Surface } from "../a2ui/catalog.ts";
 import { EditError, SYSTEM_PROMPT, type EditProgress, type EditResult, type SurfaceEditor } from "./llm.ts";
+import { editRequest } from "./reply.ts";
 
 const TOOL_NAME = "apply_surface";
 const TOOL = {
@@ -87,7 +88,7 @@ export class NebiusEditor implements SurfaceEditor {
   async edit(current: Surface, prompt: string, onStep?: EditProgress): Promise<EditResult> {
     const messages: ChatMessage[] = [
       { role: "system", content: SYSTEM_PROMPT },
-      { role: "user", content: `Current surface:\n${JSON.stringify(current)}\n\nRequest: ${prompt}` },
+      { role: "user", content: editRequest(current, prompt) },
     ];
     for (let attempt = 0; attempt < 2; attempt++) {
       onStep?.(attempt ? "retry" : "generate");
