@@ -25,3 +25,20 @@ test("an empty answer says whether the feed was read", () => {
   assert.match(emptyText({ considered: 110, open: 0, matches: [] }).en, /was read, but no role in it is open/);
   assert.match(emptyText({ considered: 110, open: 4, matches: [] }).en, /no open role shares a skill/);
 });
+
+test("the edit scene samples open recent roles of both kinds in feed order", () => {
+  const { editView, keptText } = load();
+  const v = (id: number, relocation: boolean, extra = {}) => ({ id, relocation, ...extra });
+  const fresh = (x: any) => (x.old ? "archive" : "current");
+  const view = editView([v(1, false), v(2, true), v(3, true, { listing: "closed" }), v(4, true, { old: true }), v(5, false, { listing: "unknown" })], fresh);
+  assert.equal(view.rows.map((r: any) => r.id).join(), "1,2,5");
+  assert.equal(view.kept, 1);
+  assert.equal(view.total, 3);
+  // With plenty of both, some of the shown rows stay and some go.
+  const many = editView(Array.from({ length: 20 }, (_, i) => v(i, i < 10)), fresh);
+  assert.equal(many.rows.length, 5);
+  assert.equal(many.rows.filter((r: any) => r.relocation).length, 2);
+  assert.match(keptText(view).en, /^1 of 3 /);
+  assert.match(keptText({ rows: [], kept: 0, total: 3 }).en, /None of 3/);
+  assert.match(keptText({ rows: [], kept: 0, total: 0 }).en, /was read/);
+});

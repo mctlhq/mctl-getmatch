@@ -51,7 +51,7 @@
     <div class="walk" id="walk" aria-label="Live walkthrough: a sample profile ranked against the feed right now" aria-live="off">
       <div class="walk-head"><span class="walk-dot" aria-hidden="true"></span><span class="walk-label"><span class="l en">Live · sample profile, ranked against the feed now</span><span class="l ru">Вживую · пример профиля, подобранный по ленте сейчас</span></span><span class="walk-host">Claude / ChatGPT / web</span></div>
     </div>
-    <figcaption><span class="l en">One candidate, live feed: paste a profile, see which roles pass your conditions and which are close, open the role on getmatch.ru. The feed is a sample: only what the Telegram bot @g_jobbot sent to one chat, not the full getmatch.ru catalog.</span><span class="l ru">Один кандидат, живая лента: вставить профиль, увидеть, какие роли проходят ваши условия, а какие близки, и открыть вакансию на getmatch.ru. Лента — это выборка: только то, что Telegram-бот @g_jobbot прислал в один чат, а не весь каталог getmatch.ru.</span></figcaption>
+    <figcaption><span class="l en">First, a replay of an edit by prompt over the vacancies in the feed now (no model call here; sign in below to run your own). Then one candidate, live feed: paste a profile, see which roles pass your conditions and which are close, open the role on getmatch.ru. The feed is a sample: only what the Telegram bot @g_jobbot sent to one chat, not the full getmatch.ru catalog.</span><span class="l ru">Сначала повтор правки промптом на вакансиях из нынешней ленты (модель здесь не вызывается; свою правку можно сделать ниже после входа). Затем один кандидат и живая лента: вставить профиль, увидеть, какие роли проходят ваши условия, а какие близки, и открыть вакансию на getmatch.ru. Лента — это выборка: только то, что Telegram-бот @g_jobbot прислал в один чат, а не весь каталог getmatch.ru.</span></figcaption>
   </figure>
 
   <div class="visit-banner" id="visit-banner" role="status" hidden>
@@ -108,11 +108,12 @@
         <button type="button" data-text="/sort salary">/sort salary</button>
         <button type="button" data-text="/theme dark" title="Dark dashboard only; the page theme is the switch in the header"><span class="l en">/theme dark (dashboard only)</span><span class="l ru">/theme dark (только дашборд)</span></button>
         <button type="button" data-text="/layout table">/layout table</button>
-        <button type="button" data-text="Make the salary histogram large and group it by currency" data-text-ru="Сделай гистограмму зарплат крупной и сгруппируй по валютам"><span class="l en">group salaries by currency</span><span class="l ru">зарплаты по валютам</span></button>
+        <button type="button" data-text="Show the stack as a tag cloud" data-text-ru="Покажи стек облаком тегов"><span class="l en">stack as a tag cloud</span><span class="l ru">стек облаком тегов</span></button>
         <button type="button" data-text="Put the vacancy list first and show only jobs with relocation" data-text-ru="Поставь список вакансий первым и покажи только вакансии с релокацией"><span class="l en">list first + relocation</span><span class="l ru">список первым + релокация</span></button>
         <button type="button" data-text="/undo">/undo</button>
       </div>
       <div class="prompt-note" id="prompt-note" role="status" aria-live="polite"></div>
+      <ol class="run-log" id="run-log" aria-live="polite" aria-label="Edit history / История правок" hidden></ol>
       <div class="share-bar" id="share-bar" hidden>
         <div class="share-text">
           <b><span class="l en">Share this layout</span><span class="l ru">Поделиться раскладкой</span></b>
@@ -240,6 +241,7 @@
 </div>
 <script src="/static/renderer.js"></script>
 <script src="/static/host-shim.js"></script>
+<script src="/static/runlog.js"></script>
 <script src="/static/app.js"></script>
 <script src="/static/walkthrough.js"></script>
 </body>

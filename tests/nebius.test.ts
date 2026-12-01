@@ -41,6 +41,7 @@ test("nebius editor: valid surface on the first try is returned, request is Open
     assert.equal(f.seen[0].path, "/v1/chat/completions");
     assert.equal(f.seen[0].auth, "Bearer k");
     assert.equal(f.seen[0].body.model, "m");
+    assert.match(f.seen[0].body.messages[1].content, /Write "reply" in English\.$/);
     assert.equal(f.seen[0].body.tool_choice.function.name, "apply_surface");
   } finally { f.close(); }
 });

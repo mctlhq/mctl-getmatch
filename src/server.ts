@@ -42,6 +42,7 @@ const STATIC: Record<string, string> = {
   "/static/host-shim.js": "text/javascript; charset=utf-8",
   "/static/theme.js": "text/javascript; charset=utf-8",
   "/static/walkthrough.js": "text/javascript; charset=utf-8",
+  "/static/runlog.js": "text/javascript; charset=utf-8",
 };
 
 const SITE_CSP =

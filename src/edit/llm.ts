@@ -6,6 +6,7 @@
 
 import Anthropic from "@anthropic-ai/sdk";
 import { ACCENTS, CATALOG_ID, catalogList, DATA_PATHS, DATASETS, FILTER_FIELDS, METRICS, VACANCY_FIELDS, validateSurface, type Surface } from "../a2ui/catalog.ts";
+import { editRequest } from "./reply.ts";
 
 export interface EditResult {
   surface: Surface;
@@ -69,7 +70,7 @@ export class ClaudeEditor implements SurfaceEditor {
     const messages: Anthropic.Beta.BetaMessageParam[] = [
       {
         role: "user",
-        content: `Current surface:\n${JSON.stringify(current)}\n\nRequest: ${prompt}`,
+        content: editRequest(current, prompt),
       },
     ];
     for (let attempt = 0; attempt < 2; attempt++) {
