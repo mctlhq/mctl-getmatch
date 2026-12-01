@@ -51,7 +51,7 @@ test("the edit plan uses a recorded real run only when the scene can draw it", (
   assert.equal(real.reply, "R");
   assert.equal(recordedAt(record.at), "19:30 UTC");
   assert.equal(recordedAt("garbage"), "");
-  for (const bad of [null, { ...record, usable: false }, { ...record, steps: null }, { ...record, after: undefined }]) {
+  for (const bad of [null, { ...record, usable: false }, { ...record, steps: null }, { ...record, steps: [] }, { ...record, after: undefined }]) {
     const plan = editPlan(bad);
     assert.equal(plan.real, false, "a script, labelled as a replay");
     assert.match(plan.prompt, /relocation/);

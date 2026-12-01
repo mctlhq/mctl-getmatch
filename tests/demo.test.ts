@@ -62,6 +62,31 @@ test("a result the scene cannot draw is marked, not hidden", async () => {
   assert.equal(d2.record()!.usable, false);
 });
 
+test("a result that wraps, removes or adds a block is not drawn as the model's layout", async () => {
+  const wrap = (mutate: (s: Surface) => void) => {
+    const s = listFirst();
+    mutate(s);
+    return new DemoRun({ editor: { edit: async (_c, _p, onStep) => { onStep?.("generate"); return { surface: s, reply: "ok" }; } }, model: "m", log: quiet });
+  };
+  const rootOf = (s: Surface) => s.components.find((c) => c.id === "root")!;
+  const cases: Array<[string, (s: Surface) => void]> = [
+    ["wrapped", (s) => { s.components.push({ id: "wrap", component: "Card", child: "jobs" }); rootOf(s).children = (rootOf(s).children as string[]).map((k) => (k === "jobs" ? "wrap" : k)); }],
+    ["removed", (s) => { rootOf(s).children = (rootOf(s).children as string[]).filter((k) => k !== "charts"); }],
+    ["added", (s) => { s.components.push({ id: "extra", component: "Divider" }); (rootOf(s).children as string[]).push("extra"); }],
+  ];
+  for (const [name, mutate] of cases) {
+    const d = wrap(mutate);
+    await d.refresh();
+    assert.equal(d.record()!.usable, false, name);
+  }
+  const ok = wrap(() => {});
+  await ok.refresh();
+  assert.equal(ok.record()!.usable, true, "a pure reordering is drawn");
+  const noSteps = new DemoRun({ editor: { edit: async () => ({ surface: listFirst(), reply: "ok" }) }, model: "m", log: quiet });
+  await noSteps.refresh();
+  assert.equal(noSteps.record()!.usable, false, "no step reported: nothing to draw");
+});
+
 test("runs are single-flight and only when the record is missing or older than the TTL", async () => {
   const c = clock();
   let calls = 0;

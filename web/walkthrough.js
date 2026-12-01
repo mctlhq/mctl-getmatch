@@ -55,7 +55,7 @@
   };
   /** What the edit scene plays: the server's recorded real run when it can be drawn, else the script. */
   function editPlan(record) {
-    const ok = record && record.usable === true && Array.isArray(record.steps) && Array.isArray(record.before) && Array.isArray(record.after);
+    const ok = record && record.usable === true && Array.isArray(record.steps) && record.steps.length > 0 && Array.isArray(record.before) && Array.isArray(record.after);
     if (!ok) return { real: false, prompt: EDIT.en, promptRu: EDIT.ru, steps: [{ name: "generate" }, { name: "validate" }], reply: REPLY.en, replyRu: REPLY.ru, before: SCRIPT.before, after: SCRIPT.after };
     return { real: true, prompt: String(record.prompt), steps: record.steps, reply: String(record.reply), before: record.before, after: record.after, at: record.at, model: record.model };
   }

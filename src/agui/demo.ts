@@ -27,7 +27,7 @@ export interface DemoRecord {
   before: DemoBlock[];
   after: DemoBlock[];
   filters: Record<string, unknown>;
-  /** The result is what the page's scene can draw: the list first, relocation the only filter. */
+  /** The result is what the page's scene can draw: the same blocks reordered, the list first, relocation the only filter, at least one step. */
   usable: boolean;
 }
 
@@ -47,8 +47,16 @@ export function blocks(surface: Surface): DemoBlock[] {
   });
 }
 
+/** Same blocks, only reordered: the scene moves blocks, it cannot draw one the model wrapped, removed or added. */
+export function isReordering(before: DemoBlock[], after: DemoBlock[]): boolean {
+  if (before.length !== after.length) return false;
+  const was = new Map(before.map((b) => [b.id, b]));
+  return was.size === before.length && after.every((b) => was.get(b.id)?.component === b.component && was.get(b.id)?.hasList === b.hasList);
+}
+
 export function toRecord(surface: Surface, prompt: string, model: string, steps: DemoRecord["steps"], reply: string, at: number): DemoRecord {
   const after = blocks(surface);
+  const before = blocks(defaultSurface("main"));
   const filters: Record<string, unknown> = { ...(surface.ui.filters ?? {}) };
   const keys = Object.keys(filters);
   return {
@@ -57,10 +65,10 @@ export function toRecord(surface: Surface, prompt: string, model: string, steps:
     prompt,
     steps,
     reply,
-    before: blocks(defaultSurface("main")),
+    before,
     after,
     filters,
-    usable: after[0]?.hasList === true && keys.length === 1 && keys[0] === "relocation" && filters.relocation === true,
+    usable: steps.length > 0 && isReordering(before, after) && after[0]?.hasList === true && keys.length === 1 && keys[0] === "relocation" && filters.relocation === true,
   };
 }
 
