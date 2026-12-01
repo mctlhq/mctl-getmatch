@@ -61,6 +61,20 @@ or a changed layout) is a failed read, so a role never answered for stays
 "unknown" and is shown, and a role answered for before keeps its last answer. A
 fixture feed asks nothing.
 
+## AG-UI
+
+`POST /agui` runs one free-text edit of the signed-in user's layout as an
+[AG-UI](https://docs.ag-ui.com) run over SSE: `RUN_STARTED`, steps `generate`,
+`validate` and (once) `retry`, the new surface as an `ACTIVITY_SNAPSHOT` of type
+`a2ui-surface`, the model's reply as a text message, then `RUN_FINISHED` or
+`RUN_ERROR`. The body is a `RunAgentInput`; only its last user message is used.
+The reply is sent whole: model output is not streamed yet.
+
+It is the site's own endpoint, not a public agent: it needs the same session
+cookie, `Origin` and prompt budget as `/api/edit`, so third-party AG-UI clients
+cannot connect. An A2UI v1.0 renderer also needs this catalog implemented
+(`/a2ui/v1/catalog.json`); the basic catalog is not enough.
+
 ## Run locally
 
 ```sh

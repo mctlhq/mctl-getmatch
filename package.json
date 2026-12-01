@@ -16,6 +16,8 @@
     "test": "node --test tests/"
   },
   "dependencies": {
+    "@ag-ui/core": "^1.0.5",
+    "@ag-ui/encoder": "^1.0.5",
     "@anthropic-ai/sdk": "^1.14.0",
     "@modelcontextprotocol/client": "^2.4.0",
     "@modelcontextprotocol/core": "^2.4.0",

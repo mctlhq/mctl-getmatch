@@ -8,7 +8,7 @@
 // try 4/4 in ~3 s, at the lowest price of the models that did.
 
 import { validateSurface, type Surface } from "../a2ui/catalog.ts";
-import { EditError, SYSTEM_PROMPT, type EditResult, type SurfaceEditor } from "./llm.ts";
+import { EditError, SYSTEM_PROMPT, type EditProgress, type EditResult, type SurfaceEditor } from "./llm.ts";
 
 const TOOL_NAME = "apply_surface";
 const TOOL = {
@@ -84,18 +84,20 @@ export class NebiusEditor implements SurfaceEditor {
     return (await res.json()) as ChatResponse;
   }
 
-  async edit(current: Surface, prompt: string): Promise<EditResult> {
+  async edit(current: Surface, prompt: string, onStep?: EditProgress): Promise<EditResult> {
     const messages: ChatMessage[] = [
       { role: "system", content: SYSTEM_PROMPT },
       { role: "user", content: `Current surface:\n${JSON.stringify(current)}\n\nRequest: ${prompt}` },
     ];
     for (let attempt = 0; attempt < 2; attempt++) {
+      onStep?.(attempt ? "retry" : "generate");
       const choice = (await this.complete(messages)).choices?.[0];
       const msg = choice?.message;
       if (msg?.refusal) throw new EditError("The model declined this request.");
       if (choice?.finish_reason === "length") throw new EditError("The edit was too large.");
       const call = msg?.tool_calls?.find((c) => c.function?.name === TOOL_NAME);
       if (!msg || !call) throw new EditError("The model did not produce a layout for this request.");
+      onStep?.("validate");
       type ToolInput = { surface?: unknown; reply?: unknown };
       let input: ToolInput | null;
       try {

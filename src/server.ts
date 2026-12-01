@@ -1,6 +1,9 @@
 // gm.mctl.ai: one process serves the site, its SSE stream, the edit API,
 // Google sign-in and the public MCP endpoint.
 
+import { EventEncoder } from "@ag-ui/encoder";
+import { RunAgentInputSchema } from "@ag-ui/core/schemas";
+import { runEdit, type RunFailure } from "./agui/run.ts";
 import { rank } from "./match/rank.ts";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { readFileSync } from "node:fs";
@@ -442,8 +445,8 @@ export function createApp(deps: AppDeps) {
         }
       }
       if (!editor) return json(res, 503, { error: "free-text edits are off on this deployment; use /help" });
-      if (!llmPerUser.take(session.sub)) return json(res, 429, { error: "20 prompt edits per hour; slash commands still work" });
-      if (!llmGlobal.take("all")) return json(res, 429, { error: "the demo's daily prompt budget is used up; slash commands still work" });
+      const refused = takePromptBudget(session.sub);
+      if (refused) return json(res, 429, { error: refused });
       const result = await editor.edit(surfaces.get(key), input);
       surfaces.set(key, result.surface);
       return json(res, 200, { ok: true, message: result.reply });
@@ -453,6 +456,75 @@ export function createApp(deps: AppDeps) {
       console.error(JSON.stringify({ level: "error", msg: "edit failed", error: (err as Error).message }));
       return json(res, 502, { error: "the edit failed; nothing changed" });
     }
+  }
+
+  /** One model edit, from the budget /api/edit and /agui share. Returns why not, or null. */
+  function takePromptBudget(sub: string): string | null {
+    if (!llmPerUser.take(sub)) return "20 prompt edits per hour; slash commands still work";
+    if (!llmGlobal.take("all")) return "the demo's daily prompt budget is used up; slash commands still work";
+    return null;
+  }
+
+  // A free-text edit of the signed-in user's own layout as an AG-UI run. The
+  // same gates as /api/edit; a refusal is an HTTP status with no event stream.
+  async function agui(req: IncomingMessage, res: ServerResponse): Promise<void> {
+    if (req.headers.origin !== publicOrigin) return json(res, 403, { error: "bad origin" });
+    if (!String(req.headers["content-type"] ?? "").startsWith("application/json")) return json(res, 415, { error: "json only" });
+    const session = sessions?.get(req) ?? null;
+    if (!session) return json(res, 401, { error: "sign in to edit" });
+    const bad = () => json(res, 400, { error: "send an AG-UI RunAgentInput whose last message is the user's text" });
+    let body: unknown;
+    try {
+      body = JSON.parse(await readBody(req, 32 * 1024));
+    } catch {
+      return bad();
+    }
+    const run = RunAgentInputSchema.safeParse(body);
+    if (!run.success) return bad();
+    const last = run.data.messages.at(-1);
+    if (last?.role !== "user" || typeof last.content !== "string") return bad();
+    const prompt = last.content.trim();
+    if (!prompt || prompt.length > MAX_PROMPT) return json(res, 400, { error: `1..${MAX_PROMPT} characters` });
+    if (isCommand(prompt)) return json(res, 400, { error: "slash commands go to /api/edit" });
+    if (!editor) return json(res, 503, { error: "free-text edits are off on this deployment; use /help" });
+    const refused = takePromptBudget(session.sub);
+    if (refused) return json(res, 429, { error: refused });
+    const key = keyFor(session);
+    const encoder = new EventEncoder();
+    res.writeHead(200, {
+      "content-type": "text/event-stream; charset=utf-8",
+      "cache-control": "no-store",
+      "x-accel-buffering": "no",
+      "x-content-type-options": "nosniff",
+    });
+    // A slow model must not look like an idle connection to the proxy.
+    const ping = setInterval(() => res.write(": ping\n\n"), 25_000);
+    try {
+      await runEdit(
+        { threadId: run.data.threadId, runId: run.data.runId },
+        // A client that left still gets its edit applied, as with /api/edit.
+        (event) => {
+          if (!res.destroyed) res.write(encoder.encode(event));
+        },
+        async (onStep) => {
+          const result = await editor.edit(surfaces.get(key), prompt, onStep);
+          // The stored copy is normalised; the activity must show that one.
+          const stored = surfaces.set(key, result.surface);
+          return { reply: result.reply, operations: [createSurfaceMessage(stored, feedData(feed.get()))] };
+        },
+        editFailure,
+      );
+    } finally {
+      clearInterval(ping);
+      res.end();
+    }
+  }
+
+  function editFailure(err: unknown): RunFailure {
+    if (err instanceof SurfaceError) return { code: "invalid_layout", message: ["invalid layout, nothing changed", ...err.problems.slice(0, 10)].join("\n") };
+    if (err instanceof EditError) return { code: "edit_failed", message: err.message };
+    console.error(JSON.stringify({ level: "error", msg: "edit failed", error: (err as Error).message }));
+    return { code: "edit_failed", message: "the edit failed; nothing changed" };
   }
 
   async function auth(req: IncomingMessage, res: ServerResponse, url: URL): Promise<void> {
@@ -580,6 +652,7 @@ export function createApp(deps: AppDeps) {
       if (path === "/mcp") return await handleMcp(req, res);
       if (path.startsWith("/auth/")) return await auth(req, res, url);
       if (req.method === "POST" && path === "/api/edit") return await edit(req, res);
+      if (req.method === "POST" && path === "/agui") return await agui(req, res);
       if (req.method === "POST" && path === "/api/match") return await match(req, res);
       if (path === "/api/shares" || path.startsWith("/api/shares/")) return await sharesApi(req, res, path);
       if (req.method !== "GET" && req.method !== "HEAD") return json(res, 405, { error: "method not allowed" });
