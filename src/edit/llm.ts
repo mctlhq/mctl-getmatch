@@ -12,8 +12,12 @@ export interface EditResult {
   reply: string;
 }
 
+/** What the editor is doing now. "retry" is the second model call, after a failed validation. */
+export type EditStep = "generate" | "validate" | "retry";
+export type EditProgress = (step: EditStep) => void;
+
 export interface SurfaceEditor {
-  edit(current: Surface, prompt: string): Promise<EditResult>;
+  edit(current: Surface, prompt: string, onStep?: EditProgress): Promise<EditResult>;
 }
 
 export class EditError extends Error {}
@@ -61,7 +65,7 @@ export class ClaudeEditor implements SurfaceEditor {
     this.model = model;
   }
 
-  async edit(current: Surface, prompt: string): Promise<EditResult> {
+  async edit(current: Surface, prompt: string, onStep?: EditProgress): Promise<EditResult> {
     const messages: Anthropic.Beta.BetaMessageParam[] = [
       {
         role: "user",
@@ -69,6 +73,7 @@ export class ClaudeEditor implements SurfaceEditor {
       },
     ];
     for (let attempt = 0; attempt < 2; attempt++) {
+      onStep?.(attempt ? "retry" : "generate");
       const res = await this.client.beta.messages.create({
         model: this.model,
         max_tokens: 16000,
@@ -84,6 +89,7 @@ export class ClaudeEditor implements SurfaceEditor {
       if (res.stop_reason === "max_tokens") throw new EditError("The edit was too large.");
       const call = res.content.find((b): b is Anthropic.Beta.BetaToolUseBlock => b.type === "tool_use" && b.name === TOOL.name);
       if (!call) throw new EditError("The model did not produce a layout for this request.");
+      onStep?.("validate");
       const input = call.input as { surface?: unknown; reply?: unknown };
       const candidate = input.surface as Surface;
       if (candidate && typeof candidate === "object") candidate.surfaceId = "main";
