@@ -49,6 +49,9 @@ const APP_CSP =
   "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; " +
   "frame-ancestors 'self'; sandbox allow-scripts";
 
+// The link-preview image LinkedIn, Telegram and others fetch from og:image.
+const OG_IMAGE_PATH = "/static/og.png";
+
 function readWeb(name: string): string {
   return readFileSync(join(WEB, name), "utf8");
 }
@@ -159,7 +162,9 @@ export function createApp(deps: AppDeps) {
   const mcpPerIp = new RateLimiter(3_000, 60 * 60 * 1000);
   const matchPerIp = new RateLimiter(120, 60 * 60 * 1000);
   const appHtml = buildAppHtml();
-  const indexHtml = readWeb("index.html");
+  // Preview crawlers require absolute URLs in og:image.
+  const indexHtml = readWeb("index.html").replaceAll("%PUBLIC_URL%", () => config.publicUrl);
+  const ogImage = readFileSync(join(WEB, "og.png"));
   const events = deps.events === undefined ? new EventsHub({ stateDir: null, publicUrl: config.publicUrl }) : deps.events;
   const mcp = mcpNodeHandler({ feed, surfaces, appHtml: () => appHtml, publicUrl: config.publicUrl, version: VERSION, events });
   let sseCount = 0;
@@ -601,6 +606,7 @@ export function createApp(deps: AppDeps) {
       if (path === "/a2ui/v1/catalog.json") {
         return send(res, 200, JSON.stringify(catalogDocument(), null, 2), "application/json; charset=utf-8", { "access-control-allow-origin": "*" });
       }
+      if (path === OG_IMAGE_PATH) return send(res, 200, ogImage, "image/png", { "cache-control": "public, max-age=86400" });
       const type = STATIC[path];
       if (type) return send(res, 200, readWeb(path.slice("/static/".length)), type);
       return json(res, 404, { error: "not found" });

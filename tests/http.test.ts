@@ -257,3 +257,19 @@ test("the walkthrough script is served and the recorded video is gone", async ()
   assert.doesNotMatch(page.headers.get("content-security-policy") ?? "", /media-src/);
   assert.doesNotMatch(await page.text(), /<video|demo-video/);
 });
+
+test("link preview: absolute og:image that serves a 1200x627 PNG", async () => {
+  const html = await (await fetch(base + "/")).text();
+  assert.doesNotMatch(html, /%PUBLIC_URL%/);
+  const meta = (p: string) => new RegExp(`<meta property="${p}" content="([^"]+)">`).exec(html)?.[1];
+  assert.ok(meta("og:title"));
+  assert.ok(meta("og:description"));
+  const image = new URL(meta("og:image")!);
+  assert.equal(image.pathname, "/static/og.png");
+  const res = await fetch(base + image.pathname);
+  assert.equal(res.status, 200);
+  assert.equal(res.headers.get("content-type"), "image/png");
+  const png = Buffer.from(await res.arrayBuffer());
+  assert.equal(png.subarray(1, 4).toString("latin1"), "PNG");
+  assert.deepEqual([png.readUInt32BE(16), png.readUInt32BE(20)], [Number(meta("og:image:width")), Number(meta("og:image:height"))]);
+});
