@@ -273,3 +273,25 @@ test("link preview: absolute og:image that serves a 1200x627 PNG", async () => {
   assert.equal(png.subarray(1, 4).toString("latin1"), "PNG");
   assert.deepEqual([png.readUInt32BE(16), png.readUInt32BE(20)], [Number(meta("og:image:width")), Number(meta("og:image:height"))]);
 });
+
+test("/api/demo-run: unavailable without a recording, the record once there is one", async () => {
+  const none = await (await fetch(base + "/api/demo-run")).json();
+  assert.deepEqual(none, { status: "unavailable" });
+  const { DemoRun } = await import("../src/agui/demo.ts");
+  const { defaultSurface } = await import("../src/a2ui/catalog.ts");
+  const s = defaultSurface("main");
+  const demo = new DemoRun({ editor: { edit: async () => ({ surface: s, reply: "ok" }) }, model: "m", log: () => {} });
+  await demo.refresh();
+  const srv = createServer();
+  await new Promise<void>((r) => srv.listen(0, "127.0.0.1", r));
+  const feed = new FeedStore(new ScriptedSource([fixturePosts()]), "@g_jobbot", 1);
+  srv.on("request", createApp({ config: loadConfig(), feed, surfaces: new SurfaceStore(), editor: null, demo }));
+  try {
+    const got = (await (await fetch(`http://127.0.0.1:${(srv.address() as { port: number }).port}/api/demo-run`)).json()) as { status: string; record: { model: string; usable: boolean } };
+    assert.equal(got.status, "ok");
+    assert.equal(got.record.model, "m");
+    assert.equal(got.record.usable, false, "an unchanged layout is flagged, so the page falls back to its replay");
+  } finally {
+    await new Promise<void>((r) => srv.close(() => r()));
+  }
+});

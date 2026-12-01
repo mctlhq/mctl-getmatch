@@ -42,3 +42,18 @@ test("the edit scene samples open recent roles of both kinds in feed order", () 
   assert.match(keptText({ rows: [], kept: 0, total: 3 }).en, /None of 3/);
   assert.match(keptText({ rows: [], kept: 0, total: 0 }).en, /was read/);
 });
+
+test("the edit plan uses a recorded real run only when the scene can draw it", () => {
+  const { editPlan, recordedAt } = load();
+  const record = { usable: true, prompt: "P", steps: [{ name: "generate", ms: 2400 }], reply: "R", before: [{ id: "a", component: "Row" }], after: [{ id: "a", component: "Row" }], at: "2026-12-01T19:30:12.000Z", model: "m" };
+  const real = editPlan(record);
+  assert.equal(real.real, true);
+  assert.equal(real.reply, "R");
+  assert.equal(recordedAt(record.at), "19:30 UTC");
+  assert.equal(recordedAt("garbage"), "");
+  for (const bad of [null, { ...record, usable: false }, { ...record, steps: null }, { ...record, steps: [] }, { ...record, after: undefined }]) {
+    const plan = editPlan(bad);
+    assert.equal(plan.real, false, "a script, labelled as a replay");
+    assert.match(plan.prompt, /relocation/);
+  }
+});

@@ -3,6 +3,7 @@
 
 import { EventEncoder } from "@ag-ui/encoder";
 import { RunAgentInputSchema } from "@ag-ui/core/schemas";
+import { DemoRun } from "./agui/demo.ts";
 import { runEdit, type RunFailure } from "./agui/run.ts";
 import { rank } from "./match/rank.ts";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
@@ -131,6 +132,8 @@ export interface AppDeps {
   token?: WorkerTokenKeeper | null;
   /** MCP Events hub; null turns events off. Defaults to an in-memory hub. */
   events?: EventsHub | null;
+  /** The recorded real model run the hero shows; null = none. */
+  demo?: DemoRun | null;
 }
 
 /** Expiry only: the reason of a failed renewal goes to the log, not to a public endpoint. */
@@ -675,6 +678,10 @@ export function createApp(deps: AppDeps) {
         return json(res, 200, { ok: true, version: VERSION, streams: sseCount, feed: { status: s.status, fetchedAt: s.fetchedAt, lastAttemptAt: s.lastAttemptAt }, token: tokenHealth(deps.token), events: events?.status() ?? null });
       }
       if (path === "/api/stream") return await stream(req, res, url);
+      if (path === "/api/demo-run") {
+        const record = deps.demo?.record() ?? null;
+        return json(res, 200, record ? { status: "ok", record } : { status: "unavailable" });
+      }
       if (path === "/api/me") return json(res, 200, me(sessions?.get(req) ?? null));
       if (path === "/mcp-app.html") return send(res, 200, appHtml, "text/html; charset=utf-8", { "content-security-policy": APP_CSP });
       if (path === "/a2ui/v1/catalog.json") {
@@ -727,14 +734,17 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
     : config.anthropic
       ? new ClaudeEditor(config.anthropic.apiKey, config.anthropic.model)
       : null;
-  const server = createServer(createApp({ config, feed, surfaces, editor, sharedFile, sharedPublishedAt, sharedUnreadable: restored.unreadable, shares, token: keeper, events }));
+  const demo = editor ? new DemoRun({ editor, model: config.nebius?.model ?? config.anthropic?.model ?? "" }) : null;
+  const server = createServer(createApp({ config, feed, surfaces, editor, sharedFile, sharedPublishedAt, sharedUnreadable: restored.unreadable, shares, token: keeper, events, demo }));
   server.requestTimeout = 120_000;
   feed.start(config.feed.pollSeconds * 1000);
+  demo?.start();
   server.listen(config.port, () => {
     console.log(JSON.stringify({ level: "info", msg: "listening", port: config.port, version: VERSION, llm: !!editor, google: !!config.google }));
   });
   const stop = () => {
     feed.stop();
+    demo?.stop();
     keeper?.stop();
     server.close(() => process.exit(0));
     setTimeout(() => process.exit(0), 5000).unref();
