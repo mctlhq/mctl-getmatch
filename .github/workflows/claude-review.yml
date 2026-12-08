@@ -18,7 +18,7 @@ jobs:
       id-token: write
       actions: read
     with:
-      allowed-bots: "mctl-claude-remote,github-actions,dependabot"
+      allowed-bots: "mctl-claude-remote,github-actions,dependabot,mctl-lab-bot"
       sensitive-paths: '^(src/(auth|feed|mcp|edit)/|src/server\.ts|web/(renderer|mcp-app|host-shim)\.js)'
       conventions: |
         mctl-getmatch is a public demo page plus a public, unauthenticated MCP endpoint.
