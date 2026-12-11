@@ -23,4 +23,4 @@ jobs:
       pull-requests: write
     with:
       conventions: |
-        Focus on: parsing of the job feed, the read-only MCP tools and their input validation, subscription/webhook delivery, and that no personal profile data is stored or logged.
+        Focus on: feed privacy (only parsed vacancy fields may leave src/feed/parse.ts), a failed or partial feed read must never become zero vacancies or a clean result, textContent-only rendering plus A2UI catalog validation, Google OIDC/PKCE and Origin checks, strict CSP, the read-only MCP tools with their input validation, and signed webhook delivery for vacancy events. The server stores no user profile.
