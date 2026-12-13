@@ -178,10 +178,8 @@
   color: var(--mx-ink);
   box-shadow: 0 12px 42px #0001;
 }
-.mx-head .mx-picker a {
+.mx-picker a {
   display: flex;
-  white-space: normal;
-  overflow-wrap: anywhere;
   gap: 12px;
   padding: 8px 10px;
   border-radius: 11px;
