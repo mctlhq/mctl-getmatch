@@ -39,6 +39,23 @@ test("pages carry their own CSP; the app document is sandboxed", async () => {
   assert.ok(!html.includes("/*INLINE:"), "all assets are inlined");
 });
 
+test("the public page can load its design assets from this origin", async () => {
+  const page = await fetch(base + "/");
+  assert.match(page.headers.get("content-security-policy") ?? "", /font-src 'self'/);
+  assert.ok((await page.text()).includes('href="/static/ecosystem.css"'));
+  const css = await fetch(base + "/static/ecosystem.css");
+  assert.equal(css.status, 200);
+  assert.ok(css.headers.get("content-type")?.startsWith("text/css"));
+  assert.ok((await css.text()).includes("syne-latin-wght-normal.woff2"));
+  const font = await fetch(base + "/static/syne-latin-wght-normal.woff2");
+  assert.equal(font.status, 200);
+  assert.equal(font.headers.get("content-type"), "font/woff2");
+  assert.equal(Buffer.from(await font.arrayBuffer()).toString("ascii", 0, 4), "wOF2");
+  const license = await fetch(base + "/static/syne-OFL.txt");
+  assert.equal(license.status, 200);
+  assert.match(await license.text(), /SIL Open Font License/);
+});
+
 test("probes: /healthz reports the feed, /readyz answers without it", async () => {
   const h = await fetch(base + "/healthz");
   assert.equal(h.status, 200);

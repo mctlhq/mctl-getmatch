@@ -319,7 +319,7 @@ code, .mono { font-family: var(--mono); font-size: 0.9em; }
 .box code, .lead code, .flow code { background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--mctl-radius-sm); padding: 0 4px; white-space: nowrap; }
 .copy { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .copy code { background: var(--surface); border: 1px solid var(--border); padding: 7px 10px; border-radius: var(--mctl-radius-md); overflow-wrap: anywhere; }
-footer { margin-top: 72px; padding-top: 24px; border-top: 1px solid var(--border); color: var(--text-3); font-size: 13px; line-height: 1.6; max-width: 100ch; }
+.job-note { margin-top: 72px; padding-top: 24px; border-top: 1px solid var(--border); color: var(--text-3); font-size: 13px; line-height: 1.6; max-width: 100ch; }
 @media (max-width: 640px) { .top { padding: 14px 0 12px; } .brand { font-size: 15px; } .btn.ghost { padding: 6px 6px; } }
 
 /* ---- A2UI components ---------------------------------------------------------- */
@@ -589,3 +589,23 @@ body.gm-embed .gm-vac-grid { grid-template-columns: repeat(auto-fill, minmax(min
 body.gm-embed .gm-vac-title { font-size: 16px; }
 body.gm-embed .gm-vac-text { font-size: 14px; }
 body.gm-embed .gm-filterbar { padding: 12px 0; }
+
+html.mx-site { --font: var(--mx-type); scroll-padding-top: 16px; }
+html.mx-site[data-theme] body.gm-theme { --bg: var(--mx-paper); --text: var(--mx-ink); }
+.mx-site .page { width: var(--mx-width); padding-inline: 0; }
+.mx-site .top { flex-wrap: nowrap; min-height: 76px; justify-content: space-between; padding: 8px 0; }
+.top strong { flex:none; }
+.auth, .auth .who { min-width: 0; }
+.auth .who { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.auth .btn { flex:none; }
+.mx-site .hero-title { font-size:clamp(1.85rem,5vw,4rem); line-height:1.12; }
+.mx-site .hero-title, .mx-site .hero-sub, .mx-site .hero-actions a, .mx-site .hero .eyebrow { display:grid; }
+.mx-site .hero :is(.hero-title,.hero-sub,.hero-actions a,.eyebrow) > .l { display:block; grid-area:1 / 1; }
+html.mx-site:not([data-lang=ru]) .hero .l.ru, html.mx-site[data-lang=ru] .hero .l.en { visibility:hidden; }
+.mx-site .hero-actions a { text-align:center; align-items:center; }
+@media(max-width:540px) {
+  .auth .btn { font-size: .84rem; padding: 10px 8px; }
+  .auth { flex-wrap:wrap; gap:4px; }
+  .auth .who { max-width:40vw; }
+  .hero-actions a { width:100%; }
+}

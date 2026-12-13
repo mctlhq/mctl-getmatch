@@ -37,6 +37,8 @@ const MAX_PROMPT = 500;
 const MAX_SSE = 500;
 
 const STATIC: Record<string, string> = {
+  "/static/ecosystem.css": "text/css; charset=utf-8",
+  "/static/syne-OFL.txt": "text/plain; charset=utf-8",
   "/static/style.css": "text/css; charset=utf-8",
   "/static/renderer.js": "text/javascript; charset=utf-8",
   "/static/app.js": "text/javascript; charset=utf-8",
@@ -47,7 +49,7 @@ const STATIC: Record<string, string> = {
 };
 
 const SITE_CSP =
-  "default-src 'none'; script-src 'self'; style-src 'self' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self'; " +
+  "default-src 'none'; script-src 'self'; style-src 'self' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self'; " +
   "frame-src 'self'; form-action 'self' https://accounts.google.com; base-uri 'none'; frame-ancestors 'none'";
 // The MCP App document: everything inline, nothing external, always sandboxed.
 const APP_CSP =
@@ -171,6 +173,7 @@ export function createApp(deps: AppDeps) {
   const appHtml = buildAppHtml();
   // Preview crawlers require absolute URLs in og:image.
   const indexHtml = readWeb("index.html").replaceAll("%PUBLIC_URL%", () => config.publicUrl);
+  const syne = readFileSync(join(WEB, "syne-latin-wght-normal.woff2"));
   const ogImage = readFileSync(join(WEB, "og.png"));
   const events = deps.events === undefined ? new EventsHub({ stateDir: null, publicUrl: config.publicUrl }) : deps.events;
   const mcp = mcpNodeHandler({ feed, surfaces, appHtml: () => appHtml, publicUrl: config.publicUrl, version: VERSION, events });
@@ -687,6 +690,7 @@ export function createApp(deps: AppDeps) {
       if (path === "/a2ui/v1/catalog.json") {
         return send(res, 200, JSON.stringify(catalogDocument(), null, 2), "application/json; charset=utf-8", { "access-control-allow-origin": "*" });
       }
+      if (path === "/static/syne-latin-wght-normal.woff2") return send(res, 200, syne, "font/woff2");
       if (path === OG_IMAGE_PATH) return send(res, 200, ogImage, "image/png", { "cache-control": "public, max-age=86400" });
       const type = STATIC[path];
       if (type) return send(res, 200, readWeb(path.slice("/static/".length)), type);

@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" class="mx-site">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -20,25 +20,52 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap">
 <link rel="stylesheet" href="/static/style.css">
+<link rel="stylesheet" href="/static/ecosystem.css">
 <script src="/static/theme.js"></script>
 </head>
 <body class="gm-theme">
-<div class="page">
-  <header class="top">
-    <a class="brand" href="/">MCTL <span class="brand-sep">/</span> <span class="l en">Job feed</span><span class="l ru">Вакансии</span></a>
+<header class="mx-head">
+  <div class="mx-bar" id="mx-bar">
+    <a class="mx-logo" href="https://mctl.ai/" aria-label="MCTL home"><span>M</span>CTL</a>
+    <nav class="mx-links" aria-label="MCTL">
+      <button type="button" popovertarget="mx-apps" class="mx-wide">Apps <svg width="16" height="16" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg></button>
+      <a class="mx-fallback" href="#mx-apps"><span class="l en">Menu</span><span class="l ru">Меню</span></a>
+      <div id="mx-apps" class="mx-picker" popover="auto">
+        <a class="mx-fallback" href="#mx-bar"><span class="l en">Close menu</span><span class="l ru">Закрыть меню</span></a>
+        <a href="https://tg.mctl.ai/">Telegram</a>
+<a href="https://alice.mctl.ai/en/">Alice</a>
+<a href="/" aria-current="true"><span class="l en">Job Feed</span><span class="l ru">Вакансии</span></a>
+<a href="https://academy.mctl.ai/">Academy</a>
+<div class="mx-more"><a href="https://mctl.ai/platform/">Platform</a> <a href="https://mctl.ai/approach/">Approach</a> <a href="https://docs.mctl.ai/">Docs</a></div>
+      </div>
+      <a href="https://mctl.ai/platform/">Platform</a> <a href="https://mctl.ai/approach/">Approach</a> <a href="https://docs.mctl.ai/">Docs</a>
+    </nav>
+    <div class="mx-tools">
+      <div class="mx-switch" role="group" aria-label="Language / Язык">
+        <button type="button" data-mx-lang="en" lang="en">EN</button>
+        <button type="button" data-mx-lang="ru" lang="ru">RU</button>
+      </div><div class="mx-switch" role="group" aria-label="Theme / Тема">
+        <button type="button" data-mx-theme="light" aria-label="Light theme / Светлая тема"><svg width="18" height="18" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></svg></button>
+<button type="button" data-mx-theme="dark" aria-label="Dark theme / Тёмная тема"><svg width="18" height="18" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 14A9 9 0 0 1 10 3a9 9 0 1 0 11 11Z"/></svg></button>
+</div>
+    </div>
+        <button type="button" popovertarget="mx-apps" class="mx-menu" aria-label="MCTL menu / Меню MCTL"><svg width="22" height="22" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7h18M3 12h18M3 17h18"/></svg></button>
+  </div>
+</header>
+<main class="page">
+  <div class="top">
+    <strong><span class="l en">Job Feed</span><span class="l ru">Вакансии</span></strong>
     <div class="auth" id="auth" data-pending>
       <span id="who" class="who"></span>
       <a class="btn primary" id="signin" href="/auth/login" hidden><span class="l en">Sign in with Google</span><span class="l ru">Войти через Google</span></a>
       <a class="btn" id="devlogin" href="/auth/dev-login" hidden title="Local development only"><span class="l en">Dev sign-in</span><span class="l ru">Dev-вход</span></a>
       <button class="btn" id="signout" type="button" hidden><span class="l en">Sign out</span><span class="l ru">Выйти</span></button>
     </div>
-    <button class="btn ghost" id="theme-toggle" type="button" aria-label="Theme / Тема"><span class="theme-ico" aria-hidden="true">◐</span> <span id="theme-label">Auto</span></button>
-    <button class="btn ghost" id="lang-toggle" type="button" aria-label="Switch language / Сменить язык">RU</button>
-  </header>
+  </div>
 
   <section class="hero">
     <p class="eyebrow"><span class="l en">On the web · In ChatGPT and Claude</span><span class="l ru">На сайте · В ChatGPT и Claude</span></p>
-    <h1 class="hero-title"><span class="l en">IT jobs.<br><em>Matched to your profile.</em></span><span class="l ru">IT-вакансии.<br><em>Под ваш профиль.</em></span></h1>
+    <h1 class="hero-title"><span class="l en">IT jobs.<br><em>Matched to you.</em></span><span class="l ru">IT-вакансии.<br><em>По вашему профилю.</em></span></h1>
     <p class="hero-sub"><span class="l en">See why each role fits and open it on getmatch.ru.</span><span class="l ru">Посмотрите, почему вам подходит вакансия, и откройте её на getmatch.ru.</span></p>
     <div class="hero-actions">
       <a class="btn primary" href="#match" id="hero-try"><span class="l en">Try a sample profile</span><span class="l ru">Попробовать на примере</span></a>
@@ -235,11 +262,23 @@
     <div class="inspector-wrap"><button class="btn copy-json" id="copy-json" type="button"><span class="l en">Copy</span><span class="l ru">Копировать</span></button><div class="inspector" id="inspector">—</div></div>
   </section>
 
-  <footer>
+  <div class="job-note">
+    <button id="auto-theme" class="btn" type="button"><span class="l en">Use system theme</span><span class="l ru">Тема системы</span></button>
+    <p>
     <span class="l en">Concept demo by MCTL. It reads the public vacancy feed of the @g_jobbot Telegram bot (getmatch). Not affiliated with, endorsed or sponsored by getmatch; getmatch is a trademark of its owner. Only the facts of each vacancy are shown (title, company, salary, place, format, stack, English, dates); the posted description is not stored or shown: open the role on getmatch.ru or in the bot to read it. The text of every other post in the feed is dropped. Salaries in euros use fixed approximate exchange rates.</span>
     <span class="l ru">Концепт-демо от MCTL. Читает публичную ленту вакансий Telegram-бота @g_jobbot (getmatch). Не связано с getmatch, не одобрено и не спонсируется им; getmatch — товарный знак его владельца. Показываются только факты о вакансии (название, компания, зарплата, место, формат, стек, английский, даты); описание из поста не хранится и не показывается — читайте его на getmatch.ru или в боте. Текст остальных постов ленты отбрасывается. Зарплаты в евро пересчитаны по фиксированным примерным курсам.</span>
-  </footer>
-</div>
+    </p>
+  </div>
+</main>
+<footer class="mx-foot">
+  <small>© 2026 MCTL</small>
+  <nav aria-label="MCTL footer">
+    <a href="https://docs.mctl.ai/">Docs</a>
+    <a href="https://github.com/mctlhq">GitHub</a>
+    <a href="https://mctl.ai/contact/">Contact</a>
+    <a href="https://mctl.ai/privacy/">Privacy</a>
+  </nav>
+</footer>
 <script src="/static/renderer.js"></script>
 <script src="/static/host-shim.js"></script>
 <script src="/static/runlog.js"></script>

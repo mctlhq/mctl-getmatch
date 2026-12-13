@@ -2,6 +2,37 @@
 (function () {
   "use strict";
   const $ = (id) => document.getElementById(id);
+  function focusDirectoryTrigger() {
+    var buttons = document.querySelectorAll('[popovertarget="mx-apps"]');
+    Array.from(buttons).find(function (button) { return button.getClientRects().length; })?.focus();
+  }
+  // A disappearing control can blur before the breakpoint event or
+  // still have focus when it arrives. Include nested mobile links.
+  function restoreDirectoryFocus(target) {
+    var menu = document.getElementById('mx-apps');
+    var inside = menu?.hidePopover && menu.matches(':popover-open') && menu.contains(target);
+    var trigger = target?.matches('.mx-head [popovertarget="mx-apps"]');
+    var hiddenLink = target?.matches('.mx-links > a') && !target.getClientRects().length;
+    if (inside || trigger || hiddenLink) focusDirectoryTrigger();
+  }
+  document.addEventListener('focusout', function (event) {
+    var target = event.target;
+    if (!event.relatedTarget && target instanceof HTMLElement && !target.getClientRects().length) {
+      restoreDirectoryFocus(target);
+    }
+  });
+  window.matchMedia?.('(max-width: 960px)')?.addEventListener?.('change', function () {
+    var menu = document.getElementById('mx-apps');
+    restoreDirectoryFocus(document.activeElement);
+    if (menu?.hidePopover && menu.matches(':popover-open')) menu.hidePopover();
+  });
+  // Native popovers light-dismiss on pointer clicks and Escape, but not Tab.
+  document.addEventListener('focusin', function (event) {
+    var menu = document.getElementById('mx-apps');
+    if (!menu || !menu.hidePopover || menu.contains(event.target)) return;
+    if (event.target.popoverTargetElement === menu) return;
+    if (menu.matches(':popover-open')) menu.hidePopover();
+  });
   const root = document.documentElement;
   root.classList.add("js");
 
@@ -103,7 +134,7 @@
     lang = l === "ru" ? "ru" : "en";
     root.dataset.lang = lang;
     root.lang = lang;
-    $("lang-toggle").textContent = lang === "ru" ? "EN" : "RU";
+    document.querySelectorAll("[data-mx-lang]").forEach(b => b.setAttribute("aria-pressed", String(lang === b.dataset.mxLang)));
     renderer.setLang(lang);
     try { localStorage.setItem("gm-lang", lang); } catch (_) { /* ignore */ }
     setPlaceholder();
@@ -115,7 +146,7 @@
     for (const h of langHooks) h();
   }
   setLang(lang);
-  $("lang-toggle").addEventListener("click", () => setLang(lang === "ru" ? "en" : "ru"));
+  document.querySelectorAll("[data-mx-lang]").forEach(b => b.addEventListener("click", () => setLang(b.dataset.mxLang)));
   function tr(en, ru) { return lang === "ru" ? ru : en; }
 
   // ---- tabs ----------------------------------------------------------------------
@@ -202,29 +233,26 @@
   // One click to an explained result: the sample profile, ranked, no sign-in.
   $("hero-try").addEventListener("click", heroTo("match", () => { $("match").open = true; $("match-sample").click(); }));
 
-  // ---- theme: auto (follows the system) -> light -> dark; chosen before paint by theme.js
-  const THEMES = ["auto", "light", "dark"];
-  function pageTheme() {
-    const t = document.documentElement.dataset.theme;
-    return t === "light" || t === "dark" ? t : matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
-  }
+  // The dashboard scheme is independent of the page theme.
+  const systemTheme = matchMedia("(prefers-color-scheme: dark)");
+  let auto = root.dataset.systemTheme === "true";
+  function pageTheme() { return root.dataset.theme || "light"; }
   function showTheme() {
-    const t = document.documentElement.dataset.theme || "auto";
-    const names = { auto: tr("Auto", "Авто"), light: tr("Light", "Светлая"), dark: tr("Dark", "Тёмная") };
-    $("theme-label").textContent = names[t];
-  }
-  $("theme-toggle").addEventListener("click", () => {
-    const cur = document.documentElement.dataset.theme || "auto";
-    const next = THEMES[(THEMES.indexOf(cur) + 1) % THEMES.length];
-    if (next === "auto") delete document.documentElement.dataset.theme;
-    else document.documentElement.dataset.theme = next;
-    try { if (next === "auto") localStorage.removeItem("gm-theme"); else localStorage.setItem("gm-theme", next); } catch (_) { /* private mode */ }
-    showTheme();
+    if (auto) root.dataset.theme = systemTheme.matches ? "dark" : "light";
+    document.querySelectorAll("[data-mx-theme]").forEach(b => b.setAttribute("aria-pressed", String(pageTheme() === b.dataset.mxTheme)));
+    $("auto-theme").setAttribute("aria-pressed", String(auto));
     if (shim) shim.contextChanged();
-  });
-  matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => { if (shim) shim.contextChanged(); });
+  }
+  function chooseTheme(next) {
+    auto = next === "auto";
+    if (!auto) root.dataset.theme = next;
+    try { if (auto) localStorage.removeItem("gm-theme"); else localStorage.setItem("gm-theme", next); } catch (_) { /* private mode */ }
+    showTheme();
+  }
+  document.querySelectorAll("[data-mx-theme]").forEach(b => b.addEventListener("click", () => chooseTheme(b.dataset.mxTheme)));
+  $("auto-theme").addEventListener("click", () => chooseTheme("auto"));
+  systemTheme.addEventListener("change", showTheme);
   showTheme();
-  langHooks.push(showTheme);
   const copyFrom = (btn, get) => btn.addEventListener("click", async () => {
     try {
       await navigator.clipboard.writeText(get());

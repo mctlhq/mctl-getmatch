@@ -1,0 +1,419 @@
+/* @mctlhq/css 0.22.0 — ecosystem.css. */
+/* Public sites. Independent of the admin and Mini App theme layers.
+   Host provides Onest for Cyrillic. Keep this file beside its font. */
+@font-face {
+  font-family: Syne;
+  font-weight: 400 800;
+  font-display: swap;
+  src: url('./syne-latin-wght-normal.woff2') format('woff2');
+}
+.mx-site {
+  --mx-type: Syne, Onest, system-ui, sans-serif;
+  --mx-paper: #faf9f6;
+  --mx-card: #ffffff;
+  --mx-ink: #191a1c;
+  --mx-muted: #555962;
+  --mx-soft: #efeee9;
+  --mx-line: #dfdfda;
+  --mx-accent: #bc3d1d;
+  --mx-mark: #b83d28;
+  --mx-width: min(1160px, 89%);
+  --mx-height: 4.875rem;
+  color-scheme: light;
+  scrollbar-gutter: stable;
+}
+.mx-site[data-theme='dark'],
+.mx-site.dark:not([data-theme]),
+[data-theme='dark'] .mx-site:not([data-theme]) {
+  color-scheme: dark;
+  --mx-paper: #111316;
+  --mx-card: #1a1d21;
+  --mx-ink: #f6f5f2;
+  --mx-muted: #b8bcc3;
+  --mx-soft: #25292e;
+  --mx-line: #35393e;
+  --mx-accent: #ff9171;
+  --mx-mark: #ed6547;
+}
+.mx-site body,
+.mx-site .mx-page {
+  font: 440 1rem/1.6 var(--mx-type);
+  background: var(--mx-paper);
+  color: var(--mx-ink);
+  overflow-wrap: anywhere;
+  -webkit-font-smoothing: antialiased;
+}
+.mx-site :is(h1, h2, h3) {
+  font-family: var(--mx-type);
+  font-weight: 630;
+  text-wrap: balance;
+}
+.mx-head,
+.mx-foot {
+  font: 500 0.95rem/1.4 var(--mx-type);
+  letter-spacing: normal;
+  color: var(--mx-ink);
+  background: var(--mx-paper);
+  text-align: start;
+}
+.mx-head {
+  /* The bar can wrap at any text scale. Keep fragment targets unobstructed. */
+  position: relative;
+  anchor-scope: --mx-invoker;
+  z-index: 35;
+  border-bottom: 1px solid var(--mx-line);
+}
+.mx-head *,
+.mx-foot * {
+  box-sizing: border-box;
+}
+.mx-bar,
+.mx-foot {
+  display: flex;
+  align-items: center;
+  width: var(--mx-width);
+  margin-inline: auto;
+  --mx-bar-gap: clamp(1.5rem, 2.8vw, 2.75rem);
+  gap: var(--mx-bar-gap);
+}
+.mx-bar {
+  min-height: var(--mx-height);
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+.mx-head :is(a, button),
+.mx-foot a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  font: inherit;
+  letter-spacing: inherit;
+  color: inherit;
+  text-decoration: none;
+  border: 0;
+  background: none;
+  padding: 0;
+  white-space: normal;
+  overflow-wrap: break-word;
+  cursor: pointer;
+}
+.mx-head :is(a, button):focus-visible,
+.mx-foot a:focus-visible {
+  outline: 2px solid var(--mx-accent);
+  outline-offset: 2px;
+}
+.mx-head .mx-logo {
+  font: 720 min(1.5rem, 18vw)/1 var(--mx-type);
+  margin-inline-end: auto;
+  flex: none;
+  white-space: nowrap;
+  letter-spacing: 0.015em;
+}
+.mx-logo span {
+  color: var(--mx-mark);
+}
+.mx-links,
+.mx-tools,
+.mx-switch,
+.mx-foot nav {
+  display: flex;
+  align-items: center;
+  gap: clamp(1.2rem, 2.3vw, 2.15rem);
+}
+.mx-links,
+.mx-tools,
+.mx-switch {
+  flex-wrap: wrap;
+  max-width: 100%;
+}
+.mx-links {
+  flex: 1 1 12rem;
+  min-width: 0;
+}
+.mx-links > :is(a, button) {
+  overflow-wrap: anywhere;
+  max-width: 100%;
+  min-width: 0;
+}
+.mx-links button {
+  gap: 0.4rem;
+}
+.mx-head svg {
+  display: block;
+  flex: none;
+}
+.mx-tools {
+  flex: none;
+  margin-inline-start: auto;
+  gap: 1.25rem;
+}
+.mx-switch {
+  gap: 0;
+  background: var(--mx-soft);
+  padding: 3px;
+  border-radius: 999px;
+}
+.mx-switch :is(a, button) {
+  width: 2.45rem;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  min-height: 2.375rem;
+  justify-content: center;
+  border-radius: 999px;
+  color: var(--mx-muted);
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+.mx-switch :is([aria-pressed='true'], [aria-current='page']) {
+  background: var(--mx-card);
+  color: var(--mx-ink);
+  box-shadow:
+    0 1px 4px #0002,
+    0 0 0 1px #8881;
+  position: relative;
+}
+.mx-switch :is([aria-pressed='true'], [aria-current='page'])::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border: 1px solid var(--mx-muted);
+  border-radius: inherit;
+  pointer-events: none;
+}
+@media (forced-colors: active) {
+  .mx-switch :is([aria-pressed='true'], [aria-current='page'])::after {
+    border: 2px solid Highlight;
+  }
+}
+.mx-head :is(a, button):hover,
+.mx-foot a:hover,
+.mx-links > :is([aria-current='page'], [aria-current='true']),
+.mx-picker :is([aria-current='page'], [aria-current='true']) {
+  color: var(--mx-accent);
+}
+/* Only the visible trigger generates a box. Switching breakpoints
+   while the directory is open transfers the named anchor with it. */
+.mx-head :is(.mx-wide, .mx-menu) {
+  anchor-name: --mx-invoker;
+}
+.mx-head .mx-picker {
+  position: fixed;
+  inset: auto;
+  inset-block-start: min(var(--mx-height), 35vh);
+  /* Keep the panel beside its native invoker, even with multiple lines
+     or a partially scrolled header. */
+  position-anchor: --mx-invoker;
+  inset-inline-start: calc(anchor(end, 0px) + 8px);
+  position-try-fallbacks: --mx-before-trigger, --mx-compact-after, --mx-compact-before;
+  width: min(16rem, 34vw);
+  margin: 0;
+  padding: 6px;
+  max-height: calc(100vh - min(var(--mx-height), 35vh) - 8px);
+  max-height: calc(100dvh - min(var(--mx-height), 35vh) - 8px);
+  overscroll-behavior: contain;
+  overflow: auto;
+  border-radius: 16px;
+  border: 1px solid var(--mx-line);
+  background: var(--mx-card);
+  color: var(--mx-ink);
+  box-shadow: 0 12px 42px #0001;
+}
+.mx-picker a {
+  display: flex;
+  overflow-wrap: anywhere;
+  gap: 12px;
+  padding: 8px 10px;
+  border-radius: 11px;
+}
+.mx-links > a:is([aria-current='page'], [aria-current='true']),
+.mx-picker a:is([aria-current='page'], [aria-current='true']) {
+  text-decoration: underline;
+  text-underline-offset: 0.28em;
+}
+.mx-head .mx-picker a:hover {
+  background: var(--mx-soft);
+}
+.mx-picker .mx-more,
+.mx-head .mx-menu {
+  display: none;
+}
+.mx-foot {
+  border-top: 1px solid var(--mx-line);
+  padding: 2rem 0 2.5rem;
+  font-size: 0.9rem;
+  color: var(--mx-muted);
+  flex-wrap: wrap;
+  row-gap: 0.5rem;
+}
+.mx-foot > *,
+.mx-foot a {
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+.mx-foot nav {
+  margin-inline-start: auto;
+  flex-wrap: wrap;
+  row-gap: 0;
+}
+.mx-foot small {
+  font-size: inherit;
+}
+@media (max-width: 1080px) {
+  .mx-site {
+    --mx-width: 92%;
+  }
+}
+@media (960px < width <= 1140px) {
+  .mx-bar {
+    --mx-bar-gap: 1.5rem;
+  }
+  .mx-links {
+    gap: 1.03rem;
+  }
+}
+/* Even a centered trigger (up to 22vw) has room on one side for
+   the directory. Flip before shrinking the panel. */
+@position-try --mx-before-trigger {
+  inset-inline-start: auto;
+  inset-inline-end: calc(anchor(start) + 8px);
+}
+/* A mobile bar nested in a narrow host can put Menu near the middle
+   of the viewport. Prefer the full directory on either side first. */
+@position-try --mx-compact-after {
+  width: min(34vw, 16rem);
+  inset-inline-start: calc(anchor(end) + 8px);
+  inset-inline-end: auto;
+}
+@position-try --mx-compact-before {
+  width: min(34vw, 16rem);
+  inset-inline-start: auto;
+  inset-inline-end: calc(anchor(start) + 8px);
+}
+@media (width > 960px) {
+  .mx-head .mx-logo {
+    font-size: min(1.5rem, 3.5vw, 44px);
+  }
+  .mx-head .mx-bar {
+    column-gap: min(4vw, 52px, var(--mx-bar-gap));
+  }
+  .mx-links .mx-wide {
+    max-width: min(100%, 22vw, 260px);
+  }
+}
+@media (max-width: 960px) {
+  .mx-site {
+    --mx-height: 4.25rem;
+  }
+  .mx-bar {
+    gap: 0.5rem;
+  }
+  .mx-links {
+    display: contents;
+  }
+  .mx-links > a,
+  .mx-head .mx-wide {
+    display: none;
+  }
+  .mx-picker .mx-more {
+    display: block;
+    border-top: 1px solid var(--mx-line);
+  }
+  .mx-head .mx-menu {
+    display: inline-flex;
+    flex: none;
+    margin-inline-end: -6px;
+    justify-content: center;
+    width: 44px;
+  }
+  .mx-head .mx-picker {
+    width: min(16rem, calc(90vw - 64px));
+  }
+  .mx-tools {
+    gap: 0.5rem;
+  }
+}
+@media (max-width: 760px) {
+  .mx-site {
+    --mx-width: 90%;
+  }
+  .mx-bar {
+    gap: 0.6rem;
+  }
+  .mx-foot {
+    padding: 1.25rem 0 2rem;
+    row-gap: 0;
+  }
+  .mx-foot nav {
+    width: 100%;
+    margin: 0;
+    gap: 0.2rem 1.2rem;
+  }
+  .mx-head .mx-logo {
+    font-size: min(1.3rem, 18vw);
+  }
+}
+@media (max-width: 560px) {
+  .mx-site {
+    --mx-height: 4.15rem;
+  }
+  .mx-switch :is(a, button) {
+    width: 2.3rem;
+    font-size: 0.8rem;
+  }
+}
+@media (max-width: 390px) {
+  .mx-head .mx-logo {
+    font-size: min(1.16rem, 18vw);
+  }
+  .mx-tools,
+  .mx-bar {
+    gap: 0.3rem;
+  }
+  .mx-switch :is(a, button) {
+    width: 2.1rem;
+  }
+}
+
+/* Older hosts can still have the two fragment links in their markup.
+   Keep them out of the tab order. Without anchored popovers, show the directory
+   in normal document flow so no keyboard target is behind a layer. */
+.mx-head .mx-fallback {
+  display: none;
+}
+@supports not (
+  selector(:popover-open) and (position-try-fallbacks: --mx-before-trigger) and (left: anchor(end))
+    and (position-anchor: --mx-invoker) and (anchor-scope: --mx-invoker)
+) {
+  .mx-bar,
+  .mx-head .mx-links {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0 1rem;
+  }
+  .mx-head .mx-links {
+    flex: 1 1 35rem;
+  }
+  .mx-head [popovertarget],
+  .mx-head .mx-picker .mx-more {
+    display: none;
+  }
+  .mx-head .mx-picker {
+    display: contents;
+    position: static;
+  }
+  .mx-head .mx-links a:not(.mx-fallback) {
+    display: inline-flex;
+    padding: 0;
+    max-width: 100%;
+    overflow-wrap: anywhere;
+  }
+}
+/* Keep page targets reachable at high zoom and in landscape windows. */
+@media (max-height: 24em) {
+  .mx-head .mx-picker {
+    inset-block-start: 4px;
+    max-height: calc(100vh - 8px);
+    max-height: calc(100dvh - 8px);
+  }
+}
