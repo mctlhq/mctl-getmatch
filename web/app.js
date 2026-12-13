@@ -2,6 +2,13 @@
 (function () {
   "use strict";
   const $ = (id) => document.getElementById(id);
+  // Native popovers light-dismiss on pointer clicks and Escape, but not Tab.
+  document.addEventListener('focusin', function (event) {
+    var menu = document.getElementById('mx-apps');
+    if (!menu || !menu.hidePopover || menu.contains(event.target)) return;
+    if (event.target.popoverTargetElement === menu) return;
+    if (menu.matches(':popover-open')) menu.hidePopover();
+  });
   const root = document.documentElement;
   root.classList.add("js");
 
