@@ -593,6 +593,9 @@ body.gm-embed .gm-filterbar { padding: 12px 0; }
 html.mx-site { --font: var(--mx-type); scroll-padding-top: 16px; }
 html.mx-site[data-theme] body.gm-theme { --bg: var(--mx-paper); --text: var(--mx-ink); }
 .mx-site .page { width: var(--mx-width); padding-inline: 0; }
+.mx-tools #auth { display: flex; align-items: center; gap: 8px; white-space: nowrap; }
+.mx-tools #auth :is(a, button),
+.mx-tools #who { white-space: nowrap; overflow-wrap: normal; width: auto; }
 .mx-site .top { flex-wrap: nowrap; min-height: 76px; justify-content: space-between; padding: 8px 0; }
 .top strong { flex:none; }
 .auth, .auth .who { min-width: 0; }
