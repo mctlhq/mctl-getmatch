@@ -87,7 +87,8 @@
   border: 0;
   background: none;
   padding: 0;
-  white-space: nowrap;
+  white-space: normal;
+  overflow-wrap: anywhere;
   cursor: pointer;
 }
 .mx-head :is(a, button):focus-visible,
@@ -142,18 +143,19 @@
   box-shadow:
     0 1px 4px #0002,
     0 0 0 1px #8881;
+  position: relative;
+}
+.mx-switch :is([aria-pressed='true'], [aria-current='page'])::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border: 1px solid var(--mx-muted);
+  border-radius: inherit;
+  pointer-events: none;
 }
 @media (forced-colors: active) {
-  .mx-head .mx-switch :is([aria-pressed='true'], [aria-current='page']) {
-    position: relative;
-  }
-  .mx-head .mx-switch :is([aria-pressed='true'], [aria-current='page'])::after {
-    content: '';
-    position: absolute;
-    inset: 1px;
+  .mx-switch :is([aria-pressed='true'], [aria-current='page'])::after {
     border: 2px solid Highlight;
-    border-radius: inherit;
-    pointer-events: none;
   }
 }
 .mx-head :is(a, button):hover,
@@ -176,8 +178,10 @@
   color: var(--mx-ink);
   box-shadow: 0 12px 42px #0001;
 }
-.mx-picker a {
+.mx-head .mx-picker a {
   display: flex;
+  white-space: normal;
+  overflow-wrap: anywhere;
   gap: 12px;
   padding: 8px 10px;
   border-radius: 11px;
@@ -187,7 +191,7 @@
   text-decoration: underline;
   text-underline-offset: 0.28em;
 }
-.mx-picker a:hover {
+.mx-head .mx-picker a:hover {
   background: var(--mx-soft);
 }
 .mx-picker .mx-more,
