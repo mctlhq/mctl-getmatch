@@ -10,7 +10,7 @@
 .mx-site {
   --mx-type: Syne, Onest, system-ui, sans-serif;
   --mx-paper: #faf9f6;
-  --mx-card: #fff;
+  --mx-card: #ffffff;
   --mx-ink: #191a1c;
   --mx-muted: #555962;
   --mx-soft: #efeee9;
@@ -318,29 +318,47 @@
   }
 }
 
-/* Without native popovers, a fragment and an explicit return link keep
-   all destinations available, even when scripts are disabled. */
+/* Older hosts can still have the two fragment links in their markup.
+   Keep them out of the tab order. Without popovers, show the directory
+   in normal document flow so no keyboard target is behind a layer. */
 .mx-head .mx-fallback {
   display: none;
 }
 @supports not selector(:popover-open) {
-  .mx-head .mx-fallback {
-    display: inline-flex;
+  .mx-site .mx-head {
+    position: relative;
+    inset: auto;
+  }
+  .mx-bar,
+  .mx-head .mx-links {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0 1rem;
+  }
+  .mx-head .mx-links {
+    flex: 1 1 35rem;
   }
   .mx-head [popovertarget],
-  .mx-head .mx-picker:not(:target) {
+  .mx-head .mx-picker .mx-more {
     display: none;
   }
-  .mx-head .mx-picker:target {
-    display: block;
-    z-index: 2;
+  .mx-head .mx-picker {
+    display: contents;
+    position: static;
+  }
+  .mx-head .mx-links a:not(.mx-fallback) {
+    display: inline-flex;
+    padding: 0;
+    max-width: 100%;
+    overflow-wrap: anywhere;
   }
 }
 @media (max-height: 240px) {
   .mx-head .mx-picker {
-    top: 4px;
-    max-height: calc(100vh - 8px);
-    max-height: calc(100dvh - 8px);
+    top: calc(var(--mx-height) + 1px);
+    max-height: calc(100vh - var(--mx-height) - 2px);
+    max-height: calc(100dvh - var(--mx-height) - 2px);
+    padding-block: 0;
     overscroll-behavior: contain;
   }
 }
