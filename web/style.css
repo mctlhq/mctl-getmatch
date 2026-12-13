@@ -590,8 +590,8 @@ body.gm-embed .gm-vac-title { font-size: 16px; }
 body.gm-embed .gm-vac-text { font-size: 14px; }
 body.gm-embed .gm-filterbar { padding: 12px 0; }
 
-html.mx-site { --font: var(--mx-type); scroll-padding-top: calc(var(--mx-height) + 16px); }
-.mx-site body.gm-theme { --bg: var(--mx-paper); --text: var(--mx-ink); }
+html.mx-site { --font: var(--mx-type); scroll-padding-top: 16px; }
+html.mx-site[data-theme] body.gm-theme { --bg: var(--mx-paper); --text: var(--mx-ink); }
 .mx-site .page { width: var(--mx-width); padding-inline: 0; }
 .mx-site .top { flex-wrap: nowrap; min-height: 76px; justify-content: space-between; padding: 8px 0; }
 .top strong { flex:none; }
