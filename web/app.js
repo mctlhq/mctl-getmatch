@@ -240,7 +240,6 @@
   function showTheme() {
     if (auto) root.dataset.theme = systemTheme.matches ? "dark" : "light";
     document.querySelectorAll("[data-mx-theme]").forEach(b => b.setAttribute("aria-pressed", String(pageTheme() === b.dataset.mxTheme)));
-    $("auto-theme").setAttribute("aria-pressed", String(auto));
     if (shim) shim.contextChanged();
   }
   function chooseTheme(next) {
@@ -250,7 +249,6 @@
     showTheme();
   }
   document.querySelectorAll("[data-mx-theme]").forEach(b => b.addEventListener("click", () => chooseTheme(b.dataset.mxTheme)));
-  $("auto-theme").addEventListener("click", () => chooseTheme("auto"));
   systemTheme.addEventListener("change", showTheme);
   showTheme();
   const copyFrom = (btn, get) => btn.addEventListener("click", async () => {

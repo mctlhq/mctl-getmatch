@@ -41,6 +41,12 @@
       <a href="https://mctl.ai/platform/">Platform</a> <a href="https://mctl.ai/approach/">Approach</a> <a href="https://docs.mctl.ai/">Docs</a>
     </nav>
     <div class="mx-tools">
+      <div class="auth" id="auth" data-pending>
+        <span id="who" class="who"></span>
+        <a class="btn primary" id="signin" href="/auth/login" hidden><span class="l en">Sign in with Google</span><span class="l ru">Войти через Google</span></a>
+        <a class="btn" id="devlogin" href="/auth/dev-login" hidden title="Local development only"><span class="l en">Dev sign-in</span><span class="l ru">Dev-вход</span></a>
+        <button class="btn" id="signout" type="button" hidden><span class="l en">Sign out</span><span class="l ru">Выйти</span></button>
+      </div>
       <div class="mx-switch" role="group" aria-label="Language / Язык">
         <button type="button" data-mx-lang="en" lang="en">EN</button>
         <button type="button" data-mx-lang="ru" lang="ru">RU</button>
@@ -53,16 +59,6 @@
   </div>
 </header>
 <main class="page">
-  <div class="top">
-    <strong><span class="l en">Job Feed</span><span class="l ru">Вакансии</span></strong>
-    <div class="auth" id="auth" data-pending>
-      <span id="who" class="who"></span>
-      <a class="btn primary" id="signin" href="/auth/login" hidden><span class="l en">Sign in with Google</span><span class="l ru">Войти через Google</span></a>
-      <a class="btn" id="devlogin" href="/auth/dev-login" hidden title="Local development only"><span class="l en">Dev sign-in</span><span class="l ru">Dev-вход</span></a>
-      <button class="btn" id="signout" type="button" hidden><span class="l en">Sign out</span><span class="l ru">Выйти</span></button>
-    </div>
-  </div>
-
   <section class="hero">
     <p class="eyebrow"><span class="l en">On the web · In ChatGPT and Claude</span><span class="l ru">На сайте · В ChatGPT и Claude</span></p>
     <h1 class="hero-title"><span class="l en">IT jobs.<br><em>Matched to you.</em></span><span class="l ru">IT-вакансии.<br><em>По вашему профилю.</em></span></h1>
@@ -263,7 +259,6 @@
   </section>
 
   <div class="job-note">
-    <button id="auto-theme" class="btn" type="button"><span class="l en">Use system theme</span><span class="l ru">Тема системы</span></button>
     <p>
     <span class="l en">Concept demo by MCTL. It reads the public vacancy feed of the @g_jobbot Telegram bot (getmatch). Not affiliated with, endorsed or sponsored by getmatch; getmatch is a trademark of its owner. Only the facts of each vacancy are shown (title, company, salary, place, format, stack, English, dates); the posted description is not stored or shown: open the role on getmatch.ru or in the bot to read it. The text of every other post in the feed is dropped. Salaries in euros use fixed approximate exchange rates.</span>
     <span class="l ru">Концепт-демо от MCTL. Читает публичную ленту вакансий Telegram-бота @g_jobbot (getmatch). Не связано с getmatch, не одобрено и не спонсируется им; getmatch — товарный знак его владельца. Показываются только факты о вакансии (название, компания, зарплата, место, формат, стек, английский, даты); описание из поста не хранится и не показывается — читайте его на getmatch.ru или в боте. Текст остальных постов ленты отбрасывается. Зарплаты в евро пересчитаны по фиксированным примерным курсам.</span>
