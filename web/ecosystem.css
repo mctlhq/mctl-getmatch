@@ -40,6 +40,7 @@
   font: 440 1rem/1.6 var(--mx-type);
   background: var(--mx-paper);
   color: var(--mx-ink);
+  overflow-wrap: anywhere;
   -webkit-font-smoothing: antialiased;
 }
 .mx-site :is(h1, h2, h3) {
@@ -56,8 +57,8 @@
   text-align: start;
 }
 .mx-head {
-  position: sticky;
-  top: 0;
+  /* The bar can wrap at any text scale. Keep fragment targets unobstructed. */
+  position: relative;
   z-index: 35;
   border-bottom: 1px solid var(--mx-line);
 }
@@ -71,10 +72,13 @@
   align-items: center;
   width: var(--mx-width);
   margin-inline: auto;
-  gap: clamp(1.5rem, 2.8vw, 2.75rem);
+  --mx-bar-gap: clamp(1.5rem, 2.8vw, 2.75rem);
+  gap: var(--mx-bar-gap);
 }
 .mx-bar {
   min-height: var(--mx-height);
+  flex-wrap: wrap;
+  justify-content: flex-end;
 }
 .mx-head :is(a, button),
 .mx-foot a {
@@ -98,7 +102,8 @@
   outline-offset: 2px;
 }
 .mx-head .mx-logo {
-  font: 720 1.5rem/1 var(--mx-type);
+  font: 720 min(1.5rem, 18vw)/1 var(--mx-type);
+  margin-inline-end: auto;
   flex: none;
   white-space: nowrap;
   letter-spacing: 0.015em;
@@ -114,11 +119,19 @@
   align-items: center;
   gap: clamp(1.2rem, 2.3vw, 2.15rem);
 }
+.mx-links,
+.mx-tools,
+.mx-switch {
+  flex-wrap: wrap;
+  max-width: 100%;
+}
 .mx-links {
+  flex: 1 1 12rem;
   min-width: 0;
 }
 .mx-links > :is(a, button) {
   overflow-wrap: anywhere;
+  max-width: 100%;
   min-width: 0;
 }
 .mx-links button {
@@ -130,7 +143,7 @@
 }
 .mx-tools {
   flex: none;
-  margin-left: auto;
+  margin-inline-start: auto;
   gap: 1.25rem;
 }
 .mx-switch {
@@ -141,6 +154,8 @@
 }
 .mx-switch :is(a, button) {
   width: 2.45rem;
+  max-width: 100%;
+  overflow-wrap: anywhere;
   min-height: 2.375rem;
   justify-content: center;
   border-radius: 999px;
@@ -177,12 +192,18 @@
 }
 .mx-head .mx-picker {
   position: fixed;
-  inset: calc(var(--mx-height) - 4px) auto auto calc((100% - var(--mx-width)) / 2 + 7rem);
-  width: min(16rem, 90vw);
+  inset: auto;
+  inset-block-start: min(var(--mx-height), 35vh);
+  /* Keep the panel beside its native invoker, even with multiple lines
+     or a partially scrolled header. Older engines use the far half. */
+  inset-inline-start: 52%;
+  inset-inline-start: calc(anchor(end, 52%) + 8px);
+  width: min(16rem, 42vw);
   margin: 0;
   padding: 6px;
-  max-height: calc(100vh - var(--mx-height) - 12px);
-  max-height: calc(100dvh - var(--mx-height) - 12px);
+  max-height: calc(100vh - min(var(--mx-height), 35vh) - 8px);
+  max-height: calc(100dvh - min(var(--mx-height), 35vh) - 8px);
+  overscroll-behavior: contain;
   overflow: auto;
   border-radius: 16px;
   border: 1px solid var(--mx-line);
@@ -224,7 +245,7 @@
   overflow-wrap: anywhere;
 }
 .mx-foot nav {
-  margin-left: auto;
+  margin-inline-start: auto;
   flex-wrap: wrap;
   row-gap: 0;
 }
@@ -238,10 +259,21 @@
 }
 @media (min-width: 961px) and (max-width: 1140px) {
   .mx-bar {
-    gap: 1.5rem;
+    --mx-bar-gap: 1.5rem;
   }
   .mx-links {
     gap: 1.03rem;
+  }
+}
+@media (min-width: 961px) {
+  .mx-head .mx-logo {
+    font-size: min(1.5rem, 3.5vw, 44px);
+  }
+  .mx-head .mx-bar {
+    column-gap: min(4vw, 52px, var(--mx-bar-gap));
+  }
+  .mx-links .mx-wide {
+    max-width: min(100%, 22vw, 260px);
   }
 }
 @media (max-width: 960px) {
@@ -265,12 +297,14 @@
   .mx-head .mx-menu {
     display: inline-flex;
     flex: none;
-    margin-right: -6px;
+    margin-inline-end: -6px;
     justify-content: center;
     width: 44px;
   }
   .mx-head .mx-picker {
-    inset: var(--mx-height) 4% auto auto;
+    inset-inline-start: auto;
+    inset-inline-end: calc(5% + 48px);
+    width: min(16rem, calc(90vw - 48px));
   }
   .mx-tools {
     gap: 0.5rem;
@@ -293,7 +327,7 @@
     gap: 0.2rem 1.2rem;
   }
   .mx-head .mx-logo {
-    font-size: 1.3rem;
+    font-size: min(1.3rem, 18vw);
   }
 }
 @media (max-width: 560px) {
@@ -307,7 +341,7 @@
 }
 @media (max-width: 390px) {
   .mx-head .mx-logo {
-    font-size: 1.16rem;
+    font-size: min(1.16rem, 18vw);
   }
   .mx-tools,
   .mx-bar {
@@ -325,10 +359,6 @@
   display: none;
 }
 @supports not selector(:popover-open) {
-  .mx-site .mx-head {
-    position: relative;
-    inset: auto;
-  }
   .mx-bar,
   .mx-head .mx-links {
     display: flex;
@@ -353,12 +383,11 @@
     overflow-wrap: anywhere;
   }
 }
-@media (max-height: 240px) {
+/* Keep page targets reachable at high zoom and in landscape windows. */
+@media (max-height: 24em) {
   .mx-head .mx-picker {
-    top: calc(var(--mx-height) + 1px);
-    max-height: calc(100vh - var(--mx-height) - 2px);
-    max-height: calc(100dvh - var(--mx-height) - 2px);
-    padding-block: 0;
-    overscroll-behavior: contain;
+    inset-block-start: 4px;
+    max-height: calc(100vh - 8px);
+    max-height: calc(100dvh - 8px);
   }
 }
