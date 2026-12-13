@@ -1,0 +1,254 @@
+/* @mctlhq/css 0.22.0 — ecosystem.css. */
+/* Public sites. Independent of the admin and Mini App theme layers.
+   Host provides Onest for Cyrillic. Keep this file beside its font. */
+@font-face {
+  font-family: Syne;
+  font-weight: 400 800;
+  font-display: swap;
+  src: url('./syne-latin-wght-normal.woff2') format('woff2');
+}
+.mx-site {
+  --mx-type: Syne, Onest, system-ui, sans-serif;
+  --mx-paper: #faf9f6;
+  --mx-card: #fff;
+  --mx-ink: #191a1c;
+  --mx-muted: #555962;
+  --mx-soft: #efeee9;
+  --mx-line: #dfdfda;
+  --mx-accent: #bc3d1d;
+  --mx-mark: #b83d28;
+  --mx-width: min(1160px, 89%);
+  --mx-height: 4.875rem;
+  color-scheme: light;
+  scrollbar-gutter: stable;
+}
+.mx-site:is(.dark, [data-theme='dark']),
+[data-theme='dark'] .mx-site:not([data-theme='light']) {
+  color-scheme: dark;
+  --mx-paper: #111316;
+  --mx-card: #1a1d21;
+  --mx-ink: #f6f5f2;
+  --mx-muted: #b8bcc3;
+  --mx-soft: #25292e;
+  --mx-line: #35393e;
+  --mx-accent: #ff9171;
+  --mx-mark: #e25a3c;
+}
+.mx-site body,
+.mx-site .mx-page {
+  font: 440 1rem/1.6 var(--mx-type);
+  background: var(--mx-paper);
+  color: var(--mx-ink);
+  -webkit-font-smoothing: antialiased;
+}
+.mx-site :is(h1, h2, h3) {
+  font-family: var(--mx-type);
+  font-weight: 630;
+  text-wrap: balance;
+}
+.mx-head,
+.mx-foot {
+  font: 500 0.95rem/1.4 var(--mx-type);
+  letter-spacing: normal;
+  color: var(--mx-ink);
+  background: var(--mx-paper);
+  text-align: start;
+}
+.mx-head {
+  position: sticky;
+  top: 0;
+  z-index: 35;
+  border-bottom: 1px solid var(--mx-line);
+}
+.mx-head *,
+.mx-foot * {
+  box-sizing: border-box;
+}
+.mx-bar,
+.mx-foot {
+  display: flex;
+  align-items: center;
+  width: var(--mx-width);
+  margin-inline: auto;
+  gap: clamp(1.5rem, 2.8vw, 2.75rem);
+}
+.mx-bar {
+  min-height: var(--mx-height);
+}
+.mx-head :is(a, button),
+.mx-foot a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  font: inherit;
+  letter-spacing: inherit;
+  color: inherit;
+  text-decoration: none;
+  border: 0;
+  background: none;
+  padding: 0;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.mx-head :is(a, button):focus-visible,
+.mx-foot a:focus-visible {
+  outline: 2px solid var(--mx-accent);
+  outline-offset: 2px;
+}
+.mx-head .mx-logo {
+  font: 720 1.5rem/1 var(--mx-type);
+  letter-spacing: 0.015em;
+}
+.mx-logo span {
+  color: var(--mx-mark);
+}
+.mx-links,
+.mx-tools,
+.mx-switch,
+.mx-foot nav {
+  display: flex;
+  align-items: center;
+  gap: clamp(1.2rem, 2.3vw, 2.15rem);
+}
+.mx-links button {
+  gap: 0.4rem;
+}
+.mx-head svg {
+  display: block;
+  flex: none;
+}
+.mx-tools {
+  margin-left: auto;
+  gap: 1.25rem;
+}
+.mx-switch {
+  gap: 0;
+  background: var(--mx-soft);
+  padding: 3px;
+  border-radius: 999px;
+}
+.mx-switch :is(a, button) {
+  width: 2.45rem;
+  min-height: 2.375rem;
+  justify-content: center;
+  border-radius: 999px;
+  color: var(--mx-muted);
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+.mx-switch :is([aria-pressed='true'], [aria-current='page']) {
+  background: var(--mx-card);
+  color: var(--mx-ink);
+  box-shadow:
+    0 1px 4px #0002,
+    0 0 0 1px #8881;
+}
+.mx-head :is(a, button):hover,
+.mx-foot a:hover,
+.mx-links > [aria-current],
+.mx-picker [aria-current] {
+  color: var(--mx-accent);
+}
+.mx-head .mx-picker {
+  position: fixed;
+  inset: calc(var(--mx-height) - 4px) auto auto calc((100% - var(--mx-width)) / 2 + 7rem);
+  width: min(16rem, 90vw);
+  margin: 0;
+  padding: 6px;
+  max-height: calc(100dvh - var(--mx-height) - 12px);
+  overflow: auto;
+  border-radius: 16px;
+  border: 1px solid var(--mx-line);
+  background: var(--mx-card);
+  color: var(--mx-ink);
+  box-shadow: 0 12px 42px #0001;
+}
+.mx-picker a {
+  display: flex;
+  gap: 12px;
+  padding: 8px 10px;
+  border-radius: 11px;
+}
+.mx-picker a:hover {
+  background: var(--mx-soft);
+}
+.mx-picker .mx-more,
+.mx-head .mx-menu {
+  display: none;
+}
+.mx-foot {
+  border-top: 1px solid var(--mx-line);
+  padding: 2rem 0 2.5rem;
+  font-size: 0.9rem;
+  color: var(--mx-muted);
+  flex-wrap: wrap;
+  row-gap: 0.5rem;
+}
+.mx-foot nav {
+  margin-left: auto;
+  flex-wrap: wrap;
+  row-gap: 0;
+}
+.mx-foot small {
+  font-size: inherit;
+}
+@media (max-width: 960px) {
+  .mx-site {
+    --mx-height: 4rem;
+    --mx-width: min(92%, calc(100% - 32px));
+  }
+  .mx-bar {
+    gap: 0.5rem;
+  }
+  .mx-links {
+    order: 3;
+  }
+  .mx-links > a,
+  .mx-head .mx-wide {
+    display: none;
+  }
+  .mx-picker .mx-more {
+    display: block;
+    border-top: 1px solid var(--mx-line);
+  }
+  .mx-head .mx-menu {
+    display: inline-flex;
+    justify-content: center;
+    width: 44px;
+  }
+  .mx-head .mx-picker {
+    inset: var(--mx-height) 4% auto auto;
+  }
+  .mx-tools {
+    gap: 0.5rem;
+  }
+}
+@media (max-width: 540px) {
+  .mx-foot nav {
+    width: 100%;
+    margin: 0;
+    column-gap: 1rem;
+  }
+  .mx-head .mx-logo {
+    font-size: 1.25rem;
+  }
+  .mx-tools,
+  .mx-bar {
+    gap: 4px;
+  }
+  .mx-switch :is(a, button) {
+    width: 34px;
+    font-size: 0.8rem;
+  }
+}
+@media (max-width: 355px) {
+  .mx-site {
+    --mx-width: calc(100% - 20px);
+  }
+  .mx-head .mx-logo {
+    font-size: 1.05rem;
+  }
+  .mx-switch :is(a, button) {
+    width: 31px;
+  }
+}
