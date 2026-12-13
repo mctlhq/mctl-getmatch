@@ -143,10 +143,23 @@
     0 1px 4px #0002,
     0 0 0 1px #8881;
 }
+@media (forced-colors: active) {
+  .mx-head .mx-switch :is([aria-pressed='true'], [aria-current='page']) {
+    position: relative;
+  }
+  .mx-head .mx-switch :is([aria-pressed='true'], [aria-current='page'])::after {
+    content: '';
+    position: absolute;
+    inset: 1px;
+    border: 2px solid Highlight;
+    border-radius: inherit;
+    pointer-events: none;
+  }
+}
 .mx-head :is(a, button):hover,
 .mx-foot a:hover,
-.mx-links > [aria-current],
-.mx-picker [aria-current] {
+.mx-links > :is([aria-current='page'], [aria-current='true']),
+.mx-picker :is([aria-current='page'], [aria-current='true']) {
   color: var(--mx-accent);
 }
 .mx-head .mx-picker {
@@ -169,8 +182,8 @@
   padding: 8px 10px;
   border-radius: 11px;
 }
-.mx-links > a[aria-current],
-.mx-picker a[aria-current] {
+.mx-links > a:is([aria-current='page'], [aria-current='true']),
+.mx-picker a:is([aria-current='page'], [aria-current='true']) {
   text-decoration: underline;
   text-underline-offset: 0.28em;
 }
