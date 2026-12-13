@@ -169,6 +169,11 @@
   padding: 8px 10px;
   border-radius: 11px;
 }
+.mx-links > a[aria-current],
+.mx-picker a[aria-current] {
+  text-decoration: underline;
+  text-underline-offset: 0.28em;
+}
 .mx-picker a:hover {
   background: var(--mx-soft);
 }
@@ -201,7 +206,7 @@
     gap: 0.5rem;
   }
   .mx-links {
-    order: 3;
+    display: contents;
   }
   .mx-links > a,
   .mx-head .mx-wide {
@@ -250,5 +255,27 @@
   }
   .mx-switch :is(a, button) {
     width: 31px;
+  }
+}
+
+/* Without native popovers, a fragment and an explicit return link keep
+   all destinations available, even when scripts are disabled. */
+.mx-head .mx-fallback {
+  display: none;
+}
+@supports not selector(:popover-open) {
+  .mx-head .mx-fallback {
+    display: inline-flex;
+  }
+  .mx-head [popovertarget],
+  .mx-head .mx-picker:not(:target) {
+    display: none;
+  }
+  .mx-head .mx-picker:target {
+    display: block;
+    z-index: 2;
+  }
+  .mx-head .mx-picker {
+    max-height: 75vh;
   }
 }
