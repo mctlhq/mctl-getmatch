@@ -59,6 +59,7 @@
 .mx-head {
   /* The bar can wrap at any text scale. Keep fragment targets unobstructed. */
   position: relative;
+  anchor-scope: --mx-invoker;
   z-index: 35;
   border-bottom: 1px solid var(--mx-line);
 }
@@ -190,15 +191,21 @@
 .mx-picker :is([aria-current='page'], [aria-current='true']) {
   color: var(--mx-accent);
 }
+/* Only the visible trigger generates a box. Switching breakpoints
+   while the directory is open transfers the named anchor with it. */
+.mx-head :is(.mx-wide, .mx-menu) {
+  anchor-name: --mx-invoker;
+}
 .mx-head .mx-picker {
   position: fixed;
   inset: auto;
   inset-block-start: min(var(--mx-height), 35vh);
   /* Keep the panel beside its native invoker, even with multiple lines
-     or a partially scrolled header. Older engines use the far half. */
-  inset-inline-start: 52%;
-  inset-inline-start: calc(anchor(end, 52%) + 8px);
-  width: min(16rem, 42vw);
+     or a partially scrolled header. */
+  position-anchor: --mx-invoker;
+  inset-inline-start: calc(anchor(end, 0px) + 8px);
+  position-try-fallbacks: --mx-before-trigger, --mx-compact-after, --mx-compact-before;
+  width: min(16rem, 34vw);
   margin: 0;
   padding: 6px;
   max-height: calc(100vh - min(var(--mx-height), 35vh) - 8px);
@@ -257,7 +264,7 @@
     --mx-width: 92%;
   }
 }
-@media (min-width: 961px) and (max-width: 1140px) {
+@media (960px < width <= 1140px) {
   .mx-bar {
     --mx-bar-gap: 1.5rem;
   }
@@ -265,7 +272,25 @@
     gap: 1.03rem;
   }
 }
-@media (min-width: 961px) {
+/* Even a centered trigger (up to 22vw) has room on one side for
+   the directory. Flip before shrinking the panel. */
+@position-try --mx-before-trigger {
+  inset-inline-start: auto;
+  inset-inline-end: calc(anchor(start) + 8px);
+}
+/* A mobile bar nested in a narrow host can put Menu near the middle
+   of the viewport. Prefer the full directory on either side first. */
+@position-try --mx-compact-after {
+  width: min(34vw, 16rem);
+  inset-inline-start: calc(anchor(end) + 8px);
+  inset-inline-end: auto;
+}
+@position-try --mx-compact-before {
+  width: min(34vw, 16rem);
+  inset-inline-start: auto;
+  inset-inline-end: calc(anchor(start) + 8px);
+}
+@media (width > 960px) {
   .mx-head .mx-logo {
     font-size: min(1.5rem, 3.5vw, 44px);
   }
@@ -302,9 +327,7 @@
     width: 44px;
   }
   .mx-head .mx-picker {
-    inset-inline-start: auto;
-    inset-inline-end: calc(5% + 48px);
-    width: min(16rem, calc(90vw - 48px));
+    width: min(16rem, calc(90vw - 64px));
   }
   .mx-tools {
     gap: 0.5rem;
@@ -353,12 +376,15 @@
 }
 
 /* Older hosts can still have the two fragment links in their markup.
-   Keep them out of the tab order. Without popovers, show the directory
+   Keep them out of the tab order. Without anchored popovers, show the directory
    in normal document flow so no keyboard target is behind a layer. */
 .mx-head .mx-fallback {
   display: none;
 }
-@supports not selector(:popover-open) {
+@supports not (
+  selector(:popover-open) and (position-try-fallbacks: --mx-before-trigger) and (left: anchor(end))
+    and (position-anchor: --mx-invoker) and (anchor-scope: --mx-invoker)
+) {
   .mx-bar,
   .mx-head .mx-links {
     display: flex;
