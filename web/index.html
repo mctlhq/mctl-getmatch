@@ -4,12 +4,12 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>IT jobs, matched to your profile · MCTL</title>
-<meta name="description" content="Concept demo: the @g_jobbot Telegram vacancy feed rendered as a live, prompt-editable dashboard. One A2UI v1.0 description, shown on the web and as an MCP App inside Claude or ChatGPT.">
+<meta name="description" content="Concept demo: the @g_jobbot Telegram vacancy feed rendered as a prompt-editable dashboard. One A2UI v1.0 description, shown on the web and as an MCP App inside Claude or ChatGPT.">
 <meta name="robots" content="noindex">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="MCTL">
 <meta property="og:title" content="IT jobs, matched to your profile">
-<meta property="og:description" content="A live vacancy dashboard on the web, in ChatGPT and in Claude. A2UI v1.0, MCP Apps and MCP Events.">
+<meta property="og:description" content="A vacancy dashboard on the web, in ChatGPT and in Claude. A2UI v1.0, MCP Apps and MCP Events.">
 <meta property="og:image" content="%PUBLIC_URL%/static/og.png">
 <meta property="og:image:type" content="image/png">
 <meta property="og:image:width" content="1200">
@@ -66,8 +66,8 @@
   </section>
 
   <figure class="demo" id="demo">
-    <div class="walk pending" id="walk" aria-label="Walkthrough: a sample profile ranked against the feed" aria-live="off">
-      <div class="walk-head"><span class="walk-dot" aria-hidden="true"></span><span class="walk-label">Sample profile, ranked against the feed</span><span class="walk-host">Claude / ChatGPT / web</span></div>
+    <div class="walk pending" id="walk" aria-label="Sample profile and the job feed" aria-live="off">
+      <div class="walk-head"><span class="walk-dot" aria-hidden="true"></span><span class="walk-label">Sample profile and the job feed</span><span class="walk-host">Claude / ChatGPT / web</span></div>
     </div>
     <figcaption>First, an edit by prompt: a real model run recorded by the server (a view never calls the model; if there is no recording yet, a labelled replay is shown), played over vacancies from the feed. Sign in below to run your own. Then one candidate matched against the same feed: paste a profile, see which roles pass your conditions and which are close, open the role on getmatch.ru. The feed is a sample: only what the Telegram bot @g_jobbot sent to one chat, not the full getmatch.ru catalog.</figcaption>
   </figure>
@@ -88,7 +88,7 @@
       <div class="share-state" id="share-ok" hidden>
         <div class="share-text">
           <b>A shared layout, read-only</b>
-          <span>Someone arranged this dashboard and shared the link. The vacancies are live; the layout stays as it was shared.</span>
+          <span>Someone arranged this dashboard and shared the link. The layout stays as it was shared; the vacancies come from the feed, and the dashboard says how current they are.</span>
           <span class="share-meta" id="share-meta"></span>
         </div>
         <div class="share-actions">
@@ -213,7 +213,7 @@
   </section>
 
   <section class="panel" id="panel-how" role="tabpanel" aria-labelledby="tab-how" hidden>
-    <p class="lead">The public vacancy feed of the @g_jobbot Telegram bot, read live through an MCP connector and turned from a chat into a dashboard. The layout is an A2UI v1.0 description, reshaped with a prompt or a slash command.</p>
+    <p class="lead">The public vacancy feed of the @g_jobbot Telegram bot, read through an MCP connector and turned from a chat into a dashboard. The layout is an A2UI v1.0 description, reshaped with a prompt or a slash command.</p>
     <h2>One UI description, rendered on the web and inside chat clients</h2>
     <div class="flow">
       <div class="node"><b>Telegram</b>@g_jobbot posts</div>

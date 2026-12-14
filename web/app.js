@@ -2,6 +2,39 @@
 (function () {
   "use strict";
   const $ = (id) => document.getElementById(id);
+  // /api/match returns this many roles at most.
+  const MATCH_LIMIT = 10;
+  /**
+   * The "since your last visit" text. `fresh`, `status` and `fetchedAt` come from the page's
+   * stream, `match` is the /api/match answer for the saved profile (null = none). A role the
+   * ranking did not cover is "not ranked", never "does not fit".
+   */
+  function visitText({ day, fresh, status, fetchedAt, match }) {
+    const stale = status !== "ok";
+    if (!fresh.length) {
+      return stale
+        ? `The latest feed refresh failed, so it is not known whether anything is new since your last visit on ${day}.`
+        : `Nothing new since your last visit on ${day}.`;
+    }
+    const parts = [`Since your last visit on ${day}: ${fresh.length} new ${fresh.length === 1 ? "vacancy" : "vacancies"}, marked in the list.`];
+    if (stale) parts.push("The latest feed refresh failed, so there may be more.");
+    if (!match) return parts.join(" ");
+    const ids = new Set(fresh.map((v) => v.id));
+    const good = match.matches.filter((m) => ids.has(m.id) && m.score >= 70);
+    // The ranking covers these roles only if it read the same feed snapshot or a later one.
+    const covered = Date.parse(match.feed && match.feed.fetchedAt) >= Date.parse(fetchedAt);
+    // A post with no stack is never ranked.
+    const noStack = fresh.filter((v) => !(v.stack && v.stack.length)).length;
+    const last = match.matches[match.matches.length - 1];
+    if (good.length) parts.push(`${good.length} of them fit your saved profile (score 70+): ${good.map((m) => m.title).join(", ")}.`);
+    else if (!covered) parts.push("Whether any of them fits your saved profile is not known: the ranking did not use a feed snapshot this recent.");
+    else if (noStack === fresh.length) parts.push("None states a stack, so they were not ranked against your saved profile.");
+    else if (match.matches.length >= MATCH_LIMIT && last.score >= 70) parts.push(`None of them is among the top ${MATCH_LIMIT} matches for your saved profile.`);
+    else if (noStack) parts.push(`None of the ranked ones fits your saved profile at 70+; ${noStack} state no stack and were not ranked.`);
+    else parts.push("None of them fits your saved profile at 70+.");
+    return parts.join(" ");
+  }
+  window.GmApp = { _test: { visitText } };
   function focusDirectoryTrigger() {
     var buttons = document.querySelectorAll('[popovertarget="mx-apps"]');
     Array.from(buttons).find(function (button) { return button.getClientRects().length; })?.focus();
@@ -607,7 +640,10 @@
   function showRole(id) {
     const card = renderer.reveal(id);
     if (!card) {
-      matchNote("This role is not in the list above right now: a filter or the layout hides it. Clear the filters, or open it in the bot.");
+      // Only a role the dashboard has loaded can be said to be hidden by it.
+      matchNote(feedNow().vacancies.some((v) => v.id === id)
+        ? "This role is not in the list above right now: a filter or the layout hides it. Clear the filters, or open it in the bot."
+        : "The list above has not loaded this role. Reload the page, or open it in the bot.");
       return;
     }
     card.classList.add("gm-reveal");
@@ -720,7 +756,7 @@
     const s = renderer.state().values().next().value;
     const d = (s && s.data) || {};
     const status = d.feed && d.feed.status;
-    return { vacancies: Array.isArray(d.vacancies) ? d.vacancies : [], fx: d.fx || {}, known: status === "ok" || status === "stale" };
+    return { vacancies: Array.isArray(d.vacancies) ? d.vacancies : [], fx: d.fx || {}, status, fetchedAt: d.feed && d.feed.fetchedAt, known: status === "ok" || status === "stale" };
   }
   let lastProfile = null;
   function renderBench() {
@@ -733,7 +769,8 @@
     const now = Date.now();
     const b = GmA2UI.benchmark(f.vacancies.filter((v) => GmA2UI.inMarket(v, now)), p.salaryEur, p.skills || [], f.fx, 10);
     box.replaceChildren();
-    if (!b.n) { box.textContent = "No vacancy in the last 12 months states a salary, so there is nothing to compare with."; box.hidden = false; return; }
+    const older = f.status === "stale" ? " From an older feed snapshot: the latest refresh failed." : "";
+    if (!b.n) { box.textContent = "No vacancy in the last 12 months states a salary, so there is nothing to compare with." + older; box.hidden = false; return; }
     const eur = "€" + Math.round(p.salaryEur).toLocaleString("en-GB");
     const scope = b.scope === "skills"
       ? `${b.n} vacancies with your skills`
@@ -746,7 +783,7 @@
     sub.className = "bench-sub";
     const cur = b.currencies.filter((c) => c.n >= 3).map((c) => `${c.currency}: ${c.wouldPay} of ${c.n} would pay it`);
     sub.textContent = (cur.length ? cur.join(" · ") + ". " : "") +
-      "Posted ranges, not what people earn; currencies converted at fixed demo rates. The dashed line on the salary chart marks you.";
+      "Posted ranges, not what people earn; currencies converted at fixed demo rates. The dashed line on the salary chart marks you." + older;
     box.append(head, line, sub);
     box.hidden = false;
   }
@@ -809,26 +846,19 @@
     const now = Date.now();
     const fresh = f.vacancies.filter((v) => Date.parse(v.date) > prevVisit && GmA2UI.freshness(v, now) !== "archive");
     const day = new Date(prevVisit).toLocaleDateString("en-GB", { day: "numeric", month: "short" });
-    const parts = [];
-    parts.push(fresh.length
-      ? `Since your last visit on ${day}: ${fresh.length} new ${fresh.length === 1 ? "vacancy" : "vacancies"}, marked in the list.`
-      : `Nothing new since your last visit on ${day}.`);
     const profile = store.get("profile");
+    let match = null;
     if (fresh.length && typeof profile === "string" && profile.length >= 2) {
       try {
         const { res, body } = await runMatch(profile);
         if (res.ok && Array.isArray(body.matches)) {
-          const ids = new Set(fresh.map((v) => v.id));
-          const good = body.matches.filter((m) => ids.has(m.id) && m.score >= 70);
-          parts.push(good.length
-            ? `${good.length} of them fit your saved profile (score 70+): ${good.map((m) => m.title).join(", ")}.`
-            : "None of them fits your saved profile at 70+.");
+          match = body;
           lastProfile = body.profile || null;
           renderBench();
         }
-      } catch (_) { /* the count above stands on its own */ }
+      } catch (_) { /* the count stands on its own */ }
     }
-    $("visit-text").textContent = parts.join(" ");
+    $("visit-text").textContent = visitText({ day, fresh, status: f.status, fetchedAt: f.fetchedAt, match });
     $("visit-banner").hidden = false;
   }
   $("visit-close").addEventListener("click", () => { $("visit-banner").hidden = true; });

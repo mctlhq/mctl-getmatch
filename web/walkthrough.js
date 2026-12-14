@@ -6,23 +6,34 @@
 // https only. With reduced motion the final frame is shown and nothing moves.
 (function () {
   "use strict";
-  /** What the header may claim. A kept snapshot after a failed refresh is not "live". */
-  function headState(data) {
-    const feed = data && data.feed;
-    if (feed && feed.status === "ok") return { live: true };
-    if (!feed) return { live: false, text: "Feed status unknown · the latest read failed" };
-    const at = feed.fetchedAt ? String(feed.fetchedAt).slice(0, 10) : null;
-    return { live: false, text: at ? "Feed as of " + at + " · the latest refresh failed" : "Feed snapshot · the latest refresh failed" };
+  /**
+   * What the header may claim, from both reads: `match` is the /api/match answer behind the
+   * match scene, `stream` the feed state behind the edit scene; null = not read. Live only
+   * when the match and every read behind a shown scene are fresh (an unread stream shows none).
+   */
+  function headState(match, stream) {
+    const ranked = (match && match.feed) || null;
+    const stale = [ranked, stream].filter((f) => f && f.status !== "ok");
+    let text = null;
+    if (stale.length) {
+      const at = stale.map((f) => String(f.fetchedAt || "").slice(0, 10)).filter(Boolean).sort()[0];
+      text = (at ? "Feed as of " + at : "Feed snapshot") + " · a refresh failed";
+    }
+    if (!ranked) {
+      if (!stream) return { live: false, text: "Feed status unknown · the latest read failed" };
+      return { live: false, text: (text || "Feed read") + " · the sample match failed" };
+    }
+    if (text) return { live: false, text };
+    return { live: true, text: "Live · sample profile, ranked against the feed now" };
   }
-  /** Why there is nothing to play: an unread feed is not an empty one. */
+  /** Why there is no ranking to play: a failed match is neither an unread nor an empty feed. */
   function emptyText(data) {
-    if (data && data.considered > 0 && data.open === 0) {
-      return "The feed was read, but no role in it is open right now.";
-    }
-    if (data && data.considered > 0) {
-      return "The feed was read; no open role shares a skill with the sample profile.";
-    }
-    return "The live feed could not be read just now. Try the sample profile below.";
+    if (!data) return "The sample profile could not be ranked just now. Try the sample profile below.";
+    const fresh = data.feed && data.feed.status === "ok";
+    const read = fresh ? "The feed was read" : "In an older feed snapshot";
+    if (!data.considered) return read + (fresh ? "; it holds no vacancies." : " there are no vacancies.");
+    if (!data.open) return read + (fresh ? ", but no role in it is open right now." : " no role was open.");
+    return read + (fresh ? "; no open role" : " no open role") + " shares a skill with the sample profile.";
   }
   /** What the edit scene shows: the open recent roles, and which of them offer relocation. */
   function editView(vacancies, fresh) {
@@ -188,9 +199,9 @@
 
   let scenes = [], current = 0, beat = 0, timer = null, visible = true;
   const label = box.querySelector(".walk-label");
-  let matchLabel = label ? Array.from(label.childNodes) : [];
-  let editLabel = el("span", null, [span("Replay · edit by prompt, vacancies from the feed")]);
-  let staleLabel = null;
+  let matchLabel = "";
+  let editLabel = "Replay · edit by prompt, vacancies from the feed";
+  let staleText = null;
   const host = box.querySelector(".walk-host");
   const hosts = host ? host.textContent : "";
   /** All scenes share one grid cell, so the box keeps the tallest one's height. */
@@ -200,8 +211,13 @@
     box.classList.remove("done");
     // Edits by prompt over AG-UI are the site's own; chat hosts use MCP Apps.
     if (host) host.textContent = scenes[i].name === "edit" ? "web · AG-UI" : hosts;
-    // A stale feed stays labelled stale over both scenes.
-    if (label) label.replaceChildren(...(staleLabel || (scenes[i].name === "edit" ? [editLabel] : matchLabel)));
+    // Anything short of live is said over both scenes.
+    paint(staleText !== null ? staleText : scenes[i].name === "edit" ? editLabel : matchLabel);
+  }
+  /** The visible label and the accessible name always say the same thing. */
+  function paint(text) {
+    if (label) label.replaceChildren(el("span", null, [span(text)]));
+    box.setAttribute("aria-label", text);
   }
   function tick() {
     timer = null;
@@ -224,21 +240,18 @@
     p.appendChild(span(t));
     return p;
   }
-  function setHead(data) {
-    const h = headState(data);
-    // Nothing claims "live" until a read of the feed has said so.
+  function setHead(data, stream) {
+    const h = headState(data, stream);
+    // Nothing claims "live" until the reads behind the scenes have said so.
     if (h.live) {
       box.classList.remove("pending");
-      box.setAttribute("aria-label", "Live walkthrough: a sample profile ranked against the feed right now");
-      matchLabel = [el("span", null, [span("Live · sample profile, ranked against the feed now")])];
-      if (label) label.replaceChildren(...matchLabel);
-      return;
+      matchLabel = h.text;
+    } else {
+      staleText = h.text;
+      box.classList.add("stale");
     }
-    staleLabel = [el("span", null, [span(h.text)])];
-    // Shown at once: with nothing to play, no scene would ever replace the live label.
-    if (label) label.replaceChildren(...staleLabel);
-    box.setAttribute("aria-label", data && data.feed ? "Walkthrough over a feed snapshot; the latest refresh failed" : "Walkthrough; the feed could not be read");
-    box.classList.add("stale");
+    // Shown at once: with nothing to play, no scene would ever replace the first label.
+    paint(h.text);
   }
   /** The feed state the stream delivered; null = the stream was not read. */
   let streamFeed = null;
@@ -263,21 +276,21 @@
   function readMatch() {
     return fetch("/api/match", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ profile: PROFILE }) })
       .then((r) => (r.ok ? r.json() : Promise.reject(new Error("HTTP " + r.status))))
+      .then((d) => (d && d.feed && Array.isArray(d.matches) ? d : null))
       .catch(() => null);
   }
 
   Promise.all([readMatch(), readVacancies(), readDemo()]).then(([data, vacancies, record]) => {
-    // A failed match does not make a feed the stream has read unknown.
-    setHead(data || { feed: streamFeed });
+    setHead(data, streamFeed);
     if (vacancies) {
       const plan = editPlan(record);
       if (plan.real) {
         const when = recordedAt(plan.at);
-        editLabel = el("span", null, [span("Real model run · recorded " + when + " · " + plan.model)]);
+        editLabel = "Real model run · recorded " + when + " · " + plan.model;
       }
       scenes.push(editScene(editView(vacancies, (v) => GmA2UI.freshness(v, Date.now())), plan));
     }
-    const matched = data && Array.isArray(data.matches) && data.matches.length;
+    const matched = data && data.matches.length;
     if (matched) scenes.push(matchScene(data));
     if (!scenes.length) return stage.replaceChildren(note(emptyText(data)));
     // The match scene is never dropped silently: say why there is nothing to play.

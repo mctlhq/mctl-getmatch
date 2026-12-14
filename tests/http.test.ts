@@ -91,6 +91,8 @@ test("the public page is English only and keeps the disclaimer short", async () 
   }
   // The static page must not claim a live feed before any read succeeds.
   assert.doesNotMatch(html, /Live ·|Live walkthrough/);
+  // Static copy cannot know the feed state, so it claims none.
+  assert.doesNotMatch(html, /\b(are|is|read) live\b|\blive (vacanc|feed|dashboard)|a live,/i);
   assert.doesNotMatch(/<figure class="demo"[\s\S]*?<\/figure>/.exec(html)?.[0] ?? "", /live feed|feed now/);
   const note = /<div class="job-note">([\s\S]*?)<\/div>/.exec(html)?.[1] ?? "";
   assert.match(note, /<p>Concept demo by MCTL\. Not affiliated with or endorsed by getmatch, a trademark of its owner\.<\/p>\s*<details>\s*<summary>About the data<\/summary>/);
