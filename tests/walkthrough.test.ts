@@ -15,15 +15,14 @@ test("the walkthrough calls a kept snapshot stale, never live", () => {
   assert.equal(headState({ feed: { status: "ok" } }).live, true);
   const s = headState({ feed: { status: "stale", fetchedAt: "2026-11-28T10:00:00Z" } });
   assert.equal(s.live, false);
-  assert.match(s.en, /as of 2026-11-28/);
-  assert.match(s.ru, /на 2026-11-28/);
+  assert.match(s.text, /as of 2026-11-28/);
 });
 
 test("an empty answer says whether the feed was read", () => {
   const { emptyText } = load();
-  assert.match(emptyText(null).en, /could not be read/);
-  assert.match(emptyText({ considered: 110, open: 0, matches: [] }).en, /was read, but no role in it is open/);
-  assert.match(emptyText({ considered: 110, open: 4, matches: [] }).en, /no open role shares a skill/);
+  assert.match(emptyText(null), /could not be read/);
+  assert.match(emptyText({ considered: 110, open: 0, matches: [] }), /was read, but no role in it is open/);
+  assert.match(emptyText({ considered: 110, open: 4, matches: [] }), /no open role shares a skill/);
 });
 
 test("the edit scene samples open recent roles of both kinds in feed order", () => {
@@ -38,9 +37,9 @@ test("the edit scene samples open recent roles of both kinds in feed order", () 
   const many = editView(Array.from({ length: 20 }, (_, i) => v(i, i < 10)), fresh);
   assert.equal(many.rows.length, 5);
   assert.equal(many.rows.filter((r: any) => r.relocation).length, 2);
-  assert.match(keptText(view).en, /^1 of 3 /);
-  assert.match(keptText({ rows: [], kept: 0, total: 3 }).en, /None of 3/);
-  assert.match(keptText({ rows: [], kept: 0, total: 0 }).en, /was read/);
+  assert.match(keptText(view), /^1 of 3 /);
+  assert.match(keptText({ rows: [], kept: 0, total: 3 }), /None of 3/);
+  assert.match(keptText({ rows: [], kept: 0, total: 0 }), /was read/);
 });
 
 test("the edit plan uses a recorded real run only when the scene can draw it", () => {

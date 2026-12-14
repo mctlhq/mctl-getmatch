@@ -34,7 +34,7 @@ export interface Reason {
   /** The post neither confirms nor rules the condition out (e.g. only a lower salary bound). */
   unsure?: boolean;
   text: string;
-  /** The same reason in Russian, for the bilingual page. */
+  /** The same reason in Russian, for the MCP widget. */
   textRu: string;
 }
 

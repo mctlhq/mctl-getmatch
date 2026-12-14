@@ -1,4 +1,4 @@
-// Site client: SSE stream of A2UI v1.0 messages, prompt bar, tabs, language toggle.
+// Site client: SSE stream of A2UI v1.0 messages, prompt bar, tabs.
 (function () {
   "use strict";
   const $ = (id) => document.getElementById(id);
@@ -36,15 +36,11 @@
   const root = document.documentElement;
   root.classList.add("js");
 
-  // ---- language ---------------------------------------------------------------
-  let lang = "en";
-  // Declared up front: setLang runs before the sections that fill them.
+  // Declared up front: the preview and the session fill them in later.
   let me = null;
   let shim = null;
   let shimReady = null;
   let mirroredOnHello = false;
-  const langHooks = []; // sections written later that re-render their text on a language switch
-  let adminState = null; // last session seen, so the owner status line can be re-read in the new language
   // /s/<id>: a shared layout, read-only. shareState is what the server said about it:
   // {kind: "loading" | "ok" | "absent" | "error", share?}.
   const shareMatch = /^\/s\/([^/]+)$/.exec(location.pathname);
@@ -55,9 +51,7 @@
   // stream per page.
   let firstData;
   window.GmFirstData = new Promise((resolve) => { firstData = resolve; });
-  try { if (localStorage.getItem("gm-lang") === "ru") lang = "ru"; } catch (_) { /* private mode */ }
   const renderer = GmA2UI.create($("surface"), {
-    lang,
     onError: (e) => console.warn("[a2ui]", e.code, e.message),
     onState: writeUrlState,
     // "Clear" on the saved-filter strip, shown only on the signed-in user's own layout:
@@ -68,7 +62,7 @@
       try {
         const { res, body } = await postEdit({ input: cmd });
         note(res.ok ? body.message || "OK" : body.error || "HTTP " + res.status, !res.ok);
-      } catch (_) { note(tr("Network error; nothing changed.", "Ошибка сети, ничего не изменилось."), true); }
+      } catch (_) { note("Network error; nothing changed.", true); }
     },
   });
 
@@ -130,25 +124,6 @@
     try { history.replaceState(null, "", location.pathname + (qs ? "?" + qs : "") + location.hash); } catch (_) { /* ignore */ }
   }
   { const st = readUrlState(); if (Object.keys(st.view).length || Object.keys(st.filters).length) renderer.setView(st.view, st.filters); }
-  function setLang(l) {
-    lang = l === "ru" ? "ru" : "en";
-    root.dataset.lang = lang;
-    root.lang = lang;
-    document.querySelectorAll("[data-mx-lang]").forEach(b => b.setAttribute("aria-pressed", String(lang === b.dataset.mxLang)));
-    renderer.setLang(lang);
-    try { localStorage.setItem("gm-lang", lang); } catch (_) { /* ignore */ }
-    setPlaceholder();
-    if (typeof setMatchPlaceholder === "function" && $("match-input")) setMatchPlaceholder();
-    if (shim) shim.contextChanged();
-    if (adminState) renderAdmin(adminState);
-    if (shareState) renderShare();
-    if (me) renderSharePersist();
-    for (const h of langHooks) h();
-  }
-  setLang(lang);
-  document.querySelectorAll("[data-mx-lang]").forEach(b => b.addEventListener("click", () => setLang(b.dataset.mxLang)));
-  function tr(en, ru) { return lang === "ru" ? ru : en; }
-
   // ---- tabs ----------------------------------------------------------------------
   const tabs = ["dash", "how"];
   function openTab(name) {
@@ -175,7 +150,7 @@
   function shimNote(text, err) {
     const n = $("shim-note");
     n.textContent = text === "ui/message"
-      ? tr("In a chat this text would go to the host model. Here, use the prompt bar on the Dashboard tab.", "В чате этот текст ушёл бы модели хоста. Здесь пишите в строку промпта на вкладке «Дашборд».")
+      ? "In a chat this text would go to the host model. Here, use the prompt bar on the Dashboard tab."
       : text;
     n.style.color = err ? "var(--danger-ink)" : "";
   }
@@ -233,26 +208,9 @@
   // One click to an explained result: the sample profile, ranked, no sign-in.
   $("hero-try").addEventListener("click", heroTo("match", () => { $("match").open = true; $("match-sample").click(); }));
 
-  // The dashboard scheme is independent of the page theme.
-  const systemTheme = matchMedia("(prefers-color-scheme: dark)");
-  let auto = root.dataset.systemTheme === "true";
+  // theme.js (registered first) keeps data-theme on the system setting; the chat-host preview is told after it.
+  matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => { if (shim) shim.contextChanged(); });
   function pageTheme() { return root.dataset.theme || "light"; }
-  function showTheme() {
-    if (auto) root.dataset.theme = systemTheme.matches ? "dark" : "light";
-    document.querySelectorAll("[data-mx-theme]").forEach(b => b.setAttribute("aria-pressed", String(pageTheme() === b.dataset.mxTheme)));
-    $("auto-theme").setAttribute("aria-pressed", String(auto));
-    if (shim) shim.contextChanged();
-  }
-  function chooseTheme(next) {
-    auto = next === "auto";
-    if (!auto) root.dataset.theme = next;
-    try { if (auto) localStorage.removeItem("gm-theme"); else localStorage.setItem("gm-theme", next); } catch (_) { /* private mode */ }
-    showTheme();
-  }
-  document.querySelectorAll("[data-mx-theme]").forEach(b => b.addEventListener("click", () => chooseTheme(b.dataset.mxTheme)));
-  $("auto-theme").addEventListener("click", () => chooseTheme("auto"));
-  systemTheme.addEventListener("change", showTheme);
-  showTheme();
   const copyFrom = (btn, get) => btn.addEventListener("click", async () => {
     try {
       await navigator.clipboard.writeText(get());
@@ -317,7 +275,6 @@
   }
   // ---- owner controls: /share and /unshare as buttons ---------------------------------
   function renderAdmin(m) {
-    adminState = m;
     const admin = !!(m && m.user && m.user.admin);
     $("admin-bar").hidden = !admin;
     if (!admin) return;
@@ -326,13 +283,12 @@
     // A layout published since the start is what visitors see, even if the saved
     // copy was unreadable; "unreadable" matters only while nothing replaced it.
     if (sh.publishedAt) {
-      const when = new Date(sh.publishedAt).toLocaleString(lang === "ru" ? "ru-RU" : "en-GB", { dateStyle: "medium", timeStyle: "short" });
-      text = tr("Now visitors see your layout published " + when + ".", "Сейчас посетители видят вашу раскладку, опубликованную " + when + ".");
+      const when = new Date(sh.publishedAt).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" });
+      text = "Now visitors see your layout published " + when + ".";
     } else if (sh.unreadable) {
-      text = tr("The published layout could not be read at startup, so visitors see the default layout. Publish again to replace it.",
-        "Опубликованную раскладку не удалось прочитать при запуске, поэтому посетители видят стандартную. Опубликуйте её заново.");
-    } else text = tr("Now visitors see the default layout.", "Сейчас посетители видят стандартную раскладку.");
-    if (!sh.persistent) text += " " + tr("(Kept in memory only: a restart resets it.)", "(Только в памяти: перезапуск её сбросит.)");
+      text = "The published layout could not be read at startup, so visitors see the default layout. Publish again to replace it.";
+    } else text = "Now visitors see the default layout.";
+    if (!sh.persistent) text += " " + "(Kept in memory only: a restart resets it.)";
     $("admin-status").textContent = text;
   }
   async function adminCommand(cmd) {
@@ -343,7 +299,7 @@
       const { res, body } = await postEdit({ input: cmd });
       note(res.ok ? body.message || "OK" : body.error || "HTTP " + res.status, !res.ok);
     } catch (_) {
-      note(tr("Network error: the result is unknown, reload to check.", "Ошибка сети: результат неизвестен, обновите страницу."), true);
+      note("Network error: the result is unknown, reload to check.", true);
     }
     // Refreshing the status is separate: its failure must not rewrite the command's result.
     try {
@@ -359,7 +315,7 @@
   // Everything from the server is set as text; a share never brings markup.
   function fmtWhen(iso) {
     const t = Date.parse(iso);
-    return Number.isNaN(t) ? "" : new Date(t).toLocaleString(lang === "ru" ? "ru-RU" : "en-GB", { dateStyle: "medium", timeStyle: "short" });
+    return Number.isNaN(t) ? "" : new Date(t).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" });
   }
   function shareNote(text, err) { const n = $("share-note"); n.textContent = text || ""; n.classList.toggle("err", !!err); }
   function signInHref(next) {
@@ -373,9 +329,9 @@
     for (const k of ["loading", "ok", "absent", "error"]) $("share-" + k).hidden = st.kind !== k;
     if (st.kind !== "ok") return;
     const sh = st.share || {};
-    let meta = tr("Shared " + fmtWhen(sh.createdAt) + ".", "Ссылка создана " + fmtWhen(sh.createdAt) + ".");
-    if (sh.mine) meta += " " + tr("You made this link.", "Это ваша ссылка.");
-    if (sh.persistent === false) meta += " " + tr("(Kept in memory only: a server restart removes this link.)", "(Только в памяти: перезапуск сервера удалит эту ссылку.)");
+    let meta = "Shared " + fmtWhen(sh.createdAt) + ".";
+    if (sh.mine) meta += " " + "You made this link.";
+    if (sh.persistent === false) meta += " " + "(Kept in memory only: a server restart removes this link.)";
     $("share-meta").textContent = meta;
     const signedIn = !!(me && me.user);
     const f = (me && me.features) || {};
@@ -413,14 +369,14 @@
         const res = await fetch("/api/shares/" + encodeURIComponent(shareId) + "/copy", { method: "POST", headers: { "content-type": "application/json" }, body: "{}" });
         const body = await res.json().catch(() => ({}));
         if (res.ok) { location.href = "/"; return; }
-        shareNote(res.status === 404 ? tr("This shared layout does not exist or was removed.", "Такой раскладки по ссылке нет или её удалили.") : body.error || "HTTP " + res.status, true);
+        shareNote(res.status === 404 ? "This shared layout does not exist or was removed." : body.error || "HTTP " + res.status, true);
       } catch (_) {
-        shareNote(tr("Network error: your dashboard may or may not have changed, open it to check.", "Ошибка сети: дашборд мог измениться, а мог и нет, откройте его и проверьте."), true);
+        shareNote("Network error: your dashboard may or may not have changed, open it to check.", true);
       }
       $("share-copy").disabled = false;
     });
     $("share-delete").addEventListener("click", async () => {
-      if (!confirm(tr("Remove this link? Anyone who opens it will see that it was removed.", "Удалить ссылку? Все, кто её откроет, увидят, что её удалили."))) return;
+      if (!confirm("Remove this link? Anyone who opens it will see that it was removed.")) return;
       $("share-delete").disabled = true;
       shareNote("…");
       try {
@@ -429,7 +385,7 @@
         if (res.ok || res.status === 404) { shareNote(""); setShare("absent"); return; }
         shareNote(body.error || "HTTP " + res.status, true);
       } catch (_) {
-        shareNote(tr("Network error: the link may still work, reload to check.", "Ошибка сети: ссылка, возможно, ещё работает, обновите страницу."), true);
+        shareNote("Network error: the link may still work, reload to check.", true);
       }
       $("share-delete").disabled = false;
     });
@@ -439,7 +395,7 @@
   function renderSharePersist() {
     const f = (me && me.features) || {};
     const persistent = !!(f.shares && f.shares.persistent);
-    $("share-persist").textContent = persistent ? "" : tr("Links are kept in memory only on this server: a restart removes them.", "На этом сервере ссылки живут только в памяти: перезапуск их удалит.");
+    $("share-persist").textContent = persistent ? "" : "Links are kept in memory only on this server: a restart removes them.";
   }
   function shareMineNote(text, err) { const n = $("share-mine-note"); n.textContent = text || ""; n.classList.toggle("err", !!err); }
   async function loadMine() {
@@ -451,10 +407,10 @@
     list.replaceChildren();
     if (!body || !Array.isArray(body.shares)) {
       // Not "you have no links": we could not find out.
-      shareMineNote(tr("Your links could not be loaded right now.", "Ваши ссылки сейчас не удалось загрузить."), true);
+      shareMineNote("Your links could not be loaded right now.", true);
       return;
     }
-    shareMineNote(body.shares.length ? "" : tr("You have not shared any layout yet.", "Вы ещё не делились раскладкой."));
+    shareMineNote(body.shares.length ? "" : "You have not shared any layout yet.");
     for (const x of body.shares) {
       const li = document.createElement("li");
       const a = document.createElement("a");
@@ -467,7 +423,7 @@
       const del = document.createElement("button");
       del.type = "button";
       del.className = "btn";
-      del.textContent = tr("Remove", "Удалить");
+      del.textContent = "Remove";
       del.addEventListener("click", async () => {
         del.disabled = true;
         try {
@@ -476,7 +432,7 @@
           if (r.ok || r.status === 404) li.remove();
           else { shareMineNote(b.error || "HTTP " + r.status, true); del.disabled = false; }
         } catch (_) {
-          shareMineNote(tr("Network error: the link may still work, reload to check.", "Ошибка сети: ссылка, возможно, ещё работает, обновите страницу."), true);
+          shareMineNote("Network error: the link may still work, reload to check.", true);
           del.disabled = false;
         }
       });
@@ -498,7 +454,7 @@
         if ($("share-mine").open) loadMine();
       } else note(body.error || "HTTP " + res.status, true);
     } catch (_) {
-      note(tr("Network error: a link may or may not have been created; check “Your shared links”.", "Ошибка сети: ссылка могла создаться, а могла и нет; проверьте «Ваши ссылки»."), true);
+      note("Network error: a link may or may not have been created; check “Your shared links”.", true);
     }
     $("share-create").disabled = false;
   });
@@ -507,7 +463,7 @@
   function setPlaceholder() {
     const llm = !(me && me.features && me.features.llm === false);
     $("prompt-input").placeholder = llm
-      ? tr("Describe a change, e.g. make the salary chart bigger, or /filter stack:Go", "Опишите правку, например: сделай график зарплат крупнее, или /filter stack:Go")
+      ? "Describe a change, e.g. make the salary chart bigger, or /filter stack:Go"
       : "/filter stack:Go · /sort salary · /help";
   }
   $("signout").addEventListener("click", async () => {
@@ -515,7 +471,7 @@
     location.reload();
   });
   if (new URLSearchParams(location.search).get("login") === "failed") {
-    note(tr("Sign-in did not complete. Try again.", "Вход не завершился. Попробуйте ещё раз."), true);
+    note("Sign-in did not complete. Try again.", true);
     try { const q = new URLSearchParams(location.search); q.delete("login"); const qs = q.toString(); history.replaceState(null, "", location.pathname + (qs ? "?" + qs : "") + location.hash); } catch (_) { /* ignore */ }
   }
 
@@ -595,9 +551,9 @@
       if (run) {
         GmRunLog.lose(run, performance.now());
         runLog.render();
-        $("run-status").textContent = tr("The connection dropped: the edit may or may not have been applied.", "Соединение оборвалось: правка могла примениться, а могла и нет.");
+        $("run-status").textContent = "The connection dropped: the edit may or may not have been applied.";
       }
-      else note(tr("Network error: the command may or may not have been applied; check the dashboard.", "Ошибка сети: команда могла примениться, а могла и нет; проверьте дашборд."), true);
+      else note("Network error: the command may or may not have been applied; check the dashboard.", true);
     } finally {
       busy = false;
       $("prompt-send").disabled = !(me && me.user);
@@ -629,36 +585,29 @@
     b.addEventListener("click", () => {
       if (!(me && me.user)) {
         const done = tryLocally(b.dataset.text);
-        if (done === "empty") { note(tr("Nothing to undo.", "Отменять нечего.")); return; }
+        if (done === "empty") { note("Nothing to undo."); return; }
         if (done) {
-          note(tr("Applied to your view only. Undo with /undo; the link in the address bar keeps this view.", "Применено только к вашему виду. Отменить: /undo; ссылка в адресной строке сохраняет этот вид."));
+          note("Applied to your view only. Undo with /undo; the link in the address bar keeps this view.");
           return;
         }
-        note(tr("A free-text change goes to a model: sign in to use it.", "Правка свободным текстом уходит модели: для неё нужен вход."), true);
+        note("A free-text change goes to a model: sign in to use it.", true);
         return;
       }
-      $("prompt-input").value = (lang === "ru" && b.dataset.textRu) || b.dataset.text;
+      $("prompt-input").value = b.dataset.text;
       $("prompt-input").focus();
     });
   }
 
   // ---- resume matching -------------------------------------------------------------
   // The server ranks with fixed rules and returns reasons; they are shown as
-  // text, never markup. Each reason comes in English and Russian.
-  const SAMPLE = {
-    en: "Senior Python developer, 6 years. FastAPI, Django, PostgreSQL, Kafka, Redis, Docker, Kubernetes, CI/CD. Looking for relocation, from 5000 EUR a month. English B2.",
-    ru: "Senior Python-разработчик, 6 лет. FastAPI, Django, PostgreSQL, Kafka, Redis, Docker, Kubernetes, CI/CD. Ищу релокацию, от 5000 EUR в месяц. Английский B2.",
-  };
-  function setMatchPlaceholder() {
-    $("match-input").placeholder = tr("Paste a resume, or just: Go, Kubernetes, Kafka, 7 years, relocation, from 6000 EUR, English B2", "Вставьте резюме или просто: Go, Kubernetes, Kafka, 7 лет, релокация, от 6000 EUR, английский B2");
-  }
-  setMatchPlaceholder();
+  // text, never markup. The page shows the English text.
+  const SAMPLE = "Senior Python developer, 6 years. FastAPI, Django, PostgreSQL, Kafka, Redis, Docker, Kubernetes, CI/CD. Looking for relocation, from 5000 EUR a month. English B2.";
   function matchNote(text, err) { const n = $("match-note"); n.textContent = text || ""; n.classList.toggle("err", !!err); }
   /** Scroll to a ranked role's card in the dashboard and mark it for a moment. */
   function showRole(id) {
     const card = renderer.reveal(id);
     if (!card) {
-      matchNote(tr("This role is not in the list above right now: a filter or the layout hides it. Clear the filters, or open it in the bot.", "Этой вакансии сейчас нет в списке выше: её скрывает фильтр или раскладка. Сбросьте фильтры или откройте её в боте."));
+      matchNote("This role is not in the list above right now: a filter or the layout hides it. Clear the filters, or open it in the bot.");
       return;
     }
     card.classList.add("gm-reveal");
@@ -672,25 +621,25 @@
     list.replaceChildren();
     const p = r.profile || {};
     const bits = [];
-    bits.push((p.skills && p.skills.length) ? p.skills.join(", ") : tr("no known skills", "известных навыков нет"));
+    bits.push((p.skills && p.skills.length) ? p.skills.join(", ") : "no known skills");
     if (p.grade) bits.push(p.grade);
-    if (p.salaryEur) bits.push("~€" + p.salaryEur + tr("/mo", "/мес"));
-    if (p.remote) bits.push(tr("remote", "удалёнка"));
-    if (p.relocation) bits.push(tr("relocation", "релокация"));
+    if (p.salaryEur) bits.push("~€" + p.salaryEur + "/mo");
+    if (p.remote) bits.push("remote");
+    if (p.relocation) bits.push("relocation");
     if (p.english) bits.push("English " + p.english);
-    matchNote(tr("Profile read as: ", "Профиль распознан как: ") + bits.join(" · ") + ". " +
-      (r.matches.length ? tr(`Top ${r.matches.length} of ${r.open} vacancies posted in the last 12 months.`, `Лучшие ${r.matches.length} из ${r.open} вакансий за последние 12 месяцев.`)
-        : r.considered && !r.open ? tr(`The feed has ${r.considered} vacancies, but none was posted in the last 12 months and is still open.`, `В ленте ${r.considered} вакансий, но ни одна не опубликована за последние 12 месяцев или не открыта.`)
-        : tr(`No vacancy posted in the last 12 months (${r.open}) shares a skill with this profile.`, `Ни одна из ${r.open} вакансий за 12 месяцев не пересекается с профилем по навыкам.`)) +
-      (r.feed && r.feed.status !== "ok" ? " " + tr("The feed is not up to date: these come from an older snapshot.", "Лента сейчас не обновляется: результаты по более старому снимку.") : ""));
+    matchNote("Profile read as: " + bits.join(" · ") + ". " +
+      (r.matches.length ? `Top ${r.matches.length} of ${r.open} vacancies posted in the last 12 months.`
+        : r.considered && !r.open ? `The feed has ${r.considered} vacancies, but none was posted in the last 12 months and is still open.`
+        : `No vacancy posted in the last 12 months (${r.open}) shares a skill with this profile.`) +
+      (r.feed && r.feed.status !== "ok" ? " " + "The feed is not up to date: these come from an older snapshot." : ""));
     // Roles whose posts confirm every condition the profile states (salary, remote,
     // relocation, English) come first; the rest are close options, labelled with what
     // they miss or what their post does not say.
     const { stated, meets, close } = GmA2UI.matchGroups(r.matches, p);
-    const UNMET = { salary: tr("salary", "зарплата"), format: tr("format", "формат"), relocation: tr("relocation", "релокация"), english: tr("English", "английский") };
+    const UNMET = { salary: "salary", format: "format", relocation: "relocation", english: "English" };
     // A heading row, not a list entry: screen readers do not count it as an item.
     const head = (text) => { const h = document.createElement("li"); h.className = "match-group"; h.setAttribute("role", "presentation"); h.textContent = text; list.appendChild(h); };
-    const groups = stated ? [[meets, tr(`Meet your conditions (${meets.length})`, `Проходят ваши условия (${meets.length})`)], [close, tr(`Close options (${close.length}): miss a condition you set, or the post does not say`, `Близкие варианты (${close.length}): не проходят условие или в посте о нём не сказано`)]] : [[r.matches, ""]];
+    const groups = stated ? [[meets, `Meet your conditions (${meets.length})`], [close, `Close options (${close.length}): miss a condition you set, or the post does not say`]] : [[r.matches, ""]];
     for (const [group, label] of groups) {
     if (!group.length) continue;
     if (label) head(label);
@@ -721,23 +670,23 @@
       const posted = Date.parse(m.date);
       if (!Number.isNaN(posted)) {
         const days = Math.floor((Date.now() - posted) / 86400000);
-        const day = new Date(posted).toLocaleDateString(lang === "ru" ? "ru-RU" : "en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
-        if (days <= 7) { const b = document.createElement("span"); b.className = "gm-meta gm-flag gm-flag-new"; b.textContent = tr("New", "Новая"); when.append(b, " "); }
-        when.append(tr("Posted ", "Опубликована ") + day);
+        const day = new Date(posted).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
+        if (days <= 7) { const b = document.createElement("span"); b.className = "gm-meta gm-flag gm-flag-new"; b.textContent = "New"; when.append(b, " "); }
+        when.append("Posted " + day);
         if (m.deadline) {
-          const end = new Date(Date.parse(m.deadline)).toLocaleDateString(lang === "ru" ? "ru-RU" : "en-GB", { day: "numeric", month: "short", timeZone: "UTC" });
-          when.append(" · " + tr("apply by ", "отклик до ") + end);
+          const end = new Date(Date.parse(m.deadline)).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "UTC" });
+          when.append(" · " + "apply by " + end);
         }
       }
       const reasons = document.createElement("div");
       reasons.className = "match-reasons";
-      if (m.weak) { const w = document.createElement("span"); w.className = "weak"; w.textContent = tr("weak match", "слабое совпадение"); reasons.appendChild(w); }
-      if (m.unmet && m.unmet.length) { const u = document.createElement("span"); u.className = "no"; u.textContent = tr("misses: ", "не проходит: ") + m.unmet.map((k) => UNMET[k] || k).join(", "); reasons.appendChild(u); }
-      if (stated && m.unstated && m.unstated.length) { const u = document.createElement("span"); u.className = "no"; u.textContent = tr("post does not state: ", "в посте не указано: ") + m.unstated.map((k) => UNMET[k] || k).join(", "); reasons.appendChild(u); }
+      if (m.weak) { const w = document.createElement("span"); w.className = "weak"; w.textContent = "weak match"; reasons.appendChild(w); }
+      if (m.unmet && m.unmet.length) { const u = document.createElement("span"); u.className = "no"; u.textContent = "misses: " + m.unmet.map((k) => UNMET[k] || k).join(", "); reasons.appendChild(u); }
+      if (stated && m.unstated && m.unstated.length) { const u = document.createElement("span"); u.className = "no"; u.textContent = "post does not state: " + m.unstated.map((k) => UNMET[k] || k).join(", "); reasons.appendChild(u); }
       for (const x of m.reasons || []) {
         const s = document.createElement("span");
         s.className = x.ok ? "ok" : x.unsure ? "unsure" : "no";
-        s.textContent = (lang === "ru" && x.textRu) || x.text;
+        s.textContent = x.text;
         reasons.appendChild(s);
       }
       const links = document.createElement("div");
@@ -745,7 +694,7 @@
       const show = document.createElement("button");
       show.type = "button";
       show.className = "linkbtn match-show";
-      show.textContent = tr("Show in the list ↑", "Показать в списке ↑");
+      show.textContent = "Show in the list ↑";
       show.addEventListener("click", () => showRole(m.id));
       // The role's own getmatch.ru page when its post linked one (same allowlist as the
       // cards), and no link otherwise: the bot chat has no public per-post links.
@@ -755,7 +704,7 @@
         const out = document.createElement("a");
         out.className = "gm-cta";
         out.href = page; out.target = "_blank"; out.rel = "noopener noreferrer";
-        out.textContent = tr("Open on getmatch.ru ↗", "Открыть на getmatch.ru ↗");
+        out.textContent = "Open on getmatch.ru ↗";
         links.append(out);
       }
       body.append(title, when, reasons, links);
@@ -784,20 +733,20 @@
     const now = Date.now();
     const b = GmA2UI.benchmark(f.vacancies.filter((v) => GmA2UI.inMarket(v, now)), p.salaryEur, p.skills || [], f.fx, 10);
     box.replaceChildren();
-    if (!b.n) { box.textContent = tr("No vacancy in the last 12 months states a salary, so there is nothing to compare with.", "Ни одна вакансия за 12 месяцев не указывает зарплату, сравнивать не с чем."); box.hidden = false; return; }
+    if (!b.n) { box.textContent = "No vacancy in the last 12 months states a salary, so there is nothing to compare with."; box.hidden = false; return; }
     const eur = "€" + Math.round(p.salaryEur).toLocaleString("en-GB");
     const scope = b.scope === "skills"
-      ? tr(`${b.n} vacancies with your skills`, `${b.n} вакансий с вашими навыками`)
-      : tr(`all ${b.n} vacancies with a salary (only ${b.skillMatches} share your skills, too few on their own)`, `все ${b.n} вакансий с зарплатой (с вашими навыками только ${b.skillMatches}, этого мало)`);
+      ? `${b.n} vacancies with your skills`
+      : `all ${b.n} vacancies with a salary (only ${b.skillMatches} share your skills, too few on their own)`;
     const head = document.createElement("b");
-    head.textContent = tr(`Your ${eur}/month against ${scope}, last 12 months:`, `Ваши ${eur}/мес против ${scope} за 12 месяцев:`);
+    head.textContent = `Your ${eur}/month against ${scope}, last 12 months:`;
     const line = document.createElement("div");
-    line.textContent = tr(`above the range in ${b.above}, within it in ${b.within}, below it in ${b.below}.`, `выше вилки в ${b.above}, внутри вилки в ${b.within}, ниже вилки в ${b.below}.`);
+    line.textContent = `above the range in ${b.above}, within it in ${b.within}, below it in ${b.below}.`;
     const sub = document.createElement("div");
     sub.className = "bench-sub";
-    const cur = b.currencies.filter((c) => c.n >= 3).map((c) => tr(`${c.currency}: ${c.wouldPay} of ${c.n} would pay it`, `${c.currency}: ${c.wouldPay} из ${c.n} готовы столько платить`));
+    const cur = b.currencies.filter((c) => c.n >= 3).map((c) => `${c.currency}: ${c.wouldPay} of ${c.n} would pay it`);
     sub.textContent = (cur.length ? cur.join(" · ") + ". " : "") +
-      tr("Posted ranges, not what people earn; currencies converted at fixed demo rates. The dashed line on the salary chart marks you.", "Это вилки из вакансий, а не зарплаты людей; валюты пересчитаны по фиксированному курсу. Пунктир на графике зарплат — это вы.");
+      "Posted ranges, not what people earn; currencies converted at fixed demo rates. The dashed line on the salary chart marks you.";
     box.append(head, line, sub);
     box.hidden = false;
   }
@@ -821,7 +770,7 @@
       if (res.ok && Array.isArray(body.matches)) { renderMatches(body); lastProfile = body.profile || null; renderBench(); }
       else { $("match-list").replaceChildren(); matchNote(body.error || "HTTP " + res.status, true); }
     } catch (_) {
-      matchNote(tr("Network error.", "Ошибка сети."), true);
+      matchNote("Network error.", true);
     } finally { matching = false; }
   });
   $("match-remember").addEventListener("change", () => {
@@ -845,9 +794,8 @@
     renderer.setPersonal({ since: null, expectEUR: null });
     renderBench();
     $("visit-banner").hidden = true;
-    visitText = null;
     updateForget();
-    matchNote(tr("Forgotten: nothing about you is kept on this device now.", "Забыто: на этом устройстве о вас больше ничего не хранится."));
+    matchNote("Forgotten: nothing about you is kept on this device now.");
   });
 
   // ---- "since your last visit" --------------------------------------------------------
@@ -860,11 +808,11 @@
     visitShown = true;
     const now = Date.now();
     const fresh = f.vacancies.filter((v) => Date.parse(v.date) > prevVisit && GmA2UI.freshness(v, now) !== "archive");
-    const day = () => new Date(prevVisit).toLocaleDateString(lang === "ru" ? "ru-RU" : "en-GB", { day: "numeric", month: "short" });
+    const day = new Date(prevVisit).toLocaleDateString("en-GB", { day: "numeric", month: "short" });
     const parts = [];
-    parts.push(() => fresh.length
-      ? tr(`Since your last visit on ${day()}: ${fresh.length} new ${fresh.length === 1 ? "vacancy" : "vacancies"}, marked in the list.`, `С вашего прошлого визита ${day()}: новых вакансий — ${fresh.length}, они отмечены в списке.`)
-      : tr(`Nothing new since your last visit on ${day()}.`, `С вашего прошлого визита ${day()} новых вакансий нет.`));
+    parts.push(fresh.length
+      ? `Since your last visit on ${day}: ${fresh.length} new ${fresh.length === 1 ? "vacancy" : "vacancies"}, marked in the list.`
+      : `Nothing new since your last visit on ${day}.`);
     const profile = store.get("profile");
     if (fresh.length && typeof profile === "string" && profile.length >= 2) {
       try {
@@ -872,28 +820,20 @@
         if (res.ok && Array.isArray(body.matches)) {
           const ids = new Set(fresh.map((v) => v.id));
           const good = body.matches.filter((m) => ids.has(m.id) && m.score >= 70);
-          parts.push(() => good.length
-            ? tr(`${good.length} of them fit your saved profile (score 70+): ${good.map((m) => m.title).join(", ")}.`, `Под ваш сохранённый профиль (70+) подходят ${good.length}: ${good.map((m) => m.title).join(", ")}.`)
-            : tr("None of them fits your saved profile at 70+.", "Под ваш сохранённый профиль на 70+ ни одна не подходит."));
+          parts.push(good.length
+            ? `${good.length} of them fit your saved profile (score 70+): ${good.map((m) => m.title).join(", ")}.`
+            : "None of them fits your saved profile at 70+.");
           lastProfile = body.profile || null;
           renderBench();
         }
       } catch (_) { /* the count above stands on its own */ }
     }
-    visitText = () => parts.map((f) => f()).join(" ");
-    paintVisit();
-  }
-  // The banner keeps its data and re-words it on a language switch.
-  let visitText = null;
-  function paintVisit() {
-    if (!visitText) return;
-    $("visit-text").textContent = visitText();
+    $("visit-text").textContent = parts.join(" ");
     $("visit-banner").hidden = false;
   }
-  langHooks.push(paintVisit, () => { if (lastProfile) renderBench(); });
   $("visit-close").addEventListener("click", () => { $("visit-banner").hidden = true; });
   $("match-sample").addEventListener("click", () => {
-    $("match-input").value = SAMPLE[lang] || SAMPLE.en;
+    $("match-input").value = SAMPLE;
     $("match-form").requestSubmit();
   });
 

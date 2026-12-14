@@ -163,7 +163,6 @@ body.gm-theme { background: var(--bg); color: var(--text); font: 16px/1.55 var(-
 .btn.ghost:hover { color: var(--text); border-color: var(--border); }
 .btn:focus-visible, .tab:focus-visible, .gm-fchip:focus-visible, a:focus-visible, summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .btn[data-done]::after { content: " ✓"; }
-.theme-ico { font-size: 15px; }
 
 /* hero */
 .hero { padding: clamp(40px, 7vw, 88px) 0 clamp(32px, 5vw, 56px); max-width: 880px; }
@@ -319,7 +318,11 @@ code, .mono { font-family: var(--mono); font-size: 0.9em; }
 .box code, .lead code, .flow code { background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--mctl-radius-sm); padding: 0 4px; white-space: nowrap; }
 .copy { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .copy code { background: var(--surface); border: 1px solid var(--border); padding: 7px 10px; border-radius: var(--mctl-radius-md); overflow-wrap: anywhere; }
-.job-note { margin-top: 72px; padding-top: 24px; border-top: 1px solid var(--border); color: var(--text-3); font-size: 13px; line-height: 1.6; max-width: 100ch; }
+.job-note { margin-top: 72px; padding-top: 20px; border-top: 1px solid var(--border); color: var(--text-3); font-size: 13px; line-height: 1.6; text-align: start; }
+.job-note p { margin: 0; max-width: 80ch; }
+.job-note details { margin-top: 6px; }
+.job-note summary { cursor: pointer; width: fit-content; }
+.job-note details p { margin-top: 6px; }
 @media (max-width: 640px) { .top { padding: 14px 0 12px; } .brand { font-size: 15px; } .btn.ghost { padding: 6px 6px; } }
 
 /* ---- A2UI components ---------------------------------------------------------- */
@@ -599,13 +602,20 @@ html.mx-site[data-theme] body.gm-theme { --bg: var(--mx-paper); --text: var(--mx
 .auth .who { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .auth .btn { flex:none; }
 .mx-site .hero-title { font-size:clamp(1.85rem,5vw,4rem); line-height:1.12; }
-.mx-site .hero-title, .mx-site .hero-sub, .mx-site .hero-actions a, .mx-site .hero .eyebrow { display:grid; }
-.mx-site .hero :is(.hero-title,.hero-sub,.hero-actions a,.eyebrow) > .l { display:block; grid-area:1 / 1; }
-html.mx-site:not([data-lang=ru]) .hero .l.ru, html.mx-site[data-lang=ru] .hero .l.en { visibility:hidden; }
-.mx-site .hero-actions a { text-align:center; align-items:center; }
+.mx-site .hero-actions a { display:grid; text-align:center; align-items:center; }
 @media(max-width:540px) {
   .auth .btn { font-size: .84rem; padding: 10px 8px; }
   .auth { flex-wrap:wrap; gap:4px; }
   .auth .who { max-width:40vw; }
   .hero-actions a { width:100%; }
+}
+
+/* One group of footer links on the content's left edge. */
+.mx-foot nav[aria-label] {
+  margin-inline: 0;
+  column-gap: 1.75rem;
+}
+.mx-foot nav[aria-label] a {
+  min-width: 48px;
+  min-height: 48px;
 }

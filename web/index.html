@@ -29,166 +29,156 @@
     <a class="mx-logo" href="https://mctl.ai/" aria-label="MCTL home"><span>M</span>CTL</a>
     <nav class="mx-links" aria-label="MCTL">
       <button type="button" popovertarget="mx-apps" class="mx-wide">Apps <svg width="16" height="16" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg></button>
-      <a class="mx-fallback" href="#mx-apps"><span class="l en">Menu</span><span class="l ru">Меню</span></a>
+      <a class="mx-fallback" href="#mx-apps">Menu</a>
       <div id="mx-apps" class="mx-picker" popover="auto">
-        <a class="mx-fallback" href="#mx-bar"><span class="l en">Close menu</span><span class="l ru">Закрыть меню</span></a>
+        <a class="mx-fallback" href="#mx-bar">Close menu</a>
         <a href="https://tg.mctl.ai/">Telegram</a>
 <a href="https://alice.mctl.ai/en/">Alice</a>
-<a href="/" aria-current="true"><span class="l en">Job Feed</span><span class="l ru">Вакансии</span></a>
+<a href="/" aria-current="true">Job Feed</a>
 <a href="https://academy.mctl.ai/">Academy</a>
-<div class="mx-more"><a href="https://mctl.ai/platform/">Platform</a> <a href="https://mctl.ai/approach/">Approach</a> <a href="https://docs.mctl.ai/">Docs</a></div>
+<div class="mx-more"><a href="https://mctl.ai/approach/">Approach</a></div>
       </div>
-      <a href="https://mctl.ai/platform/">Platform</a> <a href="https://mctl.ai/approach/">Approach</a> <a href="https://docs.mctl.ai/">Docs</a>
+      <a href="https://mctl.ai/approach/">Approach</a>
     </nav>
-    <div class="mx-tools">
-      <div class="mx-switch" role="group" aria-label="Language / Язык">
-        <button type="button" data-mx-lang="en" lang="en">EN</button>
-        <button type="button" data-mx-lang="ru" lang="ru">RU</button>
-      </div><div class="mx-switch" role="group" aria-label="Theme / Тема">
-        <button type="button" data-mx-theme="light" aria-label="Light theme / Светлая тема"><svg width="18" height="18" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></svg></button>
-<button type="button" data-mx-theme="dark" aria-label="Dark theme / Тёмная тема"><svg width="18" height="18" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 14A9 9 0 0 1 10 3a9 9 0 1 0 11 11Z"/></svg></button>
-</div>
-    </div>
-        <button type="button" popovertarget="mx-apps" class="mx-menu" aria-label="MCTL menu / Меню MCTL"><svg width="22" height="22" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7h18M3 12h18M3 17h18"/></svg></button>
+        <button type="button" popovertarget="mx-apps" class="mx-menu" aria-label="MCTL menu"><svg width="22" height="22" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7h18M3 12h18M3 17h18"/></svg></button>
   </div>
 </header>
 <main class="page">
   <div class="top">
-    <strong><span class="l en">Job Feed</span><span class="l ru">Вакансии</span></strong>
+    <strong>Job Feed</strong>
     <div class="auth" id="auth" data-pending>
       <span id="who" class="who"></span>
-      <a class="btn primary" id="signin" href="/auth/login" hidden><span class="l en">Sign in with Google</span><span class="l ru">Войти через Google</span></a>
-      <a class="btn" id="devlogin" href="/auth/dev-login" hidden title="Local development only"><span class="l en">Dev sign-in</span><span class="l ru">Dev-вход</span></a>
-      <button class="btn" id="signout" type="button" hidden><span class="l en">Sign out</span><span class="l ru">Выйти</span></button>
+      <a class="btn primary" id="signin" href="/auth/login" hidden>Sign in with Google</a>
+      <a class="btn" id="devlogin" href="/auth/dev-login" hidden title="Local development only">Dev sign-in</a>
+      <button class="btn" id="signout" type="button" hidden>Sign out</button>
     </div>
   </div>
 
   <section class="hero">
-    <p class="eyebrow"><span class="l en">On the web · In ChatGPT and Claude</span><span class="l ru">На сайте · В ChatGPT и Claude</span></p>
-    <h1 class="hero-title"><span class="l en">IT jobs.<br><em>Matched to you.</em></span><span class="l ru">IT-вакансии.<br><em>По вашему профилю.</em></span></h1>
-    <p class="hero-sub"><span class="l en">See why each role fits and open it on getmatch.ru.</span><span class="l ru">Посмотрите, почему вам подходит вакансия, и откройте её на getmatch.ru.</span></p>
+    <p class="eyebrow">On the web · In ChatGPT and Claude</p>
+    <h1 class="hero-title">IT jobs.<br><em>Matched to you.</em></h1>
+    <p class="hero-sub">See why each role fits and open it on getmatch.ru.</p>
     <div class="hero-actions">
-      <a class="btn primary" href="#match" id="hero-try"><span class="l en">Try a sample profile</span><span class="l ru">Попробовать на примере</span></a>
-      <a class="btn" href="#match" id="hero-match"><span class="l en">Match my resume</span><span class="l ru">Подобрать под резюме</span></a>
-      <a class="btn" href="#connect" id="hero-connect"><span class="l en">Set up in ChatGPT or Claude</span><span class="l ru">Подключить к ChatGPT или Claude</span></a>
+      <a class="btn primary" href="#match" id="hero-try">Try a sample profile</a>
+      <a class="btn" href="#match" id="hero-match">Match my resume</a>
+      <a class="btn" href="#connect" id="hero-connect">Set up in ChatGPT or Claude</a>
     </div>
   </section>
 
   <figure class="demo" id="demo">
     <div class="walk" id="walk" aria-label="Live walkthrough: a sample profile ranked against the feed right now" aria-live="off">
-      <div class="walk-head"><span class="walk-dot" aria-hidden="true"></span><span class="walk-label"><span class="l en">Live · sample profile, ranked against the feed now</span><span class="l ru">Вживую · пример профиля, подобранный по ленте сейчас</span></span><span class="walk-host">Claude / ChatGPT / web</span></div>
+      <div class="walk-head"><span class="walk-dot" aria-hidden="true"></span><span class="walk-label">Live · sample profile, ranked against the feed now</span><span class="walk-host">Claude / ChatGPT / web</span></div>
     </div>
-    <figcaption><span class="l en">First, an edit by prompt: a real model run recorded by the server (a view never calls the model; if there is no recording yet, a labelled replay is shown), played over the vacancies in the feed now. Sign in below to run your own. Then one candidate, live feed: paste a profile, see which roles pass your conditions and which are close, open the role on getmatch.ru. The feed is a sample: only what the Telegram bot @g_jobbot sent to one chat, not the full getmatch.ru catalog.</span><span class="l ru">Сначала правка промптом: реальный запуск модели, записанный сервером (просмотр страницы модель не вызывает; пока записи нет, показан повтор с пометкой), на вакансиях из нынешней ленты. Свою правку можно сделать ниже после входа. Затем один кандидат и живая лента: вставить профиль, увидеть, какие роли проходят ваши условия, а какие близки, и открыть вакансию на getmatch.ru. Лента — это выборка: только то, что Telegram-бот @g_jobbot прислал в один чат, а не весь каталог getmatch.ru.</span></figcaption>
+    <figcaption>First, an edit by prompt: a real model run recorded by the server (a view never calls the model; if there is no recording yet, a labelled replay is shown), played over the vacancies in the feed now. Sign in below to run your own. Then one candidate, live feed: paste a profile, see which roles pass your conditions and which are close, open the role on getmatch.ru. The feed is a sample: only what the Telegram bot @g_jobbot sent to one chat, not the full getmatch.ru catalog.</figcaption>
   </figure>
 
   <div class="visit-banner" id="visit-banner" role="status" hidden>
     <span id="visit-text"></span>
-    <button class="btn" type="button" id="visit-close" aria-label="Close / Закрыть">×</button>
+    <button class="btn" type="button" id="visit-close" aria-label="Close">×</button>
   </div>
 
   <nav class="tabs" role="tablist" aria-label="Views">
-    <button class="tab" role="tab" id="tab-dash" aria-controls="panel-dash" aria-selected="true"><span class="l en">Dashboard</span><span class="l ru">Дашборд</span></button>
-    <button class="tab" role="tab" id="tab-how" aria-controls="panel-how" aria-selected="false"><span class="l en">How it works</span><span class="l ru">Как это устроено</span></button>
+    <button class="tab" role="tab" id="tab-dash" aria-controls="panel-dash" aria-selected="true">Dashboard</button>
+    <button class="tab" role="tab" id="tab-how" aria-controls="panel-how" aria-selected="false">How it works</button>
   </nav>
 
   <section class="panel" id="panel-dash" role="tabpanel" aria-labelledby="tab-dash">
     <div class="share-view" id="share-view" role="status" hidden>
-      <div class="share-state" id="share-loading"><span class="l en">Loading the shared layout…</span><span class="l ru">Загружаю раскладку по ссылке…</span></div>
+      <div class="share-state" id="share-loading">Loading the shared layout…</div>
       <div class="share-state" id="share-ok" hidden>
         <div class="share-text">
-          <b><span class="l en">A shared layout, read-only</span><span class="l ru">Раскладка по ссылке, только просмотр</span></b>
-          <span><span class="l en">Someone arranged this dashboard and shared the link. The vacancies are live; the layout stays as it was shared.</span><span class="l ru">Кто-то настроил этот дашборд и поделился ссылкой. Вакансии живые, раскладка остаётся такой, какой ей поделились.</span></span>
+          <b>A shared layout, read-only</b>
+          <span>Someone arranged this dashboard and shared the link. The vacancies are live; the layout stays as it was shared.</span>
           <span class="share-meta" id="share-meta"></span>
         </div>
         <div class="share-actions">
-          <button class="btn primary" type="button" id="share-copy" hidden><span class="l en">Make it mine</span><span class="l ru">Сделать своей</span></button>
-          <a class="btn primary" id="share-signin" href="/auth/login" hidden><span class="l en">Sign in to make it yours</span><span class="l ru">Войти, чтобы сделать своей</span></a>
-          <button class="btn" type="button" id="share-delete" hidden><span class="l en">Remove this link</span><span class="l ru">Удалить эту ссылку</span></button>
-          <a class="btn" href="/"><span class="l en">Open the dashboard</span><span class="l ru">Открыть дашборд</span></a>
+          <button class="btn primary" type="button" id="share-copy" hidden>Make it mine</button>
+          <a class="btn primary" id="share-signin" href="/auth/login" hidden>Sign in to make it yours</a>
+          <button class="btn" type="button" id="share-delete" hidden>Remove this link</button>
+          <a class="btn" href="/">Open the dashboard</a>
         </div>
       </div>
       <div class="share-state" id="share-absent" hidden>
-        <b><span class="l en">This shared layout does not exist or was removed.</span><span class="l ru">Такой раскладки по ссылке нет или её удалили.</span></b>
-        <span><span class="l en">The link may be mistyped, or its author removed it.</span><span class="l ru">Возможно, ссылка набрана с ошибкой или автор её удалил.</span></span>
-        <a class="btn primary" href="/"><span class="l en">Open the dashboard</span><span class="l ru">Открыть дашборд</span></a>
+        <b>This shared layout does not exist or was removed.</b>
+        <span>The link may be mistyped, or its author removed it.</span>
+        <a class="btn primary" href="/">Open the dashboard</a>
       </div>
       <div class="share-state err" id="share-error" hidden>
-        <b><span class="l en">This shared layout could not be loaded right now.</span><span class="l ru">Раскладку по ссылке сейчас не удалось загрузить.</span></b>
-        <span><span class="l en">The server could not read its stored links. This does not mean the link was removed; try again in a while.</span><span class="l ru">Сервер не смог прочитать сохранённые ссылки. Это не значит, что ссылку удалили: попробуйте чуть позже.</span></span>
-        <button class="btn" type="button" id="share-retry"><span class="l en">Try again</span><span class="l ru">Повторить</span></button>
+        <b>This shared layout could not be loaded right now.</b>
+        <span>The server could not read its stored links. This does not mean the link was removed; try again in a while.</span>
+        <button class="btn" type="button" id="share-retry">Try again</button>
       </div>
       <div class="prompt-note" id="share-note" role="status" aria-live="polite"></div>
     </div>
     <div class="editbar" id="editbar">
       <form class="prompt" id="prompt" autocomplete="off" hidden>
         <input id="prompt-input" maxlength="500" aria-label="Prompt or slash command" placeholder="Describe a change, e.g. make the salary chart bigger, or /filter stack:Go">
-        <button class="btn primary" id="prompt-send" type="submit"><span class="l en">Apply</span><span class="l ru">Применить</span></button>
+        <button class="btn primary" id="prompt-send" type="submit">Apply</button>
       </form>
       <div class="signin-cta" id="signin-cta">
-        <span class="l en">Try the commands below: no sign-in, they change only your view and the link in the address bar. Sign in to write your own prompts and keep a layout of your own.</span>
-        <span class="l ru">Попробуйте команды ниже: без входа они меняют только ваш вид и ссылку в адресной строке. Войдите, чтобы писать свои промпты и держать собственную раскладку.</span>
-        <a class="btn primary" id="cta-signin" href="/auth/login" hidden><span class="l en">Sign in to edit</span><span class="l ru">Войти, чтобы править</span></a>
-        <a class="btn primary" id="cta-devlogin" href="/auth/dev-login" hidden><span class="l en">Dev sign-in to edit</span><span class="l ru">Dev-вход для правки</span></a>
+        <span>Try the commands below: no sign-in, they change only your view and the link in the address bar. Sign in to write your own prompts and keep a layout of your own.</span>
+        <a class="btn primary" id="cta-signin" href="/auth/login" hidden>Sign in to edit</a>
+        <a class="btn primary" id="cta-devlogin" href="/auth/dev-login" hidden>Dev sign-in to edit</a>
       </div>
       <div class="examples" id="examples">
         <button type="button" data-text="/filter stack:Go">/filter stack:Go</button>
         <button type="button" data-text="/sort salary">/sort salary</button>
-        <button type="button" data-text="/theme dark" title="Dark dashboard only; the page theme is the switch in the header"><span class="l en">/theme dark (dashboard only)</span><span class="l ru">/theme dark (только дашборд)</span></button>
+        <button type="button" data-text="/theme dark" title="Dark dashboard only; the page theme follows the system">/theme dark (dashboard only)</button>
         <button type="button" data-text="/layout table">/layout table</button>
-        <button type="button" data-text="Show the stack as a tag cloud" data-text-ru="Покажи стек облаком тегов"><span class="l en">stack as a tag cloud</span><span class="l ru">стек облаком тегов</span></button>
-        <button type="button" data-text="Put the vacancy list first and show only jobs with relocation" data-text-ru="Поставь список вакансий первым и покажи только вакансии с релокацией"><span class="l en">list first + relocation</span><span class="l ru">список первым + релокация</span></button>
+        <button type="button" data-text="Show the stack as a tag cloud">stack as a tag cloud</button>
+        <button type="button" data-text="Put the vacancy list first and show only jobs with relocation">list first + relocation</button>
         <button type="button" data-text="/undo">/undo</button>
       </div>
       <div class="prompt-note" id="prompt-note" role="status" aria-live="polite"></div>
-      <ol class="run-log" id="run-log" aria-label="Edit history / История правок" hidden></ol>
+      <ol class="run-log" id="run-log" aria-label="Edit history" hidden></ol>
       <div class="sr-only" id="run-status" role="status"></div>
       <div class="share-bar" id="share-bar" hidden>
         <div class="share-text">
-          <b><span class="l en">Share this layout</span><span class="l ru">Поделиться раскладкой</span></b>
-          <span><span class="l en">Get a read-only link to the dashboard exactly as it is arranged now. Anyone with the link sees it over the live feed, no sign-in needed. Later edits do not change the link.</span><span class="l ru">Ссылка только для просмотра на дашборд ровно в нынешней раскладке. Любой, у кого она есть, увидит его на живой ленте без входа. Дальнейшие правки ссылку не меняют.</span></span>
+          <b>Share this layout</b>
+          <span>Get a read-only link to the dashboard exactly as it is arranged now. Anyone with the link sees it over the live feed, no sign-in needed. Later edits do not change the link.</span>
           <span class="share-meta" id="share-persist"></span>
         </div>
         <div class="share-actions">
-          <button class="btn primary" type="button" id="share-create"><span class="l en">Create a share link</span><span class="l ru">Создать ссылку</span></button>
+          <button class="btn primary" type="button" id="share-create">Create a share link</button>
         </div>
         <div class="share-result" id="share-result" hidden>
           <code id="share-link"></code>
-          <button class="btn" type="button" id="share-link-copy"><span class="l en">Copy link</span><span class="l ru">Скопировать ссылку</span></button>
+          <button class="btn" type="button" id="share-link-copy">Copy link</button>
         </div>
         <details class="share-mine" id="share-mine">
-          <summary><span class="l en">Your shared links</span><span class="l ru">Ваши ссылки</span></summary>
+          <summary>Your shared links</summary>
           <div class="prompt-note" id="share-mine-note" role="status" aria-live="polite"></div>
           <ul class="share-list" id="share-list"></ul>
         </details>
       </div>
       <div class="admin-bar" id="admin-bar" hidden>
         <div class="admin-text">
-          <b><span class="l en">Owner controls</span><span class="l ru">Управление для владельца</span></b>
-          <span><span class="l en">Visitors who are not signed in see the published layout. Arrange the dashboard above, then publish it.</span><span class="l ru">Посетители без входа видят опубликованную раскладку. Настройте дашборд выше и опубликуйте его.</span></span>
+          <b>Owner controls</b>
+          <span>Visitors who are not signed in see the published layout. Arrange the dashboard above, then publish it.</span>
           <span class="admin-status" id="admin-status"></span>
         </div>
         <div class="admin-actions">
-          <button class="btn primary" type="button" id="admin-share"><span class="l en">Publish my layout for everyone</span><span class="l ru">Опубликовать мою раскладку для всех</span></button>
-          <button class="btn" type="button" id="admin-unshare"><span class="l en">Restore the default for everyone</span><span class="l ru">Вернуть всем стандартную</span></button>
+          <button class="btn primary" type="button" id="admin-share">Publish my layout for everyone</button>
+          <button class="btn" type="button" id="admin-unshare">Restore the default for everyone</button>
         </div>
       </div>
     </div>
 
     <div class="gm-root" id="surface" aria-live="off">
-      <noscript><p class="l en">The dashboard needs JavaScript. The MCP endpoint and catalog work without it.</p><p class="l ru">Дашборду нужен JavaScript. MCP-эндпоинт и каталог работают и без него.</p></noscript>
+      <noscript><p>The dashboard needs JavaScript. The MCP endpoint and catalog work without it.</p></noscript>
     </div>
 
     <details class="box match" id="match">
-      <summary><span class="l en">Match a resume to these vacancies</span><span class="l ru">Подобрать вакансии под резюме</span></summary>
+      <summary>Match a resume to these vacancies</summary>
       <form id="match-form" autocomplete="off">
-        <textarea id="match-input" maxlength="8000" rows="4" aria-label="Resume or skills"></textarea>
+        <textarea id="match-input" maxlength="8000" rows="4" aria-label="Resume or skills" placeholder="Paste a resume, or just: Go, Kubernetes, Kafka, 7 years, relocation, from 6000 EUR, English B2"></textarea>
         <div class="match-actions">
-          <button class="btn primary" type="submit"><span class="l en">Rank vacancies</span><span class="l ru">Ранжировать вакансии</span></button>
-          <button class="btn" type="button" id="match-sample"><span class="l en">Try a sample profile</span><span class="l ru">Пример профиля</span></button>
-          <span class="match-privacy"><span class="l en">Ranked on this server by explainable rules: the text never reaches an LLM and is not stored or logged.</span><span class="l ru">Ранжируется на этом сервере по объяснимым правилам: текст не уходит в LLM, не сохраняется и не логируется.</span></span>
+          <button class="btn primary" type="submit">Rank vacancies</button>
+          <button class="btn" type="button" id="match-sample">Try a sample profile</button>
+          <span class="match-privacy">Ranked on this server by explainable rules: the text never reaches an LLM and is not stored or logged.</span>
         </div>
-        <label class="match-remember"><input type="checkbox" id="match-remember"> <span class="l en">Remember it on this device, to show what is new for me next time</span><span class="l ru">Запомнить на этом устройстве, чтобы в следующий раз показать новое под меня</span></label>
-        <button class="linkbtn" type="button" id="forget-me" hidden><span class="l en">Forget me on this device</span><span class="l ru">Забыть меня на этом устройстве</span></button>
+        <label class="match-remember"><input type="checkbox" id="match-remember"> Remember it on this device, to show what is new for me next time</label>
+        <button class="linkbtn" type="button" id="forget-me" hidden>Forget me on this device</button>
       </form>
       <div class="prompt-note" id="match-note" role="status" aria-live="polite"></div>
       <div class="bench" id="bench" hidden></div>
@@ -196,84 +186,82 @@
     </details>
 
     <section class="connect" id="connect" aria-labelledby="connect-title">
-      <p class="eyebrow"><span class="l en">In your chat</span><span class="l ru">В вашем чате</span></p>
-      <h2 class="section-title" id="connect-title"><span class="l en">The same dashboard inside ChatGPT or Claude</span><span class="l ru">Этот же дашборд — в ChatGPT или Claude</span></h2>
-      <div class="copy"><code id="mcp-url">https://gm.mctl.ai/mcp</code><button class="btn" id="copy-mcp" type="button"><span class="l en">Copy URL</span><span class="l ru">Скопировать URL</span></button></div>
+      <p class="eyebrow">In your chat</p>
+      <h2 class="section-title" id="connect-title">The same dashboard inside ChatGPT or Claude</h2>
+      <div class="copy"><code id="mcp-url">https://gm.mctl.ai/mcp</code><button class="btn" id="copy-mcp" type="button">Copy URL</button></div>
       <div class="connect-clients">
         <div class="box">
           <h3>Claude</h3>
           <ol class="steps">
-            <li><span class="l en">Settings → Connectors → Add custom connector.</span><span class="l ru">Settings → Connectors → Add custom connector.</span></li>
-            <li><span class="l en">Paste the URL. Leave the OAuth fields under Advanced settings empty: no sign-in is needed.</span><span class="l ru">Вставьте URL. Поля OAuth в Advanced settings оставьте пустыми: вход не нужен.</span></li>
-            <li><span class="l en">In a chat, turn the connector on and ask: “Show the IT job feed dashboard”.</span><span class="l ru">В чате включите коннектор и попросите: «Покажи дашборд IT-вакансий».</span></li>
+            <li>Settings → Connectors → Add custom connector.</li>
+            <li>Paste the URL. Leave the OAuth fields under Advanced settings empty: no sign-in is needed.</li>
+            <li>In a chat, turn the connector on and ask: “Show the IT job feed dashboard”.</li>
           </ol>
         </div>
         <div class="box">
           <h3>ChatGPT</h3>
           <ol class="steps">
-            <li><span class="l en">Create a custom app (connector) with this URL. Custom apps need developer mode, which depends on your plan; in a workspace an admin may have to allow them.</span><span class="l ru">Создайте своё приложение (коннектор) с этим URL. Для своих приложений нужен режим разработчика, он зависит от тарифа; в рабочем пространстве их может понадобиться разрешить администратору.</span></li>
-            <li class="connect-auth"><span class="l en">Authentication: <b>No authentication</b>. The default “OAuth or no authentication” and “OAuth” do not connect: the server has no OAuth.</span><span class="l ru">Authentication: <b>No authentication</b>. С вариантом по умолчанию «OAuth or no authentication» и с «OAuth» подключение не работает: OAuth у сервера нет.</span></li>
-            <li><span class="l en">Ask: “Show the IT job feed dashboard”.</span><span class="l ru">Попросите: «Покажи дашборд IT-вакансий».</span></li>
+            <li>Create a custom app (connector) with this URL. Custom apps need developer mode, which depends on your plan; in a workspace an admin may have to allow them.</li>
+            <li class="connect-auth"><span>Authentication: <b>No authentication</b>. The default “OAuth or no authentication” and “OAuth” do not connect: the server has no OAuth.</span></li>
+            <li>Ask: “Show the IT job feed dashboard”.</li>
           </ol>
         </div>
       </div>
-      <p class="connect-note"><span class="l en">The chat renders it as an MCP App, and the chat model edits it when you ask, e.g. “group salaries by currency”.</span><span class="l ru">Чат отрисует его как MCP App, а править его будет сама модель чата по вашей просьбе, например «сгруппируй зарплаты по валютам».</span>
-        <a class="preview-link" href="#preview" id="preview-link"><span class="l en">See how it looks there →</span><span class="l ru">Как это выглядит там →</span></a></p>
+      <p class="connect-note">The chat renders it as an MCP App, and the chat model edits it when you ask, e.g. “group salaries by currency”.
+        <a class="preview-link" href="#preview" id="preview-link">See how it looks there →</a></p>
     </section>
   </section>
 
   <section class="panel" id="panel-how" role="tabpanel" aria-labelledby="tab-how" hidden>
-    <p class="lead"><span class="l en">The public vacancy feed of the @g_jobbot Telegram bot, read live through an MCP connector and turned from a chat into a dashboard. The layout is an A2UI v1.0 description, reshaped with a prompt or a slash command.</span><span class="l ru">Публичная лента вакансий Telegram-бота @g_jobbot читается вживую через MCP-коннектор и превращается из чата в дашборд. Раскладка описана в A2UI v1.0 и перестраивается промптом или слэш-командой.</span></p>
-    <h2><span class="l en">One UI description, rendered on the web and inside chat clients</span><span class="l ru">Одно описание UI: на сайте и внутри чат-клиентов</span></h2>
+    <p class="lead">The public vacancy feed of the @g_jobbot Telegram bot, read live through an MCP connector and turned from a chat into a dashboard. The layout is an A2UI v1.0 description, reshaped with a prompt or a slash command.</p>
+    <h2>One UI description, rendered on the web and inside chat clients</h2>
     <div class="flow">
-      <div class="node"><b>Telegram</b><span class="l en">@g_jobbot posts</span><span class="l ru">посты @g_jobbot</span></div>
-      <div class="node"><b>tg.mctl.ai/mcp</b><span class="l en">read-only worker token, one allowlisted peer</span><span class="l ru">read-only токен воркера, один разрешённый чат</span></div>
-      <div class="node hl"><b>jobfeed server</b><span class="l en">parses vacancies, drops every other post's text, keeps the A2UI surface</span><span class="l ru">разбирает вакансии, выбрасывает текст остальных постов, хранит A2UI-поверхность</span></div>
-      <div class="node"><b>A2UI v1.0</b><span class="l en">createSurface / updateComponents / updateDataModel over SSE</span><span class="l ru">createSurface / updateComponents / updateDataModel по SSE</span></div>
-      <div class="node"><b><span class="l en">Renderers</span><span class="l ru">Рендереры</span></b><span class="l en">this page, and the MCP App view in Claude or ChatGPT</span><span class="l ru">эта страница и MCP App-view в Claude или ChatGPT</span></div>
+      <div class="node"><b>Telegram</b>@g_jobbot posts</div>
+      <div class="node"><b>tg.mctl.ai/mcp</b>read-only worker token, one allowlisted peer</div>
+      <div class="node hl"><b>jobfeed server</b>parses vacancies, drops every other post's text, keeps the A2UI surface</div>
+      <div class="node"><b>A2UI v1.0</b>createSurface / updateComponents / updateDataModel over SSE</div>
+      <div class="node"><b>Renderers</b>this page, and the MCP App view in Claude or ChatGPT</div>
     </div>
     <div class="cols">
       <div class="box">
-        <h3><span class="l en">Editing by prompt</span><span class="l ru">Правка промптом</span></h3>
-        <p><span class="l en">Slash commands are parsed in code, with no model involved. Free text goes to an LLM (gpt-oss-120b on Nebius Token Factory) with one tool, <code>apply_surface</code>, whose input is the whole new surface. The model sees the catalog, the data-model schema and your current layout, never a word of the Telegram feed, so posts cannot instruct it. Every result is validated against the catalog before anyone sees it. On this site a free-text edit runs over AG-UI (<code>/agui</code>), so the page shows the step in progress.</span><span class="l ru">Слэш-команды разбирает код, модель в этом не участвует. Свободный текст уходит в LLM (gpt-oss-120b на Nebius Token Factory) с одним инструментом <code>apply_surface</code>, вход которого — вся новая поверхность. Модель видит каталог, схему модели данных и вашу текущую раскладку, но ни слова из ленты Telegram, поэтому посты не могут ей ничего приказать. Каждый результат проверяется по каталогу, прежде чем его кто-то увидит. На этом сайте правка свободным текстом идёт по AG-UI (<code>/agui</code>), поэтому страница показывает текущий шаг.</span></p>
+        <h3>Editing by prompt</h3>
+        <p>Slash commands are parsed in code, with no model involved. Free text goes to an LLM (gpt-oss-120b on Nebius Token Factory) with one tool, <code>apply_surface</code>, whose input is the whole new surface. The model sees the catalog, the data-model schema and your current layout, never a word of the Telegram feed, so posts cannot instruct it. Every result is validated against the catalog before anyone sees it. On this site a free-text edit runs over AG-UI (<code>/agui</code>), so the page shows the step in progress.</p>
       </div>
       <div class="box">
-        <h3><span class="l en">Inside a chat</span><span class="l ru">Внутри чата</span></h3>
-        <p><span class="l en">In Claude or ChatGPT the host model is the editor: it reads the catalog from <code>jobfeed_edit_dashboard</code>'s description and sends a command or a surface. No API key on our side, no sign-in. The view polls <code>jobfeed_feed_dashboard</code> with <code>since_version</code> to pick up those edits.</span><span class="l ru">В Claude или ChatGPT редактор — модель хоста: она читает каталог из описания <code>jobfeed_edit_dashboard</code> и присылает команду или поверхность. Ни нашего API-ключа, ни входа. View опрашивает <code>jobfeed_feed_dashboard</code> с <code>since_version</code> и подхватывает эти правки.</span></p>
+        <h3>Inside a chat</h3>
+        <p>In Claude or ChatGPT the host model is the editor: it reads the catalog from <code>jobfeed_edit_dashboard</code>'s description and sends a command or a surface. No API key on our side, no sign-in. The view polls <code>jobfeed_feed_dashboard</code> with <code>since_version</code> to pick up those edits.</p>
       </div>
       <div class="box">
-        <h3><span class="l en">Honest about missing data</span><span class="l ru">Честно о пропусках</span></h3>
-        <p><span class="l en">If the feed cannot be read, the dashboard says so and shows dashes, not zeros. A failed refresh keeps the last good data and labels it stale. Not knowing is not the same as nothing there.</span><span class="l ru">Если ленту прочитать не удалось, дашборд так и пишет и показывает прочерки, а не нули. После неудачного обновления остаются последние хорошие данные с пометкой «устарели». «Не знаем» не значит «ничего нет».</span></p>
+        <h3>Honest about missing data</h3>
+        <p>If the feed cannot be read, the dashboard says so and shows dashes, not zeros. A failed refresh keeps the last good data and labels it stale. Not knowing is not the same as nothing there.</p>
       </div>
     </div>
-    <h3 id="preview"><span class="l en">Preview: the MCP App as a chat client renders it</span><span class="l ru">Превью: MCP App так, как его отрисует чат-клиент</span></h3>
-    <p class="lead"><span class="l en">This page plays the chat host: it loads the <code>ui://mctl-jobfeed/dashboard-&lt;hash&gt;.html</code> view into a sandboxed iframe over the MCP Apps protocol, exactly as Claude or ChatGPT would after you add the connector. It is the same dashboard as on the first tab, so it is folded away; open it to compare. Edits made on the Dashboard tab show up here too.</span><span class="l ru">Здесь страница играет роль чат-хоста: загружает view <code>ui://mctl-jobfeed/dashboard-&lt;hash&gt;.html</code> в изолированный iframe по протоколу MCP Apps — ровно так, как это сделают Claude или ChatGPT после подключения коннектора. Это тот же дашборд, что на первой вкладке, поэтому он свёрнут: раскройте, чтобы сравнить. Правки со вкладки «Дашборд» видны и здесь.</span></p>
+    <h3 id="preview">Preview: the MCP App as a chat client renders it</h3>
+    <p class="lead">This page plays the chat host: it loads the <code>ui://mctl-jobfeed/dashboard-&lt;hash&gt;.html</code> view into a sandboxed iframe over the MCP Apps protocol, exactly as Claude or ChatGPT would after you add the connector. It is the same dashboard as on the first tab, so it is folded away; open it to compare. Edits made on the Dashboard tab show up here too.</p>
     <details class="preview-box" id="preview-box">
-    <summary><span class="l en">Show the live preview (a second copy of the dashboard, rendered the way a chat client does)</span><span class="l ru">Показать живое превью (вторая копия дашборда, отрисованная так, как это делает чат-клиент)</span></summary>
+    <summary>Show the live preview (a second copy of the dashboard, rendered the way a chat client does)</summary>
     <div id="mcp-mode">
-      <div class="shim-bar"><span class="l en">Host shim · MCP Apps 2026-01-26</span><span class="l ru">Хост-шим · MCP Apps 2026-01-26</span><span id="shim-note"></span></div>
+      <div class="shim-bar">Host shim · MCP Apps 2026-01-26<span id="shim-note"></span></div>
       <div id="shim"></div>
-      <details><summary><span class="l en">JSON-RPC between host and view</span><span class="l ru">JSON-RPC между хостом и view</span></summary><div class="log" id="shim-log"></div></details>
+      <details><summary>JSON-RPC between host and view</summary><div class="log" id="shim-log"></div></details>
     </div>
     </details>
 
-    <h3><span class="l en">Live A2UI messages</span><span class="l ru">A2UI-сообщения вживую</span></h3>
-    <p class="lead"><span class="l en">The last messages this page received, newest first. Catalog: </span><span class="l ru">Последние сообщения, полученные этой страницей, новые сверху. Каталог: </span><a href="/a2ui/v1/catalog.json"><code>/a2ui/v1/catalog.json</code></a></p>
-    <div class="inspector-wrap"><button class="btn copy-json" id="copy-json" type="button"><span class="l en">Copy</span><span class="l ru">Копировать</span></button><div class="inspector" id="inspector">—</div></div>
+    <h3>Live A2UI messages</h3>
+    <p class="lead">The last messages this page received, newest first. Catalog: <a href="/a2ui/v1/catalog.json"><code>/a2ui/v1/catalog.json</code></a></p>
+    <div class="inspector-wrap"><button class="btn copy-json" id="copy-json" type="button">Copy</button><div class="inspector" id="inspector">—</div></div>
   </section>
 
   <div class="job-note">
-    <button id="auto-theme" class="btn" type="button"><span class="l en">Use system theme</span><span class="l ru">Тема системы</span></button>
-    <p>
-    <span class="l en">Concept demo by MCTL. It reads the public vacancy feed of the @g_jobbot Telegram bot (getmatch). Not affiliated with, endorsed or sponsored by getmatch; getmatch is a trademark of its owner. Only the facts of each vacancy are shown (title, company, salary, place, format, stack, English, dates); the posted description is not stored or shown: open the role on getmatch.ru or in the bot to read it. The text of every other post in the feed is dropped. Salaries in euros use fixed approximate exchange rates.</span>
-    <span class="l ru">Концепт-демо от MCTL. Читает публичную ленту вакансий Telegram-бота @g_jobbot (getmatch). Не связано с getmatch, не одобрено и не спонсируется им; getmatch — товарный знак его владельца. Показываются только факты о вакансии (название, компания, зарплата, место, формат, стек, английский, даты); описание из поста не хранится и не показывается — читайте его на getmatch.ru или в боте. Текст остальных постов ленты отбрасывается. Зарплаты в евро пересчитаны по фиксированным примерным курсам.</span>
-    </p>
+    <p>Concept demo by MCTL. Not affiliated with or endorsed by getmatch, a trademark of its owner.</p>
+    <details>
+      <summary>About the data</summary>
+      <p>It reads the public vacancy feed of the @g_jobbot Telegram bot. Only the facts of each vacancy are shown: title, company, salary, place, format, stack, English and dates. Posted descriptions are not stored or shown: open the role on getmatch.ru or in the bot to read it. The text of every other post is dropped. Euro salaries use fixed approximate exchange rates.</p>
+    </details>
   </div>
 </main>
 <footer class="mx-foot">
-  <small>© 2026 MCTL</small>
   <nav aria-label="MCTL footer">
-    <a href="https://docs.mctl.ai/">Docs</a>
     <a href="https://github.com/mctlhq">GitHub</a>
     <a href="https://mctl.ai/contact/">Contact</a>
     <a href="https://mctl.ai/privacy/">Privacy</a>
