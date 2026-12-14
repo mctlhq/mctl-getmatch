@@ -814,10 +814,10 @@
     const now = Date.now();
     const fresh = f.vacancies.filter((v) => Date.parse(v.date) > prevVisit && GmA2UI.freshness(v, now) !== "archive");
     const day = new Date(prevVisit).toLocaleDateString("en-GB", { day: "numeric", month: "short" });
+    // Zero says nothing: a kept snapshot may be older than that visit.
+    if (!fresh.length) return;
     // A count only: the banner never says whether a role fits the saved profile.
-    $("visit-text").textContent = fresh.length
-      ? `Since your last visit on ${day}: ${fresh.length} new ${fresh.length === 1 ? "vacancy" : "vacancies"}, marked in the list.`
-      : `Nothing new since your last visit on ${day}.`;
+    $("visit-text").textContent = `Since your last visit on ${day}: ${fresh.length} new ${fresh.length === 1 ? "vacancy" : "vacancies"}, marked in the list.`;
     $("visit-banner").hidden = false;
   }
   $("visit-close").addEventListener("click", () => { $("visit-banner").hidden = true; });

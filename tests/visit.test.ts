@@ -39,15 +39,16 @@ async function visit(vacancies: object[], held?: Promise<void>) {
 }
 
 test("the last-visit banner only counts new vacancies and ranks nothing", async () => {
-  for (const [vacancies, text] of [
-    [[role(1), role(2)], /^Since your last visit on .+: 2 new vacancies, marked in the list\.$/],
-    [[], /^Nothing new since your last visit on [^.]+\.$/],
-  ] as const) {
-    const { byId, asked } = await visit([...vacancies]);
-    assert.match(byId["visit-text"]!.textContent, text);
-    assert.equal(byId["visit-banner"]!.hidden, false);
-    assert.ok(!asked.includes("/api/match"));
-  }
+  const { byId, asked } = await visit([role(1), role(2)]);
+  assert.match(byId["visit-text"]!.textContent, /^Since your last visit on .+: 2 new vacancies, marked in the list\.$/);
+  assert.equal(byId["visit-banner"]!.hidden, false);
+  assert.ok(!asked.includes("/api/match"));
+});
+
+test("with no new vacancy the banner stays away", async () => {
+  const { byId } = await visit([]);
+  assert.equal(byId["visit-text"], undefined);
+  assert.equal(byId["visit-banner"], undefined);
 });
 
 test("Forget me while the match form is ranking brings nothing back", async () => {
