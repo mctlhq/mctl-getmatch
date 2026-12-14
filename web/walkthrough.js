@@ -226,11 +226,18 @@
   }
   function setHead(data) {
     const h = headState(data);
-    if (h.live) return;
+    // Nothing claims "live" until a read of the feed has said so.
+    if (h.live) {
+      box.classList.remove("pending");
+      box.setAttribute("aria-label", "Live walkthrough: a sample profile ranked against the feed right now");
+      matchLabel = [el("span", null, [span("Live · sample profile, ranked against the feed now")])];
+      if (label) label.replaceChildren(...matchLabel);
+      return;
+    }
     staleLabel = [el("span", null, [span(h.text)])];
     // Shown at once: with nothing to play, no scene would ever replace the live label.
     if (label) label.replaceChildren(...staleLabel);
-    box.setAttribute("aria-label", "Walkthrough over a feed snapshot; the latest refresh failed");
+    box.setAttribute("aria-label", data && data.feed ? "Walkthrough over a feed snapshot; the latest refresh failed" : "Walkthrough; the feed could not be read");
     box.classList.add("stale");
   }
   /** The vacancies in the feed now, from the page's own stream (app.js); null = not read. */

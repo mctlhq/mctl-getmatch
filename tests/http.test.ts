@@ -89,6 +89,8 @@ test("the public page is English only and keeps the disclaimer short", async () 
     const script = await res.text();
     assert.doesNotMatch(script, /\p{Script=Cyrillic}|gm-lang|data-mx-lang|ru-RU/u, name);
   }
+  // The static page must not claim a live feed before any read succeeds.
+  assert.doesNotMatch(html, /Live ·|Live walkthrough/);
   const note = /<div class="job-note">([\s\S]*?)<\/div>/.exec(html)?.[1] ?? "";
   assert.match(note, /<p>Concept demo by MCTL\. Not affiliated with or endorsed by getmatch, a trademark of its owner\.<\/p>\s*<details>\s*<summary>About the data<\/summary>/);
 });
