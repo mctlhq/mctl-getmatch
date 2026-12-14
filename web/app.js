@@ -62,7 +62,7 @@
       try {
         const { res, body } = await postEdit({ input: cmd });
         note(res.ok ? body.message || "OK" : body.error || "HTTP " + res.status, !res.ok);
-      } catch (_) { note("Network error; nothing changed.", true); }
+      } catch (_) { note("Network error: the result is unknown, reload to check.", true); }
     },
   });
 

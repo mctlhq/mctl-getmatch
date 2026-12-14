@@ -9,7 +9,8 @@
   /** What the header may claim. A kept snapshot after a failed refresh is not "live". */
   function headState(data) {
     const feed = data && data.feed;
-    if (!feed || feed.status === "ok") return { live: true };
+    if (feed && feed.status === "ok") return { live: true };
+    if (!feed) return { live: false, text: "Feed status unknown · the latest read failed" };
     const at = feed.fetchedAt ? String(feed.fetchedAt).slice(0, 10) : null;
     return { live: false, text: at ? "Feed as of " + at + " · the latest refresh failed" : "Feed snapshot · the latest refresh failed" };
   }
@@ -227,6 +228,8 @@
     const h = headState(data);
     if (h.live) return;
     staleLabel = [el("span", null, [span(h.text)])];
+    // Shown at once: with nothing to play, no scene would ever replace the live label.
+    if (label) label.replaceChildren(...staleLabel);
     box.setAttribute("aria-label", "Walkthrough over a feed snapshot; the latest refresh failed");
     box.classList.add("stale");
   }
@@ -253,7 +256,7 @@
   }
 
   Promise.all([readMatch(), readVacancies(), readDemo()]).then(([data, vacancies, record]) => {
-    if (data) setHead(data);
+    setHead(data);
     if (vacancies) {
       const plan = editPlan(record);
       if (plan.real) {

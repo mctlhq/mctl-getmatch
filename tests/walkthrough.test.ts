@@ -16,6 +16,8 @@ test("the walkthrough calls a kept snapshot stale, never live", () => {
   const s = headState({ feed: { status: "stale", fetchedAt: "2026-11-28T10:00:00Z" } });
   assert.equal(s.live, false);
   assert.match(s.text, /as of 2026-11-28/);
+  // A failed match request is not a feed that was read.
+  for (const unread of [null, {}]) assert.equal(headState(unread).live, false);
 });
 
 test("an empty answer says whether the feed was read", () => {

@@ -84,7 +84,9 @@ test("the public page is English only and keeps the disclaimer short", async () 
   assert.doesNotMatch(html, /\p{Script=Cyrillic}/u);
   assert.doesNotMatch(html, /data-mx-lang|class="l (en|ru)"|data-text-ru/);
   for (const name of ["app.js", "walkthrough.js", "runlog.js"]) {
-    const script = await (await fetch(`${base}/static/${name}`)).text();
+    const res = await fetch(`${base}/static/${name}`);
+    assert.equal(res.status, 200, name);
+    const script = await res.text();
     assert.doesNotMatch(script, /\p{Script=Cyrillic}|gm-lang|data-mx-lang|ru-RU/u, name);
   }
   const note = /<div class="job-note">([\s\S]*?)<\/div>/.exec(html)?.[1] ?? "";
