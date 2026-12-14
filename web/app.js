@@ -2,41 +2,6 @@
 (function () {
   "use strict";
   const $ = (id) => document.getElementById(id);
-  // /api/match returns this many roles at most.
-  const MATCH_LIMIT = 10;
-  /**
-   * The "since your last visit" text. `fresh` (new, current and still listed), `gone` (how many
-   * more were posted but no longer are) and `status` come from the page's stream; `match` is the
-   * /api/match answer for the saved profile (null = none). `match.openIds` names the roles that
-   * read ranked over: any other role is "not ranked", never "does not fit".
-   */
-  function visitText({ day, fresh, gone, status, match }) {
-    const stale = status !== "ok";
-    if (!fresh.length) {
-      if (stale) return `The latest feed refresh failed, so it is not known whether anything is new since your last visit on ${day}.`;
-      return gone
-        ? `Nothing posted since your last visit on ${day} is still current: it is closed, past its deadline or older than 30 days.`
-        : `Nothing new since your last visit on ${day}.`;
-    }
-    const parts = [`Since your last visit on ${day}: ${fresh.length} new ${fresh.length === 1 ? "vacancy" : "vacancies"}, marked in the list.`];
-    if (stale) parts.push("The latest feed refresh failed, so there may be more.");
-    if (!match) return parts.join(" ");
-    const ids = new Set(fresh.map((v) => v.id));
-    const good = match.matches.filter((m) => ids.has(m.id) && m.score >= 70);
-    const open = new Set(match.openIds || []);
-    // A post with no stack is never ranked, nor is a role that read did not have as open.
-    const noStack = fresh.filter((v) => !(v.stack && v.stack.length)).length;
-    const unranked = fresh.filter((v) => !(v.stack && v.stack.length && open.has(v.id))).length;
-    const last = match.matches[match.matches.length - 1];
-    if (good.length) parts.push(`${good.length} of them fit your saved profile (score 70+): ${good.map((m) => m.title).join(", ")}.`);
-    else if (noStack === fresh.length) parts.push("None states a stack, so they were not ranked against your saved profile.");
-    else if (unranked === fresh.length) parts.push("Whether any of them fits your saved profile is not known: the ranking did not cover them.");
-    else if (match.matches.length >= MATCH_LIMIT && last.score >= 70) parts.push(`None of them is among the top ${MATCH_LIMIT} matches for your saved profile.`);
-    else if (unranked) parts.push(`None of the ranked ones fits your saved profile at 70+; ${unranked}${unranked === noStack ? " state no stack and" : ""} were not ranked.`);
-    else parts.push("None of them fits your saved profile at 70+.");
-    return parts.join(" ");
-  }
-  window.GmApp = { _test: { visitText } };
   function focusDirectoryTrigger() {
     var buttons = document.querySelectorAll('[popovertarget="mx-apps"]');
     Array.from(buttons).find(function (button) { return button.getClientRects().length; })?.focus();
@@ -642,10 +607,7 @@
   function showRole(id) {
     const card = renderer.reveal(id);
     if (!card) {
-      // Only a role the dashboard has loaded can be said to be hidden by it.
-      matchNote(feedNow().vacancies.some((v) => v.id === id)
-        ? "This role is not in the list above right now: a filter or the layout hides it. Clear the filters, or open it in the bot."
-        : "The list above has not loaded this role. Reload the page, or open it in the bot.");
+      matchNote("This role is not in the list above right now: a filter or the layout hides it. Clear the filters, or open it in the bot.");
       return;
     }
     card.classList.add("gm-reveal");
@@ -758,10 +720,10 @@
     const s = renderer.state().values().next().value;
     const d = (s && s.data) || {};
     const status = d.feed && d.feed.status;
-    return { vacancies: Array.isArray(d.vacancies) ? d.vacancies : [], fx: d.fx || {}, status, fetchedAt: d.feed && d.feed.fetchedAt, known: status === "ok" || status === "stale" };
+    return { vacancies: Array.isArray(d.vacancies) ? d.vacancies : [], fx: d.fx || {}, known: status === "ok" || status === "stale" };
   }
   let lastProfile = null;
-  // Bumped by "Forget me": an answer asked for before it brings nothing back.
+  // Bumped by "Forget me": a match asked for before it brings nothing back.
   let forgotten = 0;
   function renderBench() {
     const box = $("bench");
@@ -773,8 +735,7 @@
     const now = Date.now();
     const b = GmA2UI.benchmark(f.vacancies.filter((v) => GmA2UI.inMarket(v, now)), p.salaryEur, p.skills || [], f.fx, 10);
     box.replaceChildren();
-    const older = f.status === "stale" ? " From an older feed snapshot: the latest refresh failed." : "";
-    if (!b.n) { box.textContent = "No vacancy in the last 12 months states a salary, so there is nothing to compare with." + older; box.hidden = false; return; }
+    if (!b.n) { box.textContent = "No vacancy in the last 12 months states a salary, so there is nothing to compare with."; box.hidden = false; return; }
     const eur = "€" + Math.round(p.salaryEur).toLocaleString("en-GB");
     const scope = b.scope === "skills"
       ? `${b.n} vacancies with your skills`
@@ -787,7 +748,7 @@
     sub.className = "bench-sub";
     const cur = b.currencies.filter((c) => c.n >= 3).map((c) => `${c.currency}: ${c.wouldPay} of ${c.n} would pay it`);
     sub.textContent = (cur.length ? cur.join(" · ") + ". " : "") +
-      "Posted ranges, not what people earn; currencies converted at fixed demo rates. The dashed line on the salary chart marks you." + older;
+      "Posted ranges, not what people earn; currencies converted at fixed demo rates. The dashed line on the salary chart marks you.";
     box.append(head, line, sub);
     box.hidden = false;
   }
@@ -835,73 +796,37 @@
     $("match-input").value = "";
     lastProfile = null;
     forgotten++;
-    prevVisit = null; // the feed may not be in yet: no banner for a forgotten visit
     renderer.setPersonal({ since: null, expectEUR: null });
     renderBench();
-    visit = null;
     $("visit-banner").hidden = true;
     updateForget();
     matchNote("Forgotten: nothing about you is kept on this device now.");
   });
 
   // ---- "since your last visit" --------------------------------------------------------
-  // Shown once per tab session, when the feed is in and there was an earlier visit. While it
-  // is up it follows the stream, so it never says more than the latest feed state does.
+  // Shown once per tab session, when the feed is in and there was an earlier visit.
   let visitShown = false;
-  let visit = null; // {match}: the ranking read for the banner; null = no banner
-  function paintVisit() {
-    if (!visit) return;
-    const f = feedNow();
-    $("visit-banner").hidden = !f.known;
-    if (!f.known) return;
-    const now = Date.now();
-    const posted = f.vacancies.filter((v) => Date.parse(v.date) > prevVisit);
-    // A role archived on getmatch.ru is left out of the list and of the ranking.
-    const fresh = posted.filter((v) => v.listing !== "closed" && GmA2UI.freshness(v, now) !== "archive");
-    const day = new Date(prevVisit).toLocaleDateString("en-GB", { day: "numeric", month: "short" });
-    const text = visitText({ day, fresh, gone: posted.length - fresh.length, status: f.status, match: visit.match });
-    if ($("visit-text").textContent !== text) $("visit-text").textContent = text;
-  }
-  async function showSinceVisit() {
+  function showSinceVisit() {
     if (visitShown || !prevVisit) return;
     const f = feedNow();
     if (!f.known) return;
     visitShown = true;
-    const profile = store.get("profile");
-    let match = null;
-    const asked = forgotten;
-    if (f.vacancies.some((v) => Date.parse(v.date) > prevVisit) && typeof profile === "string" && profile.length >= 2) {
-      try {
-        const { res, body } = await runMatch(profile);
-        if (asked === forgotten && res.ok && Array.isArray(body.matches)) {
-          match = body;
-          lastProfile = body.profile || null;
-          renderBench();
-        }
-      } catch (_) { /* the count stands on its own */ }
-    }
-    if (asked !== forgotten) return;
-    visit = { match };
-    paintVisit();
+    const now = Date.now();
+    const fresh = f.vacancies.filter((v) => Date.parse(v.date) > prevVisit && GmA2UI.freshness(v, now) !== "archive");
+    const day = new Date(prevVisit).toLocaleDateString("en-GB", { day: "numeric", month: "short" });
+    // A count only: the banner never says whether a role fits the saved profile.
+    $("visit-text").textContent = fresh.length
+      ? `Since your last visit on ${day}: ${fresh.length} new ${fresh.length === 1 ? "vacancy" : "vacancies"}, marked in the list.`
+      : `Nothing new since your last visit on ${day}.`;
+    $("visit-banner").hidden = false;
   }
-  $("visit-close").addEventListener("click", () => { visit = null; $("visit-banner").hidden = true; });
+  $("visit-close").addEventListener("click", () => { $("visit-banner").hidden = true; });
   $("match-sample").addEventListener("click", () => {
     $("match-input").value = SAMPLE;
     $("match-form").requestSubmit();
   });
 
   // ---- stream ------------------------------------------------------------------------
-  /** The hero walkthrough loads after this script: it reads GmLatestFeed and GmFailedFeed, then is called. */
-  let feedRead = false;
-  function tellWalkthrough() {
-    const f = feedNow();
-    if (!f.status) return;
-    window.GmLatestFeed = { status: f.status, fetchedAt: f.fetchedAt };
-    // The last failure is kept too: a later state must not hide it from a script not loaded yet.
-    if (f.status === "stale" || (f.status === "unavailable" && feedRead)) window.GmFailedFeed = window.GmLatestFeed;
-    if (f.known) feedRead = true;
-    window.GmWalk?.feed?.(window.GmLatestFeed);
-  }
   function connect() {
     if (es) es.close();
     const stream = new EventSource(shareId ? "/api/stream?share=" + encodeURIComponent(shareId) : "/api/stream");
@@ -919,8 +844,6 @@
       if (msgs[0] && msgs[0].createSurface) firstData(msgs[0].createSurface.dataModel);
       inspect(msgs);
       showSinceVisit();
-      paintVisit();
-      tellWalkthrough();
       if (lastProfile) renderBench();
     });
     stream.onerror = () => {

@@ -222,10 +222,8 @@ body.gm-theme { background: var(--bg); color: var(--text); font: 16px/1.55 var(-
 .demo figcaption { font-size: 13px; color: var(--text-3); }
 /* Hero walkthrough: a chat played in a loop, built from the MCTL tokens above. */
 .walk { border: 1px solid var(--border); border-radius: var(--mctl-radius-lg); background: var(--surface); padding: 16px; min-height: 420px; display: grid; align-content: start; gap: 12px; }
-.walk-head { display: flex; gap: 8px; align-items: center; font: 500 11px/1.4 var(--mono); letter-spacing: 0.08em; text-transform: uppercase; color: var(--text-3); padding-bottom: 12px; border-bottom: 1px solid var(--border); }
+.walk-head { display: flex; gap: 8px; align-items: center; font: 500 11px/1 var(--mono); letter-spacing: 0.08em; text-transform: uppercase; color: var(--text-3); padding-bottom: 12px; border-bottom: 1px solid var(--border); }
 .walk-host { margin-left: auto; }
-.walk.stale .walk-dot, .walk.pending .walk-dot { background: var(--text-3); }
-.walk.stale .walk-label { color: var(--warn-ink); }
 .walk-dot { width: 8px; height: 8px; border-radius: var(--mctl-radius-pill); background: var(--accent); }
 .walk-stage { display: grid; grid-template-columns: minmax(0, 1fr); }
 .walk-scene { grid-area: 1 / 1; display: grid; align-content: start; gap: 10px; visibility: hidden; }
@@ -233,7 +231,7 @@ body.gm-theme { background: var(--bg); color: var(--text); font: 16px/1.55 var(-
 .walk-stage.still { gap: 24px; }
 .walk-stage.still .walk-scene { grid-area: auto; visibility: visible; }
 .walk-scene > * { opacity: 0; transform: translateY(6px); transition: opacity .4s ease, transform .4s ease; }
-.walk-scene > .on, .walk-stage > .on { opacity: 1; transform: none; }
+.walk-scene > .on, .walk-stage > .on, .walk-scene > .walk-kind { opacity: 1; transform: none; }
 .walk-run { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .walk-steps { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 0; list-style: none; }
 .walk-steps li { font: 500 12px/1.4 var(--mono); color: var(--text-3); border: 1px solid var(--border); border-radius: var(--mctl-radius-pill); padding: 2px 10px; transition: background .3s ease, color .3s ease; }

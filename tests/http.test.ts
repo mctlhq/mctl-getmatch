@@ -12,14 +12,13 @@ import { COVERAGE } from "../src/mcp/coverage.ts";
 
 let server: Server;
 let base = "";
-let feed: FeedStore;
 
 before(async () => {
   process.env.SESSION_SECRET = "test-secret-test-secret-test-secret-00";
   process.env.DEV_LOGIN = "1";
   // The dev-login user is the admin, so /share reaches the view-id guard.
   process.env.ADMIN_GOOGLE_SUB = "dev";
-  feed = new FeedStore(new ScriptedSource([fixturePosts()]), "@g_jobbot", 1);
+  const feed = new FeedStore(new ScriptedSource([fixturePosts()]), "@g_jobbot", 1);
   await feed.refresh();
   server = createServer();
   await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
@@ -90,11 +89,9 @@ test("the public page is English only and keeps the disclaimer short", async () 
     const script = await res.text();
     assert.doesNotMatch(script, /\p{Script=Cyrillic}|gm-lang|data-mx-lang|ru-RU/u, name);
   }
-  // The static page must not claim a live feed before any read succeeds.
-  assert.doesNotMatch(html, /Live ·|Live walkthrough/);
-  // Static copy cannot know the feed state, so it claims none.
-  assert.doesNotMatch(html, /\b(are|is|read) live\b|\blive (vacanc|feed|dashboard)|a live,/i);
-  assert.doesNotMatch(/<figure class="demo"[\s\S]*?<\/figure>/.exec(html)?.[0] ?? "", /live feed|feed now/);
+  // Static copy cannot know the feed state, so it never calls the feed live.
+  assert.doesNotMatch(html, /Live ·|Live walkthrough|\b(are|is|read) live\b|\blive (vacanc|feed|dashboard)|a live,/i);
+  assert.doesNotMatch(/<figure class="demo"[\s\S]*?<\/figure>/.exec(html)?.[0] ?? "", /(?<!aria-)\blive\b|feed now/i);
   const note = /<div class="job-note">([\s\S]*?)<\/div>/.exec(html)?.[1] ?? "";
   assert.match(note, /<p>Concept demo by MCTL\. Not affiliated with or endorsed by getmatch, a trademark of its owner\.<\/p>\s*<details>\s*<summary>About the data<\/summary>/);
 });
@@ -264,22 +261,9 @@ test("/api/match ranks a profile for anyone on the site and refuses other origin
   assert.equal((await post(base, { nope: 1 })).status, 400);
   const ok = await post(base, { profile: "Python, Django, PostgreSQL" });
   assert.equal(ok.status, 200);
-  const body = (await ok.json()) as { considered: number; open: number; openIds: number[]; matches: Array<{ id: number; score: number; matched: string[] }> };
+  const body = (await ok.json()) as { considered: number; matches: Array<{ score: number; matched: string[] }> };
   assert.ok(body.considered > 0);
   for (const m of body.matches) assert.ok(m.matched.length > 0, "every match shares a skill");
-  assert.equal(body.openIds.length, body.open, "the page is told which roles were ranked over");
-  for (const m of body.matches) assert.ok(body.openIds.includes(m.id));
-  // A post with no stack is skipped by the ranker, so it was not ranked over.
-  const bare = feed.get().vacancies.find((v) => v.id === body.openIds[0])!;
-  const stack = bare.stack;
-  bare.stack = [];
-  try {
-    const again = (await (await post(base, { profile: "Python" })).json()) as { openIds: number[] };
-    assert.ok(!again.openIds.includes(bare.id), "an unranked role is not claimed as ranked");
-    assert.equal(again.openIds.length, body.openIds.length - 1);
-  } finally {
-    bare.stack = stack;
-  }
 });
 
 test("MCP: every tool call leaves one log line with what the dashboard now shows; profiles are never logged", async () => {

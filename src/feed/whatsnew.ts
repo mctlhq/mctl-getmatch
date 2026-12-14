@@ -51,8 +51,6 @@ export interface WhatsNew {
   minScore?: number;
   /** Of newCount, how many reach minScore. */
   matching?: number;
-  /** With a profile: of newCount, those stating no stack, so never scored. */
-  unranked?: number;
   truncated: boolean;
 }
 
@@ -141,7 +139,6 @@ export function whatsNew(
     profile: scored.profile,
     minScore,
     matching: hits.length,
-    unranked: fresh.filter((v) => !v.stack.length).length,
     roles: hits.slice(0, limit).map(({ v, m }) => ({ ...toRole(v), score: m?.score ?? 0, reasons: m?.reasons.map((r) => r.text) ?? [] })),
     truncated: hits.length > limit,
   };
@@ -174,7 +171,6 @@ export function whatsNewText(r: WhatsNew, publicUrl: string): string {
     const score = v.score !== undefined ? `[${v.score}/100] ` : "";
     lines.push(`- ${score}${v.title} @ ${v.company} (${day(v.date)}${v.repost ? ", reposted" : ""})${bits ? ": " + bits : ""}${v.deadline ? `; apply by ${day(v.deadline)}` : ""}${v.url ? ` ${v.url}` : ""}`);
   }
-  if (r.unranked) lines.push(`${r.unranked} of the new role(s) state no stack and were not scored.`);
   if (r.truncated) lines.push(`(more not shown; narrow with min_score or a later since)`);
   lines.push(`Apply on the role's getmatch.ru page where a link is given. Dashboard: ${publicUrl}`);
   return lines.join("\n");
