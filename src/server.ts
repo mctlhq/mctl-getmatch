@@ -5,7 +5,7 @@ import { EventEncoder } from "@ag-ui/encoder";
 import { RunAgentInputSchema } from "@ag-ui/core/schemas";
 import { DemoRun } from "./agui/demo.ts";
 import { runEdit, type RunFailure } from "./agui/run.ts";
-import { rank } from "./match/rank.ts";
+import { isOpen, rank } from "./match/rank.ts";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -591,7 +591,10 @@ export function createApp(deps: AppDeps) {
     if (profile.length < 2 || profile.length > 8000) return json(res, 400, { error: "2..8000 characters" });
     const snap = feed.get();
     if (!snap.vacancies.length && snap.status !== "ok") return json(res, 503, { error: "the feed is not available yet; nothing to rank against" });
-    return json(res, 200, { ...rank(snap.vacancies, profile, 10), feed: { status: snap.status, fetchedAt: snap.fetchedAt } });
+    // openIds: the roles this answer ranked over, so the page never calls any other one a misfit.
+    const now = Date.now();
+    const openIds = snap.vacancies.filter((v) => isOpen(v, now)).map((v) => v.id);
+    return json(res, 200, { ...rank(snap.vacancies, profile, 10, now), openIds, feed: { status: snap.status, fetchedAt: snap.fetchedAt } });
   }
 
   const rpcMethod = new WeakMap<IncomingMessage, string | null>();

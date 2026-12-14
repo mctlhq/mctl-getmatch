@@ -14,7 +14,7 @@ export class FakeElement {
   classList = {
     add: (c: string) => void this.classes.add(c),
     remove: (c: string) => void this.classes.delete(c),
-    toggle: () => {},
+    toggle: (c: string, on = !this.classes.has(c)) => void (on ? this.classes.add(c) : this.classes.delete(c)),
     replace: () => {},
   };
   set textContent(t: string) { this.children = [String(t)]; }

@@ -7,20 +7,22 @@
 (function () {
   "use strict";
   /**
-   * What the header may claim, from both reads: `match` is the /api/match answer behind the
-   * match scene, `stream` the feed state behind the edit scene; null = not read. Live only
-   * when the match and every read behind a shown scene are fresh (an unread stream shows none).
+   * What the header may claim: `match` is the /api/match answer behind the match scene,
+   * `stream` the feed state behind the edit scene (null = not read), `later` a failed state
+   * the stream delivered after that. Live only when none of them says otherwise (an unread
+   * stream shows no edit scene). The date is the oldest read, which is what the scenes show.
    */
-  function headState(match, stream) {
+  function headState(match, stream, later) {
     const ranked = (match && match.feed) || null;
-    const stale = [ranked, stream].filter((f) => f && f.status !== "ok");
+    const reads = [ranked, stream, later].filter(Boolean);
     let text = null;
-    if (stale.length) {
-      const at = stale.map((f) => String(f.fetchedAt || "").slice(0, 10)).filter(Boolean).sort()[0];
-      text = (at ? "Feed as of " + at : "Feed snapshot") + " · a refresh failed";
+    if (reads.some((f) => f.status !== "ok")) {
+      const at = reads.map((f) => String(f.fetchedAt || "").slice(0, 10)).filter(Boolean).sort()[0];
+      const why = later && later.status === "unavailable" ? "the feed cannot be read now" : "a refresh failed";
+      text = (at ? "Feed as of " + at : "Feed snapshot") + " · " + why;
     }
     if (!ranked) {
-      if (!stream) return { live: false, text: "Feed status unknown · the latest read failed" };
+      if (!stream && !later) return { live: false, text: "Feed status unknown · the latest read failed" };
       return { live: false, text: (text || "Feed read") + " · the sample match failed" };
     }
     if (text) return { live: false, text };
@@ -199,9 +201,8 @@
 
   let scenes = [], current = 0, beat = 0, timer = null, visible = true;
   const label = box.querySelector(".walk-label");
-  let matchLabel = "";
   let editLabel = "Replay · edit by prompt, vacancies from the feed";
-  let staleText = null;
+  let head = null; // what headState said; null until the first reads are in
   const host = box.querySelector(".walk-host");
   const hosts = host ? host.textContent : "";
   /** All scenes share one grid cell, so the box keeps the tallest one's height. */
@@ -211,8 +212,19 @@
     box.classList.remove("done");
     // Edits by prompt over AG-UI are the site's own; chat hosts use MCP Apps.
     if (host) host.textContent = scenes[i].name === "edit" ? "web · AG-UI" : hosts;
-    // Anything short of live is said over both scenes.
-    paint(staleText !== null ? staleText : scenes[i].name === "edit" ? editLabel : matchLabel);
+    paintHead();
+  }
+  /**
+   * The header over what is on screen. The edit scene keeps its own label (replay or recorded
+   * run), and anything short of live is said before it, never instead of it.
+   */
+  function paintHead() {
+    if (!head) return;
+    if (!scenes.length) return paint(head.text);
+    // With reduced motion both scenes are on screen at once.
+    if (still) return paint(scenes.some((s) => s.name === "edit") ? head.text + " · " + editLabel : head.text);
+    if (scenes[current].name !== "edit") return paint(head.text);
+    paint(head.live ? editLabel : head.text + " · " + editLabel);
   }
   /** The visible label and the accessible name always say the same thing. */
   function paint(text) {
@@ -240,19 +252,29 @@
     p.appendChild(span(t));
     return p;
   }
-  function setHead(data, stream) {
-    const h = headState(data, stream);
+  /** The reads behind the header: the match answer, and later failures from the stream. */
+  let matched = null, later = null, streamRead = false;
+  function setHead() {
+    head = headState(matched, streamFeed, later);
     // Nothing claims "live" until the reads behind the scenes have said so.
-    if (h.live) {
-      box.classList.remove("pending");
-      matchLabel = h.text;
-    } else {
-      staleText = h.text;
-      box.classList.add("stale");
-    }
+    if (head.live) box.classList.remove("pending");
+    else box.classList.add("stale");
     // Shown at once: with nothing to play, no scene would ever replace the first label.
-    paint(h.text);
+    paintHead();
   }
+  /**
+   * Every feed state the page's stream delivers (app.js). Downgrade only: a later good read
+   * does not renew what the scenes show. "unavailable" counts once the feed had been read.
+   */
+  function onFeed(feed) {
+    if (feed.status === "stale" || (feed.status === "unavailable" && streamRead)) {
+      later = feed;
+      if (head) setHead();
+    }
+    if (feed.status === "ok" || feed.status === "stale") streamRead = true;
+  }
+  window.GmWalk.feed = onFeed;
+  if (window.GmLatestFeed) onFeed(window.GmLatestFeed);
   /** The feed state the stream delivered; null = the stream was not read. */
   let streamFeed = null;
   /** The vacancies in the feed now, from the page's own stream (app.js); null = not read. */
@@ -281,7 +303,8 @@
   }
 
   Promise.all([readMatch(), readVacancies(), readDemo()]).then(([data, vacancies, record]) => {
-    setHead(data, streamFeed);
+    matched = data;
+    setHead();
     if (vacancies) {
       const plan = editPlan(record);
       if (plan.real) {
@@ -290,11 +313,11 @@
       }
       scenes.push(editScene(editView(vacancies, (v) => GmA2UI.freshness(v, Date.now())), plan));
     }
-    const matched = data && data.matches.length;
-    if (matched) scenes.push(matchScene(data));
+    const playable = data && data.matches.length;
+    if (playable) scenes.push(matchScene(data));
     if (!scenes.length) return stage.replaceChildren(note(emptyText(data)));
     // The match scene is never dropped silently: say why there is nothing to play.
-    if (!matched) scenes.push({ name: "match", nodes: [note(emptyText(data))], beats: [[300, () => {}]], hold: 5000, reset() {} });
+    if (!playable) scenes.push({ name: "match", nodes: [note(emptyText(data))], beats: [[300, () => {}]], hold: 5000, reset() {} });
     for (const s of scenes) {
       s.el = el("div", "walk-scene " + s.name, s.nodes);
       stage.appendChild(s.el);
@@ -303,6 +326,7 @@
       stage.classList.add("still");
       for (const s of scenes) { s.reset(); for (const b of s.beats) b[1](); }
       box.classList.add("done");
+      paintHead();
       return;
     }
     show(0);

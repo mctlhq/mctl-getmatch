@@ -36,28 +36,46 @@ test("the header is live only when every read behind a shown scene is fresh", ()
   }
 });
 
-/** Runs the whole script with reduced motion, so both scenes are drawn at once. */
-async function walk(ranked: typeof OK | null, stream: typeof OK | null, matches: object[] = []) {
+const REPLAY = "Replay · edit by prompt, vacancies from the feed";
+/** The header over a drawn page: the edit scene, shown when the stream was read, keeps its label. */
+const over = (text: string, stream: unknown) => (stream ? `${text} · ${REPLAY}` : text);
+
+type Walk = { still?: boolean; before?: { status: string; fetchedAt?: string | null }; record?: object };
+
+/** Runs the whole script, by default with reduced motion, so both scenes are drawn at once. */
+async function walk(ranked: typeof OK | null, stream: typeof OK | null, matches: object[] = [], opts: Walk = {}) {
   const box = new FakeElement();
   const label = new FakeElement();
   box.querySelector = (s: string) => (s === ".walk-label" ? label : null);
   const answer = { considered: 3, open: 2, matches, feed: ranked };
+  const timers: (() => void)[] = [];
   const ctx: Record<string, any> = {
     document: fakeDocument({ walk: box }),
-    matchMedia: () => ({ matches: true }),
-    setTimeout: () => 0,
+    matchMedia: () => ({ matches: opts.still !== false }),
+    setTimeout: (fn: () => void) => timers.push(fn),
+    GmLatestFeed: opts.before,
     GmA2UI: { freshness: () => "current" },
     GmFirstData: Promise.resolve({ feed: stream ?? { status: "unavailable" }, vacancies: [] }),
     fetch: async (url: string) => ({
-      ok: url === "/api/match" && ranked !== null,
+      ok: url === "/api/match" ? ranked !== null : opts.record !== undefined,
       status: 503,
-      json: async () => answer,
+      json: async () => (url === "/api/match" ? answer : { status: "ok", record: opts.record }),
     }),
   };
   ctx.window = ctx;
   runInNewContext(readFileSync(new URL("../web/walkthrough.js", import.meta.url), "utf8"), ctx);
   await new Promise((r) => setImmediate(r));
-  return { label: label.textContent, aria: box.attrs["aria-label"], stale: box.classes.has("stale"), screen: box.textContent };
+  const read = () => ({ label: label.textContent, aria: box.attrs["aria-label"], stale: box.classes.has("stale"), screen: box.textContent });
+  /** Plays the animation on until the other scene is the one shown. */
+  const nextScene = () => {
+    const stage = box.children[0] as FakeElement;
+    const shown = () => stage.children.findIndex((s: FakeElement) => s.classes.has("shown"));
+    const was = shown();
+    for (let i = 0; i < 100 && shown() === was; i++) timers.pop()!();
+    assert.notEqual(shown(), was, "the other scene came up");
+    return read();
+  };
+  return { ...read(), read, nextScene, feed: ctx.GmWalk.feed as (f: object) => void };
 }
 
 test("the drawn header and its accessible name agree for every pair of reads", async () => {
@@ -65,8 +83,59 @@ test("the drawn header and its accessible name agree for every pair of reads", a
   for (const [ranked, stream, live, text] of HEADERS) {
     for (const matches of [match, []]) {
       const got = await walk(ranked, stream, matches);
-      assert.deepEqual([got.label, got.aria, got.stale], [text, text, !live], `match ${ranked?.status}, stream ${stream?.status}`);
+      const want = over(text, stream);
+      assert.deepEqual([got.label, got.aria, got.stale], [want, want, !live], `match ${ranked?.status}, stream ${stream?.status}`);
     }
+  }
+});
+
+const MATCH = [{ title: "Dev", company: "Acme", score: 80 }];
+
+test("the edit scene keeps its own label whatever the header has to say", async () => {
+  const record = { usable: true, prompt: "P", steps: [{ name: "generate" }], reply: "R", before: [], after: [], at: "2026-12-01T19:30:12.000Z", model: "m" };
+  const labels: [object | undefined, string][] = [[undefined, REPLAY], [record, "Real model run · recorded 19:30 UTC · m"]];
+  for (const [ranked, stream, live, text] of HEADERS) {
+    if (!stream) continue; // no edit scene
+    for (const [rec, own] of labels) {
+      const edit = await walk(ranked, stream, MATCH, { still: false, record: rec });
+      const want = live ? own : `${text} · ${own}`;
+      assert.deepEqual([edit.label, edit.aria], [want, want]);
+      const match = edit.nextScene();
+      assert.deepEqual([match.label, match.aria], [text, text]);
+    }
+  }
+});
+
+test("a feed that fails after load takes the header down, over both scenes", async () => {
+  const cases: [object, string][] = [
+    [{ status: "stale", fetchedAt: "2026-12-02T10:00:00Z" }, "Feed as of 2026-11-30 · a refresh failed"],
+    [{ status: "unavailable", fetchedAt: null }, "Feed as of 2026-11-30 · the feed cannot be read now"],
+  ];
+  for (const [failed, text] of cases) {
+    const page = await walk(OK, OK, MATCH, { still: false });
+    page.feed(OK);
+    assert.equal(page.read().stale, false);
+    page.feed(failed);
+    assert.deepEqual([page.read().label, page.read().aria, page.read().stale], [`${text} · ${REPLAY}`, `${text} · ${REPLAY}`, true]);
+    assert.equal(page.nextScene().label, text);
+    // A later good read does not renew what the scenes were built from.
+    page.feed(OK);
+    assert.equal(page.read().label, text);
+    assert.equal(page.nextScene().label, `${text} · ${REPLAY}`);
+
+    const still = await walk(OK, OK, MATCH);
+    still.feed(OK);
+    still.feed(failed);
+    assert.equal(still.read().label, `${text} · ${REPLAY}`);
+  }
+});
+
+test("a failure delivered before this script loaded is not lost, and a first load is not a failure", async () => {
+  const early = await walk(OK, OK, MATCH, { before: STALE });
+  assert.equal(early.label, `${STALE_TEXT} · ${REPLAY}`);
+  for (const status of ["loading", "unavailable"]) {
+    const page = await walk(OK, null, MATCH, { before: { status } });
+    assert.deepEqual([page.label, page.stale], [LIVE, false]);
   }
 });
 

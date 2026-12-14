@@ -5,15 +5,17 @@
   // /api/match returns this many roles at most.
   const MATCH_LIMIT = 10;
   /**
-   * The "since your last visit" text. `fresh`, `status` and `fetchedAt` come from the page's
-   * stream, `match` is the /api/match answer for the saved profile (null = none). A role the
-   * ranking did not cover is "not ranked", never "does not fit".
+   * The "since your last visit" text. `fresh` (new, current and still listed), `gone` (how many
+   * more were posted but no longer are) and `status` come from the page's stream; `match` is the
+   * /api/match answer for the saved profile (null = none). `match.openIds` names the roles that
+   * read ranked over: any other role is "not ranked", never "does not fit".
    */
-  function visitText({ day, fresh, status, fetchedAt, match }) {
+  function visitText({ day, fresh, gone, status, match }) {
     const stale = status !== "ok";
     if (!fresh.length) {
-      return stale
-        ? `The latest feed refresh failed, so it is not known whether anything is new since your last visit on ${day}.`
+      if (stale) return `The latest feed refresh failed, so it is not known whether anything is new since your last visit on ${day}.`;
+      return gone
+        ? `Nothing posted since your last visit on ${day} is still current: it is closed, past its deadline or older than 30 days.`
         : `Nothing new since your last visit on ${day}.`;
     }
     const parts = [`Since your last visit on ${day}: ${fresh.length} new ${fresh.length === 1 ? "vacancy" : "vacancies"}, marked in the list.`];
@@ -21,16 +23,16 @@
     if (!match) return parts.join(" ");
     const ids = new Set(fresh.map((v) => v.id));
     const good = match.matches.filter((m) => ids.has(m.id) && m.score >= 70);
-    // The ranking covers these roles only if it read the same feed snapshot or a later one.
-    const covered = Date.parse(match.feed && match.feed.fetchedAt) >= Date.parse(fetchedAt);
-    // A post with no stack is never ranked.
+    const open = new Set(match.openIds || []);
+    // A post with no stack is never ranked, nor is a role that read did not have as open.
     const noStack = fresh.filter((v) => !(v.stack && v.stack.length)).length;
+    const unranked = fresh.filter((v) => !(v.stack && v.stack.length && open.has(v.id))).length;
     const last = match.matches[match.matches.length - 1];
     if (good.length) parts.push(`${good.length} of them fit your saved profile (score 70+): ${good.map((m) => m.title).join(", ")}.`);
-    else if (!covered) parts.push("Whether any of them fits your saved profile is not known: the ranking did not use a feed snapshot this recent.");
     else if (noStack === fresh.length) parts.push("None states a stack, so they were not ranked against your saved profile.");
+    else if (unranked === fresh.length) parts.push("Whether any of them fits your saved profile is not known: the ranking did not cover them.");
     else if (match.matches.length >= MATCH_LIMIT && last.score >= 70) parts.push(`None of them is among the top ${MATCH_LIMIT} matches for your saved profile.`);
-    else if (noStack) parts.push(`None of the ranked ones fits your saved profile at 70+; ${noStack} state no stack and were not ranked.`);
+    else if (unranked) parts.push(`None of the ranked ones fits your saved profile at 70+; ${unranked}${unranked === noStack ? " state no stack and" : ""} were not ranked.`);
     else parts.push("None of them fits your saved profile at 70+.");
     return parts.join(" ");
   }
@@ -830,25 +832,38 @@
     lastProfile = null;
     renderer.setPersonal({ since: null, expectEUR: null });
     renderBench();
+    visit = null;
     $("visit-banner").hidden = true;
     updateForget();
     matchNote("Forgotten: nothing about you is kept on this device now.");
   });
 
   // ---- "since your last visit" --------------------------------------------------------
-  // Shown once per tab session, when the feed is in and there was an earlier visit.
+  // Shown once per tab session, when the feed is in and there was an earlier visit. While it
+  // is up it follows the stream, so it never says more than the latest feed state does.
   let visitShown = false;
+  let visit = null; // {match}: the ranking read for the banner; null = no banner
+  function paintVisit() {
+    if (!visit) return;
+    const f = feedNow();
+    $("visit-banner").hidden = !f.known;
+    if (!f.known) return;
+    const now = Date.now();
+    const posted = f.vacancies.filter((v) => Date.parse(v.date) > prevVisit);
+    // A role archived on getmatch.ru is left out of the list and of the ranking.
+    const fresh = posted.filter((v) => v.listing !== "closed" && GmA2UI.freshness(v, now) !== "archive");
+    const day = new Date(prevVisit).toLocaleDateString("en-GB", { day: "numeric", month: "short" });
+    const text = visitText({ day, fresh, gone: posted.length - fresh.length, status: f.status, match: visit.match });
+    if ($("visit-text").textContent !== text) $("visit-text").textContent = text;
+  }
   async function showSinceVisit() {
     if (visitShown || !prevVisit) return;
     const f = feedNow();
     if (!f.known) return;
     visitShown = true;
-    const now = Date.now();
-    const fresh = f.vacancies.filter((v) => Date.parse(v.date) > prevVisit && GmA2UI.freshness(v, now) !== "archive");
-    const day = new Date(prevVisit).toLocaleDateString("en-GB", { day: "numeric", month: "short" });
     const profile = store.get("profile");
     let match = null;
-    if (fresh.length && typeof profile === "string" && profile.length >= 2) {
+    if (f.vacancies.some((v) => Date.parse(v.date) > prevVisit) && typeof profile === "string" && profile.length >= 2) {
       try {
         const { res, body } = await runMatch(profile);
         if (res.ok && Array.isArray(body.matches)) {
@@ -858,16 +873,23 @@
         }
       } catch (_) { /* the count stands on its own */ }
     }
-    $("visit-text").textContent = visitText({ day, fresh, status: f.status, fetchedAt: f.fetchedAt, match });
-    $("visit-banner").hidden = false;
+    visit = { match };
+    paintVisit();
   }
-  $("visit-close").addEventListener("click", () => { $("visit-banner").hidden = true; });
+  $("visit-close").addEventListener("click", () => { visit = null; $("visit-banner").hidden = true; });
   $("match-sample").addEventListener("click", () => {
     $("match-input").value = SAMPLE;
     $("match-form").requestSubmit();
   });
 
   // ---- stream ------------------------------------------------------------------------
+  /** The hero walkthrough loads after this script: it reads GmLatestFeed, then is called. */
+  function tellWalkthrough() {
+    const f = feedNow();
+    if (!f.status) return;
+    window.GmLatestFeed = { status: f.status, fetchedAt: f.fetchedAt };
+    window.GmWalk?.feed?.(window.GmLatestFeed);
+  }
   function connect() {
     if (es) es.close();
     const stream = new EventSource(shareId ? "/api/stream?share=" + encodeURIComponent(shareId) : "/api/stream");
@@ -885,6 +907,8 @@
       if (msgs[0] && msgs[0].createSurface) firstData(msgs[0].createSurface.dataModel);
       inspect(msgs);
       showSinceVisit();
+      paintVisit();
+      tellWalkthrough();
       if (lastProfile) renderBench();
     });
     stream.onerror = () => {

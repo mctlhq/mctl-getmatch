@@ -263,9 +263,11 @@ test("/api/match ranks a profile for anyone on the site and refuses other origin
   assert.equal((await post(base, { nope: 1 })).status, 400);
   const ok = await post(base, { profile: "Python, Django, PostgreSQL" });
   assert.equal(ok.status, 200);
-  const body = (await ok.json()) as { considered: number; matches: Array<{ score: number; matched: string[] }> };
+  const body = (await ok.json()) as { considered: number; open: number; openIds: number[]; matches: Array<{ id: number; score: number; matched: string[] }> };
   assert.ok(body.considered > 0);
   for (const m of body.matches) assert.ok(m.matched.length > 0, "every match shares a skill");
+  assert.equal(body.openIds.length, body.open, "the page is told which roles were ranked over");
+  for (const m of body.matches) assert.ok(body.openIds.includes(m.id));
 });
 
 test("MCP: every tool call leaves one log line with what the dashboard now shows; profiles are never logged", async () => {
