@@ -40,7 +40,7 @@ const REPLAY = "Replay · edit by prompt, vacancies from the feed";
 /** The header over a drawn page: the edit scene, shown when the stream was read, keeps its label. */
 const over = (text: string, stream: unknown) => (stream ? `${text} · ${REPLAY}` : text);
 
-type Walk = { still?: boolean; before?: { status: string; fetchedAt?: string | null }; record?: object };
+type Walk = { still?: boolean; before?: { status: string; fetchedAt?: string | null }; failed?: { status: string; fetchedAt?: string | null }; record?: object };
 
 /** Runs the whole script, by default with reduced motion, so both scenes are drawn at once. */
 async function walk(ranked: typeof OK | null, stream: typeof OK | null, matches: object[] = [], opts: Walk = {}) {
@@ -54,6 +54,7 @@ async function walk(ranked: typeof OK | null, stream: typeof OK | null, matches:
     matchMedia: () => ({ matches: opts.still !== false }),
     setTimeout: (fn: () => void) => timers.push(fn),
     GmLatestFeed: opts.before,
+    GmFailedFeed: opts.failed,
     GmA2UI: { freshness: () => "current" },
     GmFirstData: Promise.resolve({ feed: stream ?? { status: "unavailable" }, vacancies: [] }),
     fetch: async (url: string) => ({
@@ -136,6 +137,18 @@ test("a failure delivered before this script loaded is not lost, and a first loa
   for (const status of ["loading", "unavailable"]) {
     const page = await walk(OK, null, MATCH, { before: { status } });
     assert.deepEqual([page.label, page.stale], [LIVE, false]);
+  }
+});
+
+test("a failure the stream moved past before this script loaded still takes the header down", async () => {
+  const gone = { status: "unavailable", fetchedAt: null };
+  const cases: [{ status: string; fetchedAt: string | null }, { status: string; fetchedAt: string | null }, string][] = [
+    [gone, gone, "Feed as of 2026-11-30 · the feed cannot be read now"],
+    [OK, STALE, STALE_TEXT],
+  ];
+  for (const [before, failed, text] of cases) {
+    const page = await walk(OK, OK, MATCH, { before, failed });
+    assert.deepEqual([page.label, page.stale], [`${text} · ${REPLAY}`, true]);
   }
 });
 

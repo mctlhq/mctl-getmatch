@@ -12,13 +12,14 @@ import { COVERAGE } from "../src/mcp/coverage.ts";
 
 let server: Server;
 let base = "";
+let feed: FeedStore;
 
 before(async () => {
   process.env.SESSION_SECRET = "test-secret-test-secret-test-secret-00";
   process.env.DEV_LOGIN = "1";
   // The dev-login user is the admin, so /share reaches the view-id guard.
   process.env.ADMIN_GOOGLE_SUB = "dev";
-  const feed = new FeedStore(new ScriptedSource([fixturePosts()]), "@g_jobbot", 1);
+  feed = new FeedStore(new ScriptedSource([fixturePosts()]), "@g_jobbot", 1);
   await feed.refresh();
   server = createServer();
   await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
@@ -268,6 +269,17 @@ test("/api/match ranks a profile for anyone on the site and refuses other origin
   for (const m of body.matches) assert.ok(m.matched.length > 0, "every match shares a skill");
   assert.equal(body.openIds.length, body.open, "the page is told which roles were ranked over");
   for (const m of body.matches) assert.ok(body.openIds.includes(m.id));
+  // A post with no stack is skipped by the ranker, so it was not ranked over.
+  const bare = feed.get().vacancies.find((v) => v.id === body.openIds[0])!;
+  const stack = bare.stack;
+  bare.stack = [];
+  try {
+    const again = (await (await post(base, { profile: "Python" })).json()) as { openIds: number[] };
+    assert.ok(!again.openIds.includes(bare.id), "an unranked role is not claimed as ranked");
+    assert.equal(again.openIds.length, body.openIds.length - 1);
+  } finally {
+    bare.stack = stack;
+  }
 });
 
 test("MCP: every tool call leaves one log line with what the dashboard now shows; profiles are never logged", async () => {

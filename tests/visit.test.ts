@@ -8,10 +8,10 @@ const EARLIER = "2026-11-28T10:00:00Z";
 const NOW = "2026-11-30T10:00:00Z";
 const role = (id: number, extra = {}) => ({ id, date: new Date().toISOString(), stack: ["Go"], ...extra });
 
-type Visit = { status?: string; vacancies: object[]; match?: { matches: object[]; openIds: number[]; feed: object } | null };
+type Visit = { status?: string; vacancies: object[]; match?: { matches: object[]; openIds: number[]; feed: object; profile?: object } | null; held?: Promise<void> };
 
 /** Runs app.js for a returning visitor with a saved profile and returns the banner text. */
-async function visit({ status = "ok", vacancies, match = null }: Visit) {
+async function visit({ status = "ok", vacancies, match = null, held }: Visit) {
   const byId: Record<string, FakeElement> = {};
   const listeners: Record<string, (ev: { data: string }) => void> = {};
   const data = { feed: { status, fetchedAt: NOW }, vacancies };
@@ -30,11 +30,12 @@ async function visit({ status = "ok", vacancies, match = null }: Visit) {
     GmRunLog: { mount: () => ({}) },
     GmWalk: { feed: (f: object) => told.push(f) },
     EventSource: class { addEventListener(name: string, fn: (ev: { data: string }) => void) { listeners[name] = fn; } close() {} },
-    fetch: async () => ({ ok: match !== null, status: match ? 200 : 503, json: async () => match ?? {} }),
+    fetch: async () => { await held; return { ok: match !== null, status: match ? 200 : 503, json: async () => match ?? {} }; },
   };
   ctx.window = ctx;
   runInNewContext(readFileSync(new URL("../web/renderer.js", import.meta.url), "utf8"), ctx);
-  ctx.GmA2UI.create = () => ({ setPersonal() {}, setView() {}, render() {}, reset() {}, process() {}, state: () => new Map([["s", { data }]]) });
+  const personal: Record<string, unknown> = {};
+  ctx.GmA2UI.create = () => ({ setPersonal(p: object) { Object.assign(personal, p); }, setView() {}, render() {}, reset() {}, process() {}, state: () => new Map([["s", { data }]]) });
   runInNewContext(readFileSync(new URL("../web/app.js", import.meta.url), "utf8"), ctx);
   /** One more stream event: the feed as it is now. */
   const deliver = async (next: { status?: string; vacancies?: object[] } = {}) => {
@@ -44,7 +45,9 @@ async function visit({ status = "ok", vacancies, match = null }: Visit) {
     await new Promise((r) => setImmediate(r));
   };
   await deliver();
-  return { deliver, told, text: () => byId["visit-text"]?.textContent ?? "", hidden: () => byId["visit-banner"]?.hidden };
+  const forget = () => byId["forget-me"]!.listeners.click!();
+  const submit = () => byId["match-form"]!.listeners.submit!({ preventDefault() {} });
+  return { deliver, told, ctx, byId, personal, forget, submit, text: () => byId["visit-text"]?.textContent ?? "", hidden: () => byId["visit-banner"]?.hidden };
 }
 const banner = async (v: Visit) => (await visit(v)).text();
 
@@ -124,4 +127,57 @@ test("a stale stream never says that nothing is new", async () => {
 
 test("an unread feed shows no banner", async () => {
   for (const status of ["loading", "unavailable"]) assert.equal(await banner({ status, vacancies: [] }), "");
+});
+
+const settle = () => new Promise((r) => setImmediate(r));
+const PROFILE_ANSWER = { ...ranking([]), profile: { salaryEur: 5000, skills: ["Go"] } };
+function gate() {
+  let open!: () => void;
+  const held = new Promise<void>((r) => { open = r; });
+  return { held, open };
+}
+
+test("Forget me while the banner's ranking is in flight brings nothing back", async () => {
+  for (const match of [PROFILE_ANSWER, null]) {
+    const { held, open } = gate();
+    const page = await visit({ vacancies: [role(1)], match, held });
+    page.forget();
+    open();
+    await settle();
+    await page.deliver();
+    assert.equal(page.text(), "");
+    assert.equal(page.hidden(), true);
+    assert.equal(page.personal.expectEUR, null);
+    assert.notEqual(page.byId["bench"]?.hidden, false);
+  }
+});
+
+test("Forget me before the feed is in leaves no banner for the forgotten visit", async () => {
+  const page = await visit({ status: "loading", vacancies: [] });
+  page.forget();
+  await page.deliver({ status: "ok", vacancies: [role(1)] });
+  assert.equal(page.text(), "");
+});
+
+test("Forget me while the match form is ranking brings nothing back", async () => {
+  const { held, open } = gate();
+  const page = await visit({ status: "loading", vacancies: [], match: PROFILE_ANSWER, held });
+  page.byId["match-input"]!.value = "Go developer";
+  const done = page.submit();
+  page.forget();
+  open();
+  await done;
+  await page.deliver({ status: "ok", vacancies: [role(1)] });
+  assert.match(page.byId["match-note"]!.textContent, /^Forgotten/);
+  assert.equal(page.personal.expectEUR, null);
+  assert.notEqual(page.byId["bench"]?.hidden, false);
+});
+
+test("a feed failure is kept for a script that loads later, and a first load is not one", async () => {
+  const page = await visit({ status: "unavailable", vacancies: [] });
+  assert.equal(page.ctx.GmFailedFeed, undefined);
+  await page.deliver({ status: "ok" });
+  await page.deliver({ status: "unavailable" });
+  await page.deliver({ status: "ok" });
+  assert.equal(page.ctx.GmFailedFeed?.status, "unavailable");
 });

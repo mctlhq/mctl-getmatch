@@ -25,7 +25,8 @@ export class FakeElement {
   replaceChildren(...c: any[]) { this.children = c; }
   setAttribute(k: string, v: string) { this.attrs[k] = v; }
   removeAttribute(k: string) { delete this.attrs[k]; }
-  addEventListener() {}
+  listeners: Record<string, (ev?: any) => any> = {};
+  addEventListener(name: string, fn: (ev?: any) => any) { this.listeners[name] = fn; }
   querySelector(_selector: string): FakeElement | null { return null; }
   querySelectorAll(_selector: string): FakeElement[] { return []; }
 }

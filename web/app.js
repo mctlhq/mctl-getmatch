@@ -761,6 +761,8 @@
     return { vacancies: Array.isArray(d.vacancies) ? d.vacancies : [], fx: d.fx || {}, status, fetchedAt: d.feed && d.feed.fetchedAt, known: status === "ok" || status === "stale" };
   }
   let lastProfile = null;
+  // Bumped by "Forget me": an answer asked for before it brings nothing back.
+  let forgotten = 0;
   function renderBench() {
     const box = $("bench");
     const p = lastProfile;
@@ -804,8 +806,10 @@
     matchNote("…");
     store.set("profile", $("match-remember").checked ? profile : null);
     updateForget();
+    const asked = forgotten;
     try {
       const { res, body } = await runMatch(profile);
+      if (asked !== forgotten) return;
       if (res.ok && Array.isArray(body.matches)) { renderMatches(body); lastProfile = body.profile || null; renderBench(); }
       else { $("match-list").replaceChildren(); matchNote(body.error || "HTTP " + res.status, true); }
     } catch (_) {
@@ -830,6 +834,8 @@
     $("match-remember").checked = false;
     $("match-input").value = "";
     lastProfile = null;
+    forgotten++;
+    prevVisit = null; // the feed may not be in yet: no banner for a forgotten visit
     renderer.setPersonal({ since: null, expectEUR: null });
     renderBench();
     visit = null;
@@ -863,16 +869,18 @@
     visitShown = true;
     const profile = store.get("profile");
     let match = null;
+    const asked = forgotten;
     if (f.vacancies.some((v) => Date.parse(v.date) > prevVisit) && typeof profile === "string" && profile.length >= 2) {
       try {
         const { res, body } = await runMatch(profile);
-        if (res.ok && Array.isArray(body.matches)) {
+        if (asked === forgotten && res.ok && Array.isArray(body.matches)) {
           match = body;
           lastProfile = body.profile || null;
           renderBench();
         }
       } catch (_) { /* the count stands on its own */ }
     }
+    if (asked !== forgotten) return;
     visit = { match };
     paintVisit();
   }
@@ -883,11 +891,15 @@
   });
 
   // ---- stream ------------------------------------------------------------------------
-  /** The hero walkthrough loads after this script: it reads GmLatestFeed, then is called. */
+  /** The hero walkthrough loads after this script: it reads GmLatestFeed and GmFailedFeed, then is called. */
+  let feedRead = false;
   function tellWalkthrough() {
     const f = feedNow();
     if (!f.status) return;
     window.GmLatestFeed = { status: f.status, fetchedAt: f.fetchedAt };
+    // The last failure is kept too: a later state must not hide it from a script not loaded yet.
+    if (f.status === "stale" || (f.status === "unavailable" && feedRead)) window.GmFailedFeed = window.GmLatestFeed;
+    if (f.known) feedRead = true;
     window.GmWalk?.feed?.(window.GmLatestFeed);
   }
   function connect() {

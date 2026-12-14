@@ -91,6 +91,17 @@ test("whats_new: a profile keeps only roles at min_score, best first", async () 
   assert.equal(strict.newCount, all.newCount, "newCount counts new roles before the profile filter");
 });
 
+test("whats_new: a new role with no stack is said to be unscored, not left to look like a misfit", async () => {
+  const snap = await snapOf(fixturePosts());
+  const bare: FeedSnapshot = { ...snap, vacancies: snap.vacancies.map((v) => ({ ...v, stack: [] })) };
+  const r = whatsNew(bare, { days: 90, profile: "Senior Go, Kafka" }, NOW);
+  assert.ok(r.newCount > 0);
+  assert.equal(r.unranked, r.newCount);
+  assert.match(whatsNewText(r, "https://example.test"), new RegExp(`${r.newCount} of the new role\\(s\\) state no stack and were not scored`));
+  const ranked = whatsNew(snap, { days: 90, profile: "Senior Go, Kafka" }, NOW);
+  assert.doesNotMatch(whatsNewText({ ...ranked, unranked: 0 }, "https://example.test"), /were not scored/);
+});
+
 test("since: bounded to 90 days, refuses the future and garbage", () => {
   assert.equal(resolveSince({ since: "2020-01-01" }, NOW), NOW - 90 * DAY);
   assert.equal(resolveSince({ days: 3 }, NOW), NOW - 3 * DAY);

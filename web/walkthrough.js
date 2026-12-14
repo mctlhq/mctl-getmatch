@@ -275,6 +275,8 @@
   }
   window.GmWalk.feed = onFeed;
   if (window.GmLatestFeed) onFeed(window.GmLatestFeed);
+  // A failure delivered before this script loaded, whatever the stream said after it.
+  if (window.GmFailedFeed) later = window.GmFailedFeed;
   /** The feed state the stream delivered; null = the stream was not read. */
   let streamFeed = null;
   /** The vacancies in the feed now, from the page's own stream (app.js); null = not read. */

@@ -593,7 +593,7 @@ export function createApp(deps: AppDeps) {
     if (!snap.vacancies.length && snap.status !== "ok") return json(res, 503, { error: "the feed is not available yet; nothing to rank against" });
     // openIds: the roles this answer ranked over, so the page never calls any other one a misfit.
     const now = Date.now();
-    const openIds = snap.vacancies.filter((v) => isOpen(v, now)).map((v) => v.id);
+    const openIds = snap.vacancies.filter((v) => v.stack.length && isOpen(v, now)).map((v) => v.id);
     return json(res, 200, { ...rank(snap.vacancies, profile, 10, now), openIds, feed: { status: snap.status, fetchedAt: snap.fetchedAt } });
   }
 
