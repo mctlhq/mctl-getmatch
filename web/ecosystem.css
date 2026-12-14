@@ -33,9 +33,12 @@
    .mx-site is a wrapper. Such hosts set --mx-scroll-pad on the root. It is
    zero when the bar does not stick (see .mx-head). */
 :root:has(.mx-head) {
+  /* top uses 24rem + 1px so the bar scrolls away at exactly 24rem.
+     Padding must not: at 24rem + 1px top is already 0 and the bar covers
+     a fragment unless the pad is still the bar height. */
   scroll-padding-top: clamp(
     0px,
-    calc((100vh - 24rem - 1px) * 1000),
+    calc((100vh - 24rem) * 1000),
     var(--mx-scroll-pad, clamp(4.875rem, 50vh, 24.375rem))
   );
 }
