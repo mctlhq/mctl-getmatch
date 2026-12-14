@@ -240,13 +240,17 @@
     box.setAttribute("aria-label", data && data.feed ? "Walkthrough over a feed snapshot; the latest refresh failed" : "Walkthrough; the feed could not be read");
     box.classList.add("stale");
   }
+  /** The feed state the stream delivered; null = the stream was not read. */
+  let streamFeed = null;
   /** The vacancies in the feed now, from the page's own stream (app.js); null = not read. */
   function readVacancies() {
     if (!window.GmFirstData || !window.GmA2UI) return Promise.resolve(null);
     const limit = new Promise((resolve) => setTimeout(() => resolve(null), 8000));
     return Promise.race([window.GmFirstData, limit]).then((model) => {
       const read = model && model.feed && (model.feed.status === "ok" || model.feed.status === "stale");
-      return read && Array.isArray(model.vacancies) ? model.vacancies : null;
+      if (!read || !Array.isArray(model.vacancies)) return null;
+      streamFeed = model.feed;
+      return model.vacancies;
     });
   }
   /** The server's recorded real model run; null = none, which is not "the model did nothing". */
@@ -263,7 +267,8 @@
   }
 
   Promise.all([readMatch(), readVacancies(), readDemo()]).then(([data, vacancies, record]) => {
-    setHead(data);
+    // A failed match does not make a feed the stream has read unknown.
+    setHead(data || { feed: streamFeed });
     if (vacancies) {
       const plan = editPlan(record);
       if (plan.real) {
