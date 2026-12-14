@@ -6,8 +6,8 @@
 :root:not([data-lang="ru"]) .l.ru { display: none; }
 :root[data-lang="ru"] .l.en { display: none; }
 
-/* Vendored subset of MCTL design tokens. Source: https://ui.mctl.ai/0.21.0/mctl.css
-   (@mctlhq/css 0.21.0 — raw tokens + semantic theme layer.). Re-vendor from a newer pinned version; do not edit values. */
+/* Vendored subset of MCTL design tokens. Source: https://ui.mctl.ai/0.23.0/mctl.css
+   (@mctlhq/css 0.23.0 — raw tokens + semantic theme layer.). Re-vendor from a newer pinned version; do not edit values. */
 :root {
   --mctl-surface-dark-bg: #0a0b0d;
   --mctl-surface-dark-elevated: #0f1114;
