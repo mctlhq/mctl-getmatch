@@ -1,4 +1,4 @@
-/* @mctlhq/css 0.22.0 — ecosystem.css. */
+/* @mctlhq/css 0.23.0 — ecosystem.css. */
 /* Public sites. Independent of the admin and Mini App theme layers.
    Host provides Onest for Cyrillic. Keep this file beside its font. */
 @font-face {
@@ -17,10 +17,27 @@
   --mx-line: #dfdfda;
   --mx-accent: #bc3d1d;
   --mx-mark: #b83d28;
+  --mx-blue: #1178b4;
+  --mx-violet: #7641ca;
+  --mx-amber: #b55a10;
+  --mx-green: #087862;
   --mx-width: min(1160px, 89%);
   --mx-height: 4.875rem;
+  /* One offset for fragment navigation while the bar is sticky. Hosts with a
+     taller wrapping bar can raise --mx-scroll-pad to the measured height. */
+  --mx-scroll-pad: max(var(--mx-height), min(calc(var(--mx-height) * 5), 50vh));
   color-scheme: light;
   scrollbar-gutter: stable;
+}
+/* The document scrolls, so the offset goes on the root element even when
+   .mx-site is a wrapper. Such hosts set --mx-scroll-pad on the root. It is
+   zero when the bar does not stick (see .mx-head). */
+:root:has(.mx-head) {
+  scroll-padding-top: clamp(
+    0px,
+    calc((100vh - 24rem - 1px) * 1000),
+    var(--mx-scroll-pad, clamp(4.875rem, 50vh, 24.375rem))
+  );
 }
 .mx-site[data-theme='dark'],
 .mx-site.dark:not([data-theme]),
@@ -34,6 +51,10 @@
   --mx-line: #35393e;
   --mx-accent: #ff9171;
   --mx-mark: #ed6547;
+  --mx-blue: #61bffc;
+  --mx-violet: #b596ff;
+  --mx-amber: #ffad5e;
+  --mx-green: #5cd3b4;
 }
 .mx-site body,
 .mx-site .mx-page {
@@ -57,8 +78,13 @@
   text-align: start;
 }
 .mx-head {
-  /* The bar can wrap at any text scale. Keep fragment targets unobstructed. */
-  position: relative;
+  /* The one sticky bar. It can wrap at any text scale, so it only sticks in
+     a viewport taller than 24rem. At exactly 24rem the difference is zero,
+     which would pin the bar and clear the fragment offset together. The
+     extra pixel makes that boundary scroll away. Media queries cannot do
+     this: their em ignores the root font size. */
+  position: sticky;
+  top: min(0px, calc((100vh - 24rem - 1px) * 1000));
   anchor-scope: --mx-invoker;
   z-index: 35;
   border-bottom: 1px solid var(--mx-line);
@@ -147,6 +173,35 @@
   margin-inline-start: auto;
   gap: 1.25rem;
 }
+/* One account control in the bar. The name stays on one line.
+   Product section links are not a second header; they sit in the page. */
+.mx-head .mx-account:not(:is(a, button, summary)) {
+  flex: 0 1 auto;
+  max-width: min(12rem, 100%);
+  min-width: 0;
+}
+/* Direct child of .mx-tools — the usual `<a class="mx-account">` slot. */
+.mx-head .mx-tools > .mx-account:is(a, button, summary) {
+  flex: 0 1 auto;
+  max-width: min(12rem, 100%);
+  min-width: 0;
+  display: inline-block;
+  /* Grows with the text, so large sizes do not clip accents or descenders. */
+  line-height: max(44px, 1.5em);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  overflow-wrap: normal;
+}
+.mx-head .mx-account :is(a, button, summary) {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  overflow-wrap: normal;
+}
 .mx-switch {
   gap: 0;
   background: var(--mx-soft);
@@ -220,10 +275,36 @@
 }
 .mx-picker a {
   display: flex;
+  align-items: center;
   overflow-wrap: anywhere;
   gap: 12px;
   padding: 8px 10px;
   border-radius: 11px;
+}
+.mx-glyph {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: min(2.15rem, 15vw);
+  height: min(2.15rem, 15vw);
+  max-width: 2.15rem;
+  max-height: 2.15rem;
+  border-radius: 10px;
+  flex: none;
+  color: var(--mx-hue);
+  background: color-mix(in srgb, var(--mx-hue) 11%, var(--mx-card));
+}
+.mx-glyph.tg {
+  --mx-hue: var(--mx-blue);
+}
+.mx-glyph.alice {
+  --mx-hue: var(--mx-violet);
+}
+.mx-glyph.gm {
+  --mx-hue: var(--mx-amber);
+}
+.mx-glyph.academy {
+  --mx-hue: var(--mx-green);
 }
 .mx-links > a:is([aria-current='page'], [aria-current='true']),
 .mx-picker a:is([aria-current='page'], [aria-current='true']) {
@@ -385,6 +466,13 @@
   selector(:popover-open) and (position-try-fallbacks: --mx-before-trigger) and (left: anchor(end))
     and (position-anchor: --mx-invoker) and (anchor-scope: --mx-invoker)
 ) {
+  .mx-head {
+    position: relative;
+    top: auto;
+  }
+  :root:has(.mx-head) {
+    scroll-padding-top: 0;
+  }
   .mx-bar,
   .mx-head .mx-links {
     display: flex;
@@ -411,6 +499,13 @@
 }
 /* Keep page targets reachable at high zoom and in landscape windows. */
 @media (max-height: 24em) {
+  .mx-head {
+    position: relative;
+    top: auto;
+  }
+  :root:has(.mx-head) {
+    scroll-padding-top: 0;
+  }
   .mx-head .mx-picker {
     inset-block-start: 4px;
     max-height: calc(100vh - 8px);
