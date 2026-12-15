@@ -1,0 +1,102 @@
+import { test, before, after } from "node:test";
+import assert from "node:assert/strict";
+import { createServer, request, type Server } from "node:http";
+import { SurfaceStore } from "../src/a2ui/surfaces.ts";
+import { loadConfig } from "../src/config.ts";
+import { FeedStore } from "../src/feed/store.ts";
+import { createApp } from "../src/server.ts";
+import { fixturePosts, ScriptedSource } from "./helpers.ts";
+
+const PRIMARY = "jb.example.test";
+const ALIAS = "gm.example.test";
+const KEYS = ["SESSION_SECRET", "DEV_LOGIN", "PUBLIC_URL", "ALIAS_HOSTS", "REDIRECT_HOSTS"];
+
+let server: Server;
+let port = 0;
+
+before(async () => {
+  process.env.SESSION_SECRET = "test-secret-test-secret-test-secret-00";
+  process.env.DEV_LOGIN = "1";
+  process.env.PUBLIC_URL = `https://${PRIMARY}`;
+  process.env.ALIAS_HOSTS = ` ${ALIAS.toUpperCase()} , `;
+  const feed = new FeedStore(new ScriptedSource([fixturePosts()]), "@g_jobbot", 1);
+  await feed.refresh();
+  server = createServer(createApp({ config: loadConfig(), feed, surfaces: new SurfaceStore(), editor: null }));
+  await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+  port = (server.address() as { port: number }).port;
+});
+after(async () => {
+  for (const k of KEYS) delete process.env[k];
+  server.closeAllConnections();
+  await new Promise<void>((r) => server.close(() => r()));
+});
+
+interface Res { status: number; headers: Record<string, string | string[] | undefined>; body: string }
+const call = (method: string, path: string, host: string, origin?: string): Promise<Res> =>
+  new Promise((resolve, reject) => {
+    const headers: Record<string, string> = { host, "content-type": "application/json" };
+    if (origin) headers.origin = origin;
+    const rq = request({ host: "127.0.0.1", port, path, method, headers }, (r) => {
+      let body = "";
+      r.on("data", (c) => (body += c));
+      r.on("end", () => resolve({ status: r.statusCode!, headers: r.headers, body }));
+    });
+    rq.on("error", reject);
+    rq.end(method === "POST" || method === "DELETE" ? "{}" : undefined);
+  });
+
+// Every endpoint that compares the Origin header. A new guard must be added here.
+const GUARDED: Array<[string, string]> = [
+  ["POST", "/api/edit"],
+  ["POST", "/agui"],
+  ["POST", "/api/match"],
+  ["POST", "/auth/logout"],
+  ["POST", "/api/shares"],
+  ["DELETE", "/api/shares/abc"],
+  ["POST", "/api/shares/abc/copy"],
+];
+
+for (const [method, path] of GUARDED) {
+  test(`${method} ${path}: alias origin passes the origin guard, primary too, foreign and wrong scheme do not`, async () => {
+    assert.notEqual((await call(method, path, ALIAS, `https://${ALIAS}`)).status, 403, "alias origin");
+    assert.notEqual((await call(method, path, PRIMARY, `https://${PRIMARY}`)).status, 403, "primary origin");
+    assert.equal((await call(method, path, ALIAS, "https://evil.example.test")).status, 403, "foreign origin");
+    assert.equal((await call(method, path, ALIAS, `http://${ALIAS}`)).status, 403, "alias on the wrong scheme");
+    assert.equal((await call(method, path, ALIAS)).status, 403, "no origin");
+  });
+}
+
+test("X-Robots-Tag: noindex only on alias hosts, never on the primary or /healthz", async () => {
+  assert.equal((await call("GET", "/", ALIAS)).headers["x-robots-tag"], "noindex");
+  assert.equal((await call("GET", "/api/me", ALIAS)).headers["x-robots-tag"], "noindex");
+  assert.equal((await call("GET", "/", PRIMARY)).headers["x-robots-tag"], undefined);
+  const health = await call("GET", "/healthz", ALIAS);
+  assert.equal(health.status, 200);
+  assert.equal(health.headers["x-robots-tag"], undefined);
+});
+
+test("an alias host is served, not redirected, and its page canonical points at PUBLIC_URL", async () => {
+  const r = await call("GET", "/", ALIAS);
+  assert.equal(r.status, 200);
+  assert.equal(r.headers.location, undefined);
+  assert.ok(r.body.includes(`<link rel="canonical" href="https://${PRIMARY}/">`));
+  assert.ok(r.body.includes(`<meta property="og:url" content="https://${PRIMARY}/">`));
+  assert.ok(!r.body.includes(ALIAS), "no alias host leaks into the page");
+});
+
+test("ALIAS_HOSTS validation: the PUBLIC_URL host and REDIRECT_HOSTS entries are refused at startup", () => {
+  const saved = { ...process.env };
+  try {
+    process.env.ALIAS_HOSTS = `${PRIMARY.toUpperCase()}`;
+    assert.throws(() => loadConfig(), /ALIAS_HOSTS must not contain the PUBLIC_URL host/);
+    process.env.ALIAS_HOSTS = `${ALIAS}, other.example.test`;
+    process.env.REDIRECT_HOSTS = "Other.example.test";
+    assert.throws(() => loadConfig(), /ALIAS_HOSTS must not overlap REDIRECT_HOSTS/);
+    delete process.env.REDIRECT_HOSTS;
+    assert.deepEqual(loadConfig().aliasHosts, [ALIAS, "other.example.test"]);
+    delete process.env.ALIAS_HOSTS;
+    assert.deepEqual(loadConfig().aliasHosts, []);
+  } finally {
+    for (const k of KEYS) { if (saved[k] === undefined) delete process.env[k]; else process.env[k] = saved[k]; }
+  }
+});

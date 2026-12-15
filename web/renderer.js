@@ -4,6 +4,7 @@
 (function () {
   "use strict";
 
+  // Opaque id, must equal src/a2ui/catalog.ts CATALOG_ID (kept on gm.mctl.ai on purpose).
   const CATALOG_ID = "https://gm.mctl.ai/a2ui/v1/catalog.json";
   const SERIES = 3; // categorical slots that validate all-pairs in both schemes
   // Freshness, by the newest post of a role. The list shows "current" roles and
