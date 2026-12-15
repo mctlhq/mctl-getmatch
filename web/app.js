@@ -627,11 +627,13 @@
     if (p.remote) bits.push("remote");
     if (p.relocation) bits.push("relocation");
     if (p.english) bits.push("English " + p.english);
+    const stale = !r.feed || r.feed.status !== "ok";
     matchNote("Profile read as: " + bits.join(" · ") + ". " +
       (r.matches.length ? `Top ${r.matches.length} of ${r.open} vacancies posted in the last 12 months.`
-        : r.considered && !r.open ? `The feed has ${r.considered} vacancies, but none was posted in the last 12 months and is still open.`
+        : stale ? "The feed is out of date, so an absence of matches cannot be confirmed."
+        : !r.open ? `The feed has ${r.considered} vacancies, but none was posted in the last 12 months and is still open.`
         : `No vacancy posted in the last 12 months (${r.open}) shares a skill with this profile.`) +
-      (r.feed && r.feed.status !== "ok" ? " " + "The feed is not up to date: these come from an older snapshot." : ""));
+      (r.matches.length && stale ? " The feed is not up to date: these come from an older snapshot." : ""));
     // Roles whose posts confirm every condition the profile states (salary, remote,
     // relocation, English) come first; the rest are close options, labelled with what
     // they miss or what their post does not say.
@@ -731,7 +733,8 @@
     if (!p || !p.salaryEur) { box.hidden = true; renderer.setPersonal({ expectEUR: null }); return; }
     renderer.setPersonal({ expectEUR: p.salaryEur });
     const f = feedNow();
-    if (!f.known) { box.hidden = true; return; }
+    // A retained snapshot says nothing about the market now: no comparison and no "no vacancy states a salary".
+    if (!f.fresh) { box.hidden = true; return; }
     const now = Date.now();
     const b = GmA2UI.benchmark(f.vacancies.filter((v) => GmA2UI.inMarket(v, now)), p.salaryEur, p.skills || [], f.fx, 10);
     box.replaceChildren();
@@ -753,6 +756,10 @@
     box.hidden = false;
   }
 
+  // A 2xx counts only with the expected shape; zero vacancies considered means the feed was not read.
+  function matchRead(b) {
+    return !!b && Array.isArray(b.matches) && Number.isFinite(b.considered) && Number.isFinite(b.open) && b.considered > 0;
+  }
   let matching = false;
   async function runMatch(profile) {
     const res = await fetch("/api/match", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ profile }) });
@@ -771,7 +778,8 @@
     try {
       const { res, body } = await runMatch(profile);
       if (asked !== forgotten) return;
-      if (res.ok && Array.isArray(body.matches)) { renderMatches(body); lastProfile = body.profile || null; renderBench(); }
+      if (res.ok && !matchRead(body)) { $("match-list").replaceChildren(); matchNote("The feed could not be read, so this profile was not ranked. That is not the same as no matches.", true); }
+      else if (res.ok) { renderMatches(body); lastProfile = body.profile || null; renderBench(); }
       else { $("match-list").replaceChildren(); matchNote(body.error || "HTTP " + res.status, true); }
     } catch (_) {
       if (asked !== forgotten) return;

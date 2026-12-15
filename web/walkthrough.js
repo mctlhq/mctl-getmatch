@@ -31,7 +31,9 @@
   };
   /** What the edit scene plays: the server's recorded real run when it can be drawn, else the script. */
   function editPlan(record) {
-    const ok = record && record.usable === true && Array.isArray(record.steps) && record.steps.length > 0 && Array.isArray(record.before) && Array.isArray(record.after);
+    const ok = record && record.usable === true && Array.isArray(record.steps) && record.steps.length > 0 && record.steps.every((s) => s && typeof s.name === "string") &&
+      Array.isArray(record.before) && Array.isArray(record.after) &&
+      typeof record.prompt === "string" && record.prompt && typeof record.reply === "string" && record.reply && typeof record.model === "string" && recordedAt(record.at) !== "";
     if (!ok) return { real: false, prompt: EDIT, steps: [{ name: "generate" }, { name: "validate" }], reply: REPLY, before: SCRIPT.before, after: SCRIPT.after };
     return { real: true, prompt: String(record.prompt), steps: record.steps, reply: String(record.reply), before: record.before, after: record.after, at: record.at, model: record.model };
   }
@@ -43,7 +45,7 @@
   const UNREAD = "The sample is not available right now, so an empty list here is not an answer. Try it below.";
   const STALE = "The feed is out of date right now, so the sample is not ranked against it. Try it below.";
   const EMPTY = "Nothing to show for the sample right now. Try it below.";
-  window.GmWalk = { _test: { editView, keptText, editPlan, recordedAt } };
+  window.GmWalk = { _test: { editView, keptText, editPlan, recordedAt, matchShaped } };
   const box = document.getElementById("walk");
   if (!box) return;
   const PROFILE = "Senior Python developer, 6 years. FastAPI, Django, PostgreSQL, Kafka, Redis, Docker, Kubernetes, CI/CD. Looking for relocation, from 5000 EUR a month. English B2.";
@@ -211,7 +213,8 @@
     if (!window.GmFirstData || !window.GmA2UI) return Promise.resolve(null);
     const limit = new Promise((resolve) => setTimeout(() => resolve(null), 8000));
     return Promise.race([window.GmFirstData, limit]).then((model) => {
-      const read = model && model.feed && (model.feed.status === "ok" || model.feed.status === "stale");
+      // A retained snapshot is not the feed now: zero or "none of" built from it would be a claim about today.
+      const read = model && model.feed && model.feed.status === "ok";
       return read && Array.isArray(model.vacancies) ? model.vacancies : null;
     });
   }
@@ -222,9 +225,15 @@
       .then((d) => (d && d.status === "ok" ? d.record : null))
       .catch(() => null);
   }
+  /** The answer shape the page relies on; considered 0 means the feed was not read, not "no matches". */
+  function matchShaped(d) {
+    return !!d && Array.isArray(d.matches) && !!d.feed && typeof d.feed.status === "string" && Number.isFinite(d.considered) && Number.isFinite(d.open) && d.considered > 0;
+  }
   function readMatch() {
     return fetch("/api/match", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ profile: PROFILE }) })
       .then((r) => (r.ok ? r.json() : Promise.reject(new Error("HTTP " + r.status))))
+      // A 2xx without the expected shape is a failed read, not an empty answer.
+      .then((d) => (matchShaped(d) ? d : { failed: true }))
       .catch(() => ({ failed: true }));
   }
 

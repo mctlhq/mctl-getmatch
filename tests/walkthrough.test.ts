@@ -108,3 +108,33 @@ test("the edit plan uses a recorded real run only when the scene can draw it", (
     assert.match(plan.prompt, /relocation/);
   }
 });
+
+test("a 2xx match answer without the expected shape, or with nothing considered, is unread", () => {
+  const { matchShaped } = load();
+  const ok = { matches: [], considered: 3, open: 2, feed: { status: "ok" } };
+  assert.equal(matchShaped(ok), true);
+  for (const bad of [null, {}, { matches: null, considered: 3, open: 2, feed: { status: "ok" } }, { ...ok, feed: undefined }, { ...ok, considered: 0 }, { ...ok, open: "2" }]) {
+    assert.equal(matchShaped(bad), false);
+  }
+});
+
+test("a stale feed builds no edit scene from the retained snapshot", async () => {
+  const { screen } = await walk({ status: "stale" });
+  assert.ok(!screen.includes(REPLAY));
+  assert.doesNotMatch(screen, /open recent roles|No recent roles/);
+});
+
+test("a recording missing its prompt, reply, model or time falls back to the labelled replay", () => {
+  const { editPlan } = load();
+  const rec = { usable: true, prompt: "P", reply: "R", model: "m", at: "2026-12-01T19:30:12.000Z", steps: [{ name: "generate" }], before: [], after: [] };
+  assert.equal(editPlan(rec).real, true);
+  for (const bad of [{ prompt: undefined }, { reply: undefined }, { model: undefined }, { at: undefined }, { steps: [{}] }]) {
+    assert.equal(editPlan({ ...rec, ...bad }).real, false);
+  }
+});
+
+test("a 2xx match answer with no matches array reads as unavailable, not empty", async () => {
+  const { screen } = await walk({ matches: {} as any });
+  assert.ok(screen.includes(UNREAD));
+  assert.ok(!screen.includes(EMPTY));
+});

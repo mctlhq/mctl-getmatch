@@ -5,10 +5,10 @@ import { runInNewContext } from "node:vm";
 import { FakeElement, fakeDocument } from "./fake-dom.ts";
 
 const role = (id: number) => ({ id, date: new Date().toISOString(), stack: ["Go"] });
-const ANSWER = { matches: [], feed: { status: "ok" }, profile: { salaryEur: 5000, skills: ["Go"] } };
+const ANSWER = { matches: [], considered: 3, open: 2, feed: { status: "ok" }, profile: { salaryEur: 5000, skills: ["Go"] } };
 
 /** Runs app.js for a returning visitor with a saved profile. */
-async function visit(vacancies: object[], held?: Promise<void>, opts: { status?: string; late?: boolean } = {}) {
+async function visit(vacancies: object[], held?: Promise<void>, opts: { status?: string; late?: boolean; answer?: object } = {}) {
   const byId: Record<string, FakeElement> = {};
   const listeners: Record<string, (ev: { data: string }) => void> = {};
   const data = { feed: { status: opts.status ?? "ok" }, vacancies };
@@ -26,7 +26,7 @@ async function visit(vacancies: object[], held?: Promise<void>, opts: { status?:
     setTimeout: () => 0,
     GmRunLog: { mount: () => ({}) },
     EventSource: class { addEventListener(name: string, fn: (ev: { data: string }) => void) { listeners[name] = fn; } close() {} },
-    fetch: async (url: string) => { asked.push(url); await held; return { ok: true, status: 200, json: async () => ANSWER }; },
+    fetch: async (url: string) => { asked.push(url); await held; return { ok: true, status: 200, json: async () => opts.answer ?? ANSWER }; },
   };
   ctx.window = ctx;
   runInNewContext(readFileSync(new URL("../web/renderer.js", import.meta.url), "utf8"), ctx);
@@ -80,4 +80,32 @@ test("Forget me before the feed arrives does not bring the old visit back", asyn
   byId["forget-me"]!.listeners.click!();
   await feed();
   assert.notEqual(byId["visit-banner"]?.hidden, false);
+});
+
+async function submit(opts: Parameters<typeof visit>[2]) {
+  const r = await visit([role(1)], undefined, opts);
+  r.byId["match-input"]!.value = "Go developer";
+  await r.byId["match-form"]!.listeners.submit!({ preventDefault() {} });
+  return r;
+}
+
+test("a stale feed gives no salary comparison and no absence claim", async () => {
+  const { byId } = await submit({ status: "stale" });
+  assert.notEqual(byId["bench"]?.hidden, false);
+  assert.doesNotMatch(byId["bench"]?.textContent ?? "", /No vacancy/);
+});
+
+test("a 2xx answer without the expected shape, or with nothing considered, is not 'no matches'", async () => {
+  for (const answer of [{}, { matches: null }, { matches: [] }, { matches: [], considered: 0, open: 0, feed: { status: "ok" } }]) {
+    const { byId } = await submit({ answer });
+    assert.match(byId["match-note"]!.textContent, /could not be read/);
+    assert.doesNotMatch(byId["match-note"]!.textContent, /No vacancy|Profile read as/);
+  }
+});
+
+test("an empty answer from a stale feed does not say no vacancy matches", async () => {
+  const { byId } = await submit({ answer: { ...ANSWER, feed: { status: "stale" } } });
+  assert.match(byId["match-note"]!.textContent, /cannot be confirmed/);
+  assert.doesNotMatch(byId["match-note"]!.textContent, /No vacancy posted/);
+  assert.doesNotMatch(byId["match-note"]!.textContent, /older snapshot/);
 });
