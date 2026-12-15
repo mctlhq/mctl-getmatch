@@ -157,14 +157,19 @@ export function createApp(deps: AppDeps) {
   let sharedUnreadable = deps.sharedUnreadable ?? false;
   const publicOrigin = new URL(config.publicUrl).origin;
   // The one place that decides which Origin may call the state-changing
-  // endpoints: the primary, or an alias host on the same scheme. A browser on
-  // an alias host sends that host as Origin, so comparing to publicOrigin
-  // alone would answer 403 on every POST there. Every guard goes through this.
+  // endpoints. The Origin must be the very host the request was sent to
+  // (scheme + Host header, port included), and that host must be the primary or
+  // an alias. So a page on an alias cannot drive a request to the primary host,
+  // nor the reverse, and a non-default port keeps working. Any other Host keeps
+  // the old rule: only the primary origin. Every guard goes through this.
   const publicScheme = new URL(config.publicUrl).protocol;
-  const allowedOrigins = new Set([publicOrigin, ...config.aliasHosts.map((h) => `${publicScheme}//${h}`)]);
+  const servedHostnames = new Set([new URL(config.publicUrl).hostname.toLowerCase(), ...config.aliasHosts]);
   const originOk = (req: IncomingMessage): boolean => {
     const o = req.headers.origin;
-    return typeof o === "string" && allowedOrigins.has(o);
+    if (typeof o !== "string") return false;
+    const host = (req.headers.host ?? "").toLowerCase();
+    if (host && servedHostnames.has(host.replace(/:\d+$/, ""))) return o === `${publicScheme}//${host}`;
+    return o === publicOrigin;
   };
   const secure = config.publicUrl.startsWith("https://");
   const sessions = config.sessionSecret ? new Sessions(new Signer(config.sessionSecret), secure) : null;

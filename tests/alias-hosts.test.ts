@@ -63,6 +63,9 @@ for (const [method, path] of GUARDED) {
     assert.equal((await call(method, path, ALIAS, "https://evil.example.test")).status, 403, "foreign origin");
     assert.equal((await call(method, path, ALIAS, `http://${ALIAS}`)).status, 403, "alias on the wrong scheme");
     assert.equal((await call(method, path, ALIAS)).status, 403, "no origin");
+    // The Origin must be the host the request went to: an alias page cannot drive the primary, nor the reverse.
+    assert.equal((await call(method, path, PRIMARY, `https://${ALIAS}`)).status, 403, "alias origin sent to the primary host");
+    assert.equal((await call(method, path, ALIAS, `https://${PRIMARY}`)).status, 403, "primary origin sent to an alias host");
   });
 }
 
@@ -119,4 +122,30 @@ test("ALIAS_HOSTS entries with a scheme, port or path are a startup error", () =
     assert.throws(() => loadConfig(), /bare host names/, bad);
   }
   process.env.ALIAS_HOSTS = ALIAS;
+});
+
+test("a non-default PUBLIC_URL port: the alias Origin must carry the same port as the Host", async () => {
+  const saved = { ...process.env };
+  process.env.PUBLIC_URL = `https://${PRIMARY}:8443`;
+  process.env.ALIAS_HOSTS = ALIAS;
+  const feed = new FeedStore(new ScriptedSource([fixturePosts()]), "@g_jobbot", 1);
+  await feed.refresh();
+  const srv = createServer(createApp({ config: loadConfig(), feed, surfaces: new SurfaceStore(), editor: null }));
+  await new Promise<void>((r) => srv.listen(0, "127.0.0.1", r));
+  const prt = (srv.address() as { port: number }).port;
+  const post = (host: string, origin: string): Promise<number> =>
+    new Promise((resolve, reject) => {
+      const rq = request({ host: "127.0.0.1", port: prt, path: "/api/match", method: "POST", headers: { host, origin, "content-type": "application/json" } }, (r) => { r.resume(); r.on("end", () => resolve(r.statusCode!)); });
+      rq.on("error", reject);
+      rq.end("{}");
+    });
+  try {
+    assert.notEqual(await post(`${ALIAS}:8443`, `https://${ALIAS}:8443`), 403, "alias with port");
+    assert.equal(await post(`${ALIAS}:8443`, `https://${ALIAS}`), 403, "alias origin without the port");
+    assert.notEqual(await post(`${PRIMARY}:8443`, `https://${PRIMARY}:8443`), 403, "primary with port");
+  } finally {
+    for (const k of KEYS) { if (saved[k] === undefined) delete process.env[k]; else process.env[k] = saved[k]; }
+    srv.closeAllConnections();
+    await new Promise<void>((r) => srv.close(() => r()));
+  }
 });
