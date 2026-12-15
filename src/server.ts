@@ -169,7 +169,7 @@ export function createApp(deps: AppDeps) {
   ]);
   // Host name of the request without a port ("" when missing). The redirect and
   // sign-in paths match on it exactly as before: any port, no strict parsing.
-  const requestHostname = (req: IncomingMessage): string => (req.headers.host ?? "").toLowerCase().replace(/:\d+$/, "");
+  const requestHostname = (req: IncomingMessage): string => (req.headers.host ?? "").toLowerCase().replace(/:\d+$/, "").replace(/\.$/, "");
   const originOk = (req: IncomingMessage): boolean => {
     const o = req.headers.origin;
     return typeof o === "string" && allowedOrigins.has(o);

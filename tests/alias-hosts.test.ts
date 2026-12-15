@@ -181,3 +181,18 @@ test("REDIRECT_HOSTS keep matching on any port, and a bracketed IPv6 primary pas
     await new Promise<void>((r) => srv.close(() => r()));
   }
 });
+
+test("ALIAS_HOSTS entries are canonicalised like a browser's Host: numeric forms and a trailing dot", () => {
+  process.env.ALIAS_HOSTS = "127.1, Gm.Example.Test.";
+  try {
+    assert.deepEqual(loadConfig().aliasHosts, ["127.0.0.1", "gm.example.test"]);
+  } finally {
+    process.env.ALIAS_HOSTS = ALIAS;
+  }
+});
+
+test("a Host with a trailing dot still counts as the alias for the sign-in redirect", async () => {
+  const r = await call("GET", "/auth/login", `${ALIAS}.`);
+  assert.equal(r.status, 302);
+  assert.equal(r.headers.location, `https://${PRIMARY}/auth/login`);
+});
