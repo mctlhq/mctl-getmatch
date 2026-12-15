@@ -156,35 +156,23 @@ export function createApp(deps: AppDeps) {
   let sharedPublishedAt: string | null = deps.sharedPublishedAt ?? null;
   let sharedUnreadable = deps.sharedUnreadable ?? false;
   // The one place that decides which Origin may call the state-changing
-  // endpoints. The Origin must be the very origin the request was sent to
-  // (scheme + the Host header, default ports normalised the way a browser
-  // serialises them), and that host must be the primary or an alias. So a page
-  // on an alias cannot drive the primary host, nor the reverse. A Host that is
-  // neither (or one that does not parse) is refused: there is no fallback to
-  // "the primary origin", because a browser always sends a consistent pair.
-  const publicScheme = new URL(config.publicUrl).protocol;
-  const servedHostnames = new Set([new URL(config.publicUrl).hostname.toLowerCase(), ...config.aliasHosts]);
-  // The Host header as a URL, or null when it is missing, is not a plain
-  // host[:port] authority (userinfo, path, brackets, spaces are refused: a Host
-  // field cannot carry them, a general URL parser would accept them), or names a
-  // port other than the one PUBLIC_URL uses (the primary and its aliases share it).
-  const publicPort = new URL(config.publicUrl).port;
-  const hostUrl = (req: IncomingMessage, scheme = publicScheme): URL | null => {
-    const h = req.headers.host;
-    if (typeof h !== "string" || !/^(\[[0-9a-f:.]+\]|[a-z0-9]([a-z0-9.-]*[a-z0-9])?)(:\d{1,5})?$/i.test(h)) return null;
-    try {
-      const u = new URL(`${scheme}//${h}`);
-      return u.port === publicPort ? u : null;
-    } catch { return null; }
-  };
+  // endpoints: the primary origin or one of its alias hosts. The set is built
+  // once at startup and canonicalised with the URL parser (same scheme and port
+  // as PUBLIC_URL), so nothing about the request's Host is parsed per request.
+  // Both hosts serve the same trusted code, so a page on an alias calling the
+  // primary is the app calling itself, not a cross-site request. Every guard
+  // goes through this.
+  const publicUrlParsed = new URL(config.publicUrl);
+  const allowedOrigins = new Set([
+    publicUrlParsed.origin,
+    ...config.aliasHosts.map((h) => new URL(`${publicUrlParsed.protocol}//${h}${publicUrlParsed.port ? `:${publicUrlParsed.port}` : ""}`).origin),
+  ]);
   // Host name of the request without a port ("" when missing). The redirect and
   // sign-in paths match on it exactly as before: any port, no strict parsing.
   const requestHostname = (req: IncomingMessage): string => (req.headers.host ?? "").toLowerCase().replace(/:\d+$/, "");
   const originOk = (req: IncomingMessage): boolean => {
     const o = req.headers.origin;
-    const u = hostUrl(req);
-    if (typeof o !== "string" || !u || !servedHostnames.has(u.hostname.toLowerCase())) return false;
-    return o === u.origin;
+    return typeof o === "string" && allowedOrigins.has(o);
   };
   const secure = config.publicUrl.startsWith("https://");
   const sessions = config.sessionSecret ? new Sessions(new Signer(config.sessionSecret), secure) : null;
