@@ -1,3 +1,4 @@
+import { runInNewContext } from "node:vm";
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { createServer, type Server } from "node:http";
@@ -54,6 +55,47 @@ test("the public page can load its design assets from this origin", async () => 
   const license = await fetch(base + "/static/syne-OFL.txt");
   assert.equal(license.status, 200);
   assert.match(await license.text(), /SIL Open Font License/);
+});
+
+test("the page theme follows the system only, live, and ignores a stored choice", async () => {
+  const html = await (await fetch(base + "/")).text();
+  assert.doesNotMatch(html, /data-mx-theme|auto-theme/);
+  assert.doesNotMatch(html, /docs\.mctl\.ai|mctl\.ai\/platform/);
+  const dataset: Record<string, string> = {};
+  let changed = () => {};
+  const media = { matches: true, addEventListener: (_: string, fn: () => void) => { changed = fn; } };
+  const script = await (await fetch(base + "/static/theme.js")).text();
+  runInNewContext(script, {
+    document: { documentElement: { dataset } },
+    matchMedia: (q: string) => { assert.equal(q, "(prefers-color-scheme: dark)"); return media; },
+    localStorage: { getItem: () => "light" },
+  });
+  assert.equal(dataset.theme, "dark");
+  media.matches = false;
+  changed();
+  assert.equal(dataset.theme, "light");
+  const app = await (await fetch(base + "/static/app.js")).text();
+  assert.doesNotMatch(app, /gm-theme"|data-mx-theme|auto-theme/);
+});
+
+test("the public page is English only and keeps the disclaimer short", async () => {
+  const html = await (await fetch(base + "/")).text();
+  assert.match(html, /<html lang="en"/);
+  assert.doesNotMatch(html, /\p{Script=Cyrillic}/u);
+  assert.doesNotMatch(html, /data-mx-lang|class="l (en|ru)"|data-text-ru/);
+  for (const name of ["app.js", "walkthrough.js", "runlog.js"]) {
+    const res = await fetch(`${base}/static/${name}`);
+    assert.equal(res.status, 200, name);
+    const script = await res.text();
+    assert.doesNotMatch(script, /\p{Script=Cyrillic}|gm-lang|data-mx-lang|ru-RU/u, name);
+  }
+  // A saved profile only fills the form again, and the checkbox promises no more.
+  assert.match(html, /id="match-remember"> Remember it on this device, to fill the form next time</);
+  // Static copy cannot know the feed state, so it never calls the feed live.
+  assert.doesNotMatch(html, /Live ·|Live walkthrough|\b(are|is|read) live\b|\blive (vacanc|feed|dashboard)|a live,/i);
+  assert.doesNotMatch(/<figure class="demo"[\s\S]*?<\/figure>/.exec(html)?.[0] ?? "", /(?<!aria-)\blive\b|feed now/i);
+  const note = /<div class="job-note">([\s\S]*?)<\/div>/.exec(html)?.[1] ?? "";
+  assert.match(note, /<p>Concept demo by MCTL\. Not affiliated with or endorsed by getmatch, a trademark of its owner\.<\/p>\s*<details>\s*<summary>About the data<\/summary>/);
 });
 
 test("probes: /healthz reports the feed, /readyz answers without it", async () => {

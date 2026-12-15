@@ -49,9 +49,9 @@
 
   const seconds = (ms) => (ms < 100 ? "<0.1" : (ms / 1000).toFixed(1));
   const STEP = {
-    generate: ["generate · the model writes the layout", "generate · модель пишет раскладку"],
-    validate: ["validate · checked against the catalog", "validate · проверка по каталогу"],
-    retry: ["retry · the model corrects it", "retry · модель исправляет"],
+    generate: "generate · the model writes the layout",
+    validate: "validate · checked against the catalog",
+    retry: "retry · the model corrects it",
   };
   const MARK = { running: "…", done: "✓", failed: "✗", unknown: "?" };
 
@@ -60,11 +60,6 @@
     if (cls) n.className = cls;
     if (text != null) n.textContent = text;
     return n;
-  }
-  function bi(node, en, ru) {
-    node.appendChild(el("span", "l en", en));
-    node.appendChild(el("span", "l ru", ru));
-    return node;
   }
 
   /** The log inside `box`, newest run first. */
@@ -78,18 +73,18 @@
         item.appendChild(el("p", "run-prompt", run.prompt));
         const steps = el("ol", "run-steps");
         for (const s of run.steps) {
-          const text = STEP[s.name] || [s.name, s.name];
+          const text = STEP[s.name] || s.name;
           const time = s.ms == null ? "" : " · " + seconds(s.ms) + " s";
           const li = el("li", s.state);
           li.appendChild(el("b", null, MARK[s.state]));
-          bi(li, text[0] + time, text[1] + time.replace(" s", " с"));
+          li.appendChild(el("span", null, text + time));
           steps.appendChild(li);
         }
         item.appendChild(steps);
         const total = run.end == null ? "" : seconds(run.end - run.at);
         const result = el("p", "run-result");
-        if (run.state === "running") bi(result, "AG-UI run in progress…", "Идёт запуск AG-UI…");
-        else if (run.state === "unknown") bi(result, "The connection dropped: the edit may or may not have been applied; check the dashboard.", "Соединение оборвалось: правка могла примениться, а могла и нет; проверьте дашборд.");
+        if (run.state === "running") result.appendChild(el("span", null, "AG-UI run in progress…"));
+        else if (run.state === "unknown") result.appendChild(el("span", null, "The connection dropped: the edit may or may not have been applied; check the dashboard."));
         else result.textContent = run.reply || "OK";
         item.appendChild(result);
         if (run.state !== "running") {

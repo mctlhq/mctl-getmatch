@@ -1,32 +1,11 @@
 // Hero walkthrough, a loop of two scenes. First an edit by prompt: a real model
 // run recorded by the server (steps, durations, reply and the layout the model
-// produced) while the vacancy list moves up and narrows to relocation, over the
-// vacancies in the feed now; without a usable recording, a scripted replay
-// labelled as such. Then the sample profile, ranked against the live feed. Every value from the server is set with textContent; links are
+// produced) while the vacancy list moves up and narrows to relocation, over
+// vacancies from the feed; without a usable recording, a scripted replay
+// labelled as such. Then the sample profile, ranked against the feed. Every value from the server is set with textContent; links are
 // https only. With reduced motion the final frame is shown and nothing moves.
 (function () {
   "use strict";
-  /** What the header may claim. A kept snapshot after a failed refresh is not "live". */
-  function headState(data) {
-    const feed = data && data.feed;
-    if (!feed || feed.status === "ok") return { live: true };
-    const at = feed.fetchedAt ? String(feed.fetchedAt).slice(0, 10) : null;
-    return {
-      live: false,
-      en: at ? "Feed as of " + at + " · the latest refresh failed" : "Feed snapshot · the latest refresh failed",
-      ru: at ? "Лента на " + at + " · последнее обновление не удалось" : "Снимок ленты · последнее обновление не удалось",
-    };
-  }
-  /** Why there is nothing to play: an unread feed is not an empty one. */
-  function emptyText(data) {
-    if (data && data.considered > 0 && data.open === 0) {
-      return { en: "The feed was read, but no role in it is open right now.", ru: "Ленту прочитали, но открытых вакансий в ней сейчас нет." };
-    }
-    if (data && data.considered > 0) {
-      return { en: "The feed was read; no open role shares a skill with the sample profile.", ru: "Ленту прочитали; ни одна открытая вакансия не совпадает с примером профиля по навыкам." };
-    }
-    return { en: "The live feed could not be read just now. Try the sample profile below.", ru: "Живую ленту сейчас прочитать не удалось. Попробуйте пример профиля ниже." };
-  }
   /** What the edit scene shows: the open recent roles, and which of them offer relocation. */
   function editView(vacancies, fresh) {
     const current = vacancies.filter((v) => v.listing !== "closed" && fresh(v) !== "archive");
@@ -39,15 +18,12 @@
   }
   /** The count under the filtered list. Zero is an answer from a read feed, and is said as one. */
   function keptText(view) {
-    if (!view.total) return { en: "The feed was read; no role posted in the last 30 days is open.", ru: "Ленту прочитали; открытых вакансий за последние 30 дней нет." };
-    if (!view.kept) return { en: "None of " + view.total + " open recent roles offers relocation.", ru: "Релокацию не предлагает ни одна из " + view.total + " свежих открытых вакансий." };
-    return { en: view.kept + " of " + view.total + " open recent roles offer relocation.", ru: "Релокацию предлагают " + view.kept + " из " + view.total + " свежих открытых вакансий." };
+    if (!view.total) return "No recent roles to show.";
+    if (!view.kept) return "None of " + view.total + " open recent roles offers relocation.";
+    return view.kept + " of " + view.total + " open recent roles offer relocation.";
   }
-  const EDIT = {
-    en: "Put the vacancy list first and show only jobs with relocation",
-    ru: "Поставь список вакансий первым и покажи только вакансии с релокацией",
-  };
-  const REPLY = { en: "Moved the list to the top and kept relocation only.", ru: "Список перенесён наверх, оставлена только релокация." };
+  const EDIT = "Put the vacancy list first and show only jobs with relocation";
+  const REPLY = "Moved the list to the top and kept relocation only.";
 
   const SCRIPT = {
     before: [{ id: "title", component: "Text" }, { id: "kpis", component: "Row" }, { id: "charts", component: "Row" }, { id: "jobs", component: "Column", hasList: true }],
@@ -55,8 +31,10 @@
   };
   /** What the edit scene plays: the server's recorded real run when it can be drawn, else the script. */
   function editPlan(record) {
-    const ok = record && record.usable === true && Array.isArray(record.steps) && record.steps.length > 0 && Array.isArray(record.before) && Array.isArray(record.after);
-    if (!ok) return { real: false, prompt: EDIT.en, promptRu: EDIT.ru, steps: [{ name: "generate" }, { name: "validate" }], reply: REPLY.en, replyRu: REPLY.ru, before: SCRIPT.before, after: SCRIPT.after };
+    const ok = record && record.usable === true && Array.isArray(record.steps) && record.steps.length > 0 && record.steps.every((s) => s && typeof s.name === "string") &&
+      Array.isArray(record.before) && Array.isArray(record.after) &&
+      typeof record.prompt === "string" && record.prompt && typeof record.reply === "string" && record.reply && typeof record.model === "string" && recordedAt(record.at) !== "";
+    if (!ok) return { real: false, prompt: EDIT, steps: [{ name: "generate" }, { name: "validate" }], reply: REPLY, before: SCRIPT.before, after: SCRIPT.after };
     return { real: true, prompt: String(record.prompt), steps: record.steps, reply: String(record.reply), before: record.before, after: record.after, at: record.at, model: record.model };
   }
   /** "recorded 19:30 UTC": the time the model run finished. */
@@ -64,14 +42,14 @@
     const d = new Date(at);
     return Number.isNaN(d.getTime()) ? "" : d.toISOString().slice(11, 16) + " UTC";
   }
-  window.GmWalk = { _test: { headState, emptyText, editView, keptText, editPlan, recordedAt } };
+  const UNREAD = "The sample is not available right now, so an empty list here is not an answer. Try it below.";
+  const STALE = "The feed is out of date right now, so the sample is not ranked against it. Try it below.";
+  const EMPTY = "Nothing to show for the sample right now. Try it below.";
+  window.GmWalk = { _test: { editView, keptText, editPlan, recordedAt, matchShaped } };
   const box = document.getElementById("walk");
   if (!box) return;
-  const PROFILE = {
-    en: "Senior Python developer, 6 years. FastAPI, Django, PostgreSQL, Kafka, Redis, Docker, Kubernetes, CI/CD. Looking for relocation, from 5000 EUR a month. English B2.",
-    ru: "Senior Python-разработчик, 6 лет. FastAPI, Django, PostgreSQL, Kafka, Redis, Docker, Kubernetes, CI/CD. Ищу релокацию, от 5000 EUR в месяц. Английский B2.",
-  };
-  const ASK = { en: " Where can I apply?", ru: " Куда откликнуться?" };
+  const PROFILE = "Senior Python developer, 6 years. FastAPI, Django, PostgreSQL, Kafka, Redis, Docker, Kubernetes, CI/CD. Looking for relocation, from 5000 EUR a month. English B2.";
+  const ASK = " Where can I apply?";
   const still = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
   function el(tag, cls, kids) {
@@ -80,16 +58,10 @@
     for (const k of kids || []) n.appendChild(typeof k === "string" ? document.createTextNode(k) : k);
     return n;
   }
-  /** One node per language; the page's CSS shows the current one, so a toggle needs no re-render. */
-  function bi(en, ru, tag) {
-    const f = document.createDocumentFragment();
-    f.appendChild(el(tag || "span", "l en", [en]));
-    f.appendChild(el(tag || "span", "l ru", [ru == null ? en : ru]));
-    return f;
-  }
+  const span = (text) => el("span", null, [text]);
   function reason(r, sign) {
     const p = el("p", "walk-reason " + sign);
-    p.appendChild(bi(r.text, r.textRu));
+    p.appendChild(span(r.text));
     return p;
   }
 
@@ -98,10 +70,9 @@
 
   function frames(data) {
     const me = el("div", "walk-msg me");
-    me.appendChild(bi(PROFILE.en + ASK.en, PROFILE.ru + ASK.ru));
+    me.appendChild(span(PROFILE + ASK));
     const tool = el("div", "walk-tool");
-    tool.appendChild(bi("→ jobfeed_match_vacancies · " + data.considered + " roles in the feed, " + data.open + " open",
-      "→ jobfeed_match_vacancies · " + data.considered + " вакансий в ленте, " + data.open + " открыты"));
+    tool.appendChild(span("→ jobfeed_match_vacancies · " + data.considered + " roles in the feed, " + data.open + " open"));
     const cards = data.matches.slice(0, 3).map((m, i) => {
       const c = el("article", "walk-card" + (i === 0 ? " pick" : ""));
       c.appendChild(el("h3", null, [m.title, el("span", null, [" · " + m.company]), el("b", "walk-score", [m.score + "/100"])]));
@@ -112,7 +83,7 @@
       if (i === 0 && typeof m.url === "string" && /^https:\/\//.test(m.url)) {
         const a = el("a", "walk-go");
         a.href = m.url; a.target = "_blank"; a.rel = "noopener";
-        a.appendChild(bi("Open on getmatch.ru ↗", "Открыть на getmatch.ru ↗"));
+        a.appendChild(span("Open on getmatch.ru ↗"));
         c.appendChild(a);
       }
       return c;
@@ -120,17 +91,18 @@
     return [me, tool].concat(cards);
   }
 
-  function line(cls, en, ru) {
-    const n = el("div", cls);
-    n.appendChild(bi(en, ru));
-    return n;
+  function line(cls, text) {
+    return el("div", cls, [span(text)]);
   }
-  const BLOCK = { title: ["Heading", "Заголовок"], kpis: ["Figures", "Показатели"], filters: ["Filters", "Фильтры"], charts: ["Charts", "Графики"], jobs: ["Vacancies", "Вакансии"] };
+  const BLOCK = { title: "Heading", kpis: "Figures", filters: "Filters", charts: "Charts", jobs: "Vacancies" };
   const msText = (ms) => (ms < 100 ? "<0.1" : (ms / 1000).toFixed(1)) + " s";
   /** The edit scene's nodes and the moments that change them. */
   function editScene(view, plan) {
+    const kind = el("div", "walk-tool walk-kind", [plan.real
+      ? "Real model run · recorded " + recordedAt(plan.at) + " · " + plan.model
+      : "Replay · edit by prompt, vacancies from the feed"]);
     const ask = el("div", "walk-msg me");
-    ask.appendChild(bi(plan.prompt, plan.promptRu == null ? plan.prompt : plan.promptRu));
+    ask.appendChild(span(plan.prompt));
     const chipTexts = ["RUN_STARTED"].concat(plan.steps.map((st) => st.name + (typeof st.ms === "number" ? " · " + msText(st.ms) : "")), ["RUN_FINISHED"]);
     const chips = chipTexts.map((t) => el("li", null, [t]));
     const run = el("div", "walk-run", [el("span", "walk-tool", ["AG-UI"]), el("ol", "walk-steps", chips)]);
@@ -140,17 +112,15 @@
       if (v.relocation) li.appendChild(el("em", null, ["relocation"]));
       return li;
     });
-    const t = keptText(view);
     const filter = el("em", "walk-filter", ["relocation: yes"]);
     const nodes = new Map();
     let list = null;
     for (const b of plan.before.concat(plan.after)) {
       if (nodes.has(b.id)) continue;
-      const names = BLOCK[b.id] || [b.component, b.component];
-      const title = line("walk-block-title", names[0], names[1]);
+      const title = line("walk-block-title", BLOCK[b.id] || b.component);
       let node;
       if (b.hasList) {
-        node = el("div", "walk-block walk-list", [title, filter, el("ul", null, rows), line("walk-count", t.en, t.ru)]);
+        node = el("div", "walk-block walk-list", [title, filter, el("ul", null, rows), line("walk-count", keptText(view))]);
         list = node;
       } else node = el("div", "walk-block", [title].concat(b.component === "Text" ? [] : [bars(b.component === "Row" && b.id === "kpis" ? 4 : 3)]));
       nodes.set(b.id, node);
@@ -158,7 +128,7 @@
     const board = el("div", "walk-board");
     const place = (order) => { for (const b of order) board.appendChild(nodes.get(b.id)); };
     place(plan.before);
-    const reply = line("walk-reply", plan.reply, plan.replyRu == null ? plan.reply : plan.replyRu);
+    const reply = line("walk-reply", plan.reply);
     const on = (n) => () => n.classList.add("on");
     const activate = (i) => () => {
       if (i) chips[i - 1].classList.replace("now", "past");
@@ -184,7 +154,7 @@
     return {
       name: "edit",
       real: plan.real,
-      nodes: [ask, run, board, reply],
+      nodes: [kind, ask, run, board, reply],
       beats,
       hold: 4500,
       reset() {
@@ -207,10 +177,6 @@
   }
 
   let scenes = [], current = 0, beat = 0, timer = null, visible = true;
-  const label = box.querySelector(".walk-label");
-  let matchLabel = label ? Array.from(label.childNodes) : [];
-  let editLabel = el("span", null, [bi("Replay · edit by prompt, vacancies from the feed", "Повтор · правка промптом, вакансии из ленты")]);
-  let staleLabel = null;
   const host = box.querySelector(".walk-host");
   const hosts = host ? host.textContent : "";
   /** All scenes share one grid cell, so the box keeps the tallest one's height. */
@@ -220,8 +186,6 @@
     box.classList.remove("done");
     // Edits by prompt over AG-UI are the site's own; chat hosts use MCP Apps.
     if (host) host.textContent = scenes[i].name === "edit" ? "web · AG-UI" : hosts;
-    // A stale feed stays labelled stale over both scenes.
-    if (label) label.replaceChildren(...(staleLabel || (scenes[i].name === "edit" ? [editLabel] : matchLabel)));
   }
   function tick() {
     timer = null;
@@ -241,22 +205,16 @@
 
   function note(t) {
     const p = el("p", "walk-note on");
-    p.appendChild(bi(t.en, t.ru));
+    p.appendChild(span(t));
     return p;
-  }
-  function setHead(data) {
-    const h = headState(data);
-    if (h.live) return;
-    staleLabel = [el("span", null, [bi(h.en, h.ru)])];
-    box.setAttribute("aria-label", "Walkthrough over a feed snapshot; the latest refresh failed");
-    box.classList.add("stale");
   }
   /** The vacancies in the feed now, from the page's own stream (app.js); null = not read. */
   function readVacancies() {
     if (!window.GmFirstData || !window.GmA2UI) return Promise.resolve(null);
     const limit = new Promise((resolve) => setTimeout(() => resolve(null), 8000));
     return Promise.race([window.GmFirstData, limit]).then((model) => {
-      const read = model && model.feed && (model.feed.status === "ok" || model.feed.status === "stale");
+      // A retained snapshot is not the feed now: zero or "none of" built from it would be a claim about today.
+      const read = model && model.feed && model.feed.status === "ok";
       return read && Array.isArray(model.vacancies) ? model.vacancies : null;
     });
   }
@@ -267,27 +225,34 @@
       .then((d) => (d && d.status === "ok" ? d.record : null))
       .catch(() => null);
   }
+  /** The answer shape the page relies on; considered 0 means the feed was not read, not "no matches". */
+  function matchShaped(d) {
+    return !!d && Array.isArray(d.matches) && !!d.feed && typeof d.feed.status === "string" && Number.isFinite(d.considered) && Number.isFinite(d.open) && d.considered > 0;
+  }
   function readMatch() {
-    return fetch("/api/match", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ profile: PROFILE.en }) })
+    return fetch("/api/match", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ profile: PROFILE }) })
       .then((r) => (r.ok ? r.json() : Promise.reject(new Error("HTTP " + r.status))))
-      .catch(() => null);
+      // A 2xx without the expected shape is a failed read, not an empty answer.
+      .then((d) => (matchShaped(d) ? d : { failed: true }))
+      .catch(() => ({ failed: true }));
   }
 
   Promise.all([readMatch(), readVacancies(), readDemo()]).then(([data, vacancies, record]) => {
-    if (data) setHead(data);
-    if (vacancies) {
+    // A stale match answer means a refresh failed after the first snapshot: that snapshot is no longer "the feed now".
+    const feedStale = !!data && !data.failed && !!data.feed && data.feed.status !== "ok";
+    if (vacancies && !feedStale) {
       const plan = editPlan(record);
-      if (plan.real) {
-        const when = recordedAt(plan.at);
-        editLabel = el("span", null, [bi("Real model run · recorded " + when + " · " + plan.model, "Реальный запуск модели · записан " + when + " · " + plan.model)]);
-      }
       scenes.push(editScene(editView(vacancies, (v) => GmA2UI.freshness(v, Date.now())), plan));
     }
-    const matched = data && Array.isArray(data.matches) && data.matches.length;
+    const failed = !data || data.failed;
+    // A retained snapshot is not the feed now: its counts are not shown as roles in the feed.
+    const stale = !failed && data.feed && data.feed.status !== "ok";
+    const matched = !failed && !stale && Array.isArray(data.matches) && data.matches.length;
     if (matched) scenes.push(matchScene(data));
-    if (!scenes.length) return stage.replaceChildren(note(emptyText(data)));
+    const why = failed ? UNREAD : stale ? STALE : EMPTY;
+    if (!scenes.length) return stage.replaceChildren(note(why));
     // The match scene is never dropped silently: say why there is nothing to play.
-    if (!matched) scenes.push({ name: "match", nodes: [note(emptyText(data))], beats: [[300, () => {}]], hold: 5000, reset() {} });
+    if (!matched) scenes.push({ name: "match", nodes: [note(why)], beats: [[300, () => {}]], hold: 5000, reset() {} });
     for (const s of scenes) {
       s.el = el("div", "walk-scene " + s.name, s.nodes);
       stage.appendChild(s.el);
