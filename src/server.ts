@@ -171,14 +171,15 @@ export function createApp(deps: AppDeps) {
   const publicPort = new URL(config.publicUrl).port;
   const hostUrl = (req: IncomingMessage, scheme = publicScheme): URL | null => {
     const h = req.headers.host;
-    if (typeof h !== "string" || !/^[a-z0-9]([a-z0-9.-]*[a-z0-9])?(:\d{1,5})?$/i.test(h)) return null;
+    if (typeof h !== "string" || !/^(\[[0-9a-f:.]+\]|[a-z0-9]([a-z0-9.-]*[a-z0-9])?)(:\d{1,5})?$/i.test(h)) return null;
     try {
       const u = new URL(`${scheme}//${h}`);
       return u.port === publicPort ? u : null;
     } catch { return null; }
   };
-  // Host name of the request, no port; "" when unknown. The redirect and sign-in paths use it too.
-  const requestHostname = (req: IncomingMessage): string => hostUrl(req)?.hostname.toLowerCase() ?? "";
+  // Host name of the request without a port ("" when missing). The redirect and
+  // sign-in paths match on it exactly as before: any port, no strict parsing.
+  const requestHostname = (req: IncomingMessage): string => (req.headers.host ?? "").toLowerCase().replace(/:\d+$/, "");
   const originOk = (req: IncomingMessage): boolean => {
     const o = req.headers.origin;
     const u = hostUrl(req);

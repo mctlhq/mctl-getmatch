@@ -156,3 +156,34 @@ test("a non-default PUBLIC_URL port: the alias Origin must carry the same port a
     await new Promise<void>((r) => srv.close(() => r()));
   }
 });
+
+test("REDIRECT_HOSTS keep matching on any port, and a bracketed IPv6 primary passes the origin guard", async () => {
+  const saved = { ...process.env };
+  process.env.PUBLIC_URL = "http://[::1]:8080";
+  process.env.ALIAS_HOSTS = ALIAS;
+  process.env.REDIRECT_HOSTS = "old.example.test";
+  const feed = new FeedStore(new ScriptedSource([fixturePosts()]), "@g_jobbot", 1);
+  await feed.refresh();
+  const srv = createServer(createApp({ config: loadConfig(), feed, surfaces: new SurfaceStore(), editor: null }));
+  await new Promise<void>((r) => srv.listen(0, "127.0.0.1", r));
+  const prt = (srv.address() as { port: number }).port;
+  const send = (method: string, path: string, headers: Record<string, string>): Promise<{ status: number; location?: string }> =>
+    new Promise((resolve, reject) => {
+      const rq = request({ host: "127.0.0.1", port: prt, path, method, headers: { ...headers, "content-type": "application/json" } }, (r) => { r.resume(); r.on("end", () => resolve({ status: r.statusCode!, location: r.headers.location })); });
+      rq.on("error", reject);
+      rq.end(method === "POST" ? "{}" : undefined);
+    });
+  try {
+    for (const host of ["old.example.test", "old.example.test:80", "OLD.example.test:9999"]) {
+      const r = await send("GET", "/x?y=1", { host });
+      assert.equal(r.status, 308, host);
+      assert.equal(r.location, "http://[::1]:8080/x?y=1", host);
+    }
+    assert.notEqual((await send("POST", "/auth/logout", { host: "[::1]:8080", origin: "http://[::1]:8080" })).status, 403, "bracketed IPv6 primary");
+    assert.equal((await send("POST", "/auth/logout", { host: "[::1]:8080", origin: "http://[::1]:9090" })).status, 403, "IPv6 with another port in Origin");
+  } finally {
+    for (const k of KEYS) { if (saved[k] === undefined) delete process.env[k]; else process.env[k] = saved[k]; }
+    srv.closeAllConnections();
+    await new Promise<void>((r) => srv.close(() => r()));
+  }
+});
