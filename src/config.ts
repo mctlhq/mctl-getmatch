@@ -8,6 +8,11 @@ export interface Config {
   publicUrl: string;
   /** Old host names answered with a 308 to publicUrl (same path and query). */
   redirectHosts: string[];
+  /**
+   * Extra host names served like publicUrl (not redirected): a fallback that
+   * must keep working, e.g. an old primary. Sign-in still completes on publicUrl.
+   */
+  aliasHosts: string[];
   production: boolean;
   feed: { mcpUrl: string; token: string | null; fixture: string | null; pollSeconds: number };
   google: { clientId: string; clientSecret: string } | null;
@@ -39,12 +44,23 @@ export function loadConfig(): Config {
   const redirectHosts = (env("REDIRECT_HOSTS") ?? "").split(",").map((h) => h.trim().toLowerCase()).filter(Boolean);
   // A redirect to itself would loop on every page while /healthz stays green: refuse to start instead.
   if (redirectHosts.includes(new URL(publicUrl).hostname.toLowerCase())) throw new Error("REDIRECT_HOSTS must not contain the PUBLIC_URL host");
+  // Each alias is canonicalised the way a browser sends it in a Host header: the URL parser
+  // normalises numeric forms (127.1 -> 127.0.0.1) and the trailing dot of a fully qualified name is dropped.
+  // A bare host name only: a scheme, port or path would never match and leave a silent 403.
+  const aliasHosts = (env("ALIAS_HOSTS") ?? "").split(",").map((h) => h.trim().toLowerCase()).filter(Boolean).map((h) => {
+    if (!/^[a-z0-9]([a-z0-9.-]*[a-z0-9])?\.?$/.test(h)) throw new Error("ALIAS_HOSTS entries must be bare host names");
+    try { return new URL(`http://${h}`).hostname.replace(/\.$/, ""); } catch { throw new Error("ALIAS_HOSTS entries must be bare host names"); }
+  });
+  // An alias equal to the primary is meaningless, and one that is also redirected is contradictory (served vs 308).
+  if (aliasHosts.includes(new URL(publicUrl).hostname.toLowerCase())) throw new Error("ALIAS_HOSTS must not contain the PUBLIC_URL host");
+  if (aliasHosts.some((h) => redirectHosts.includes(h))) throw new Error("ALIAS_HOSTS must not overlap REDIRECT_HOSTS");
   if (production && !publicUrl.startsWith("https://")) throw new Error("PUBLIC_URL must be https in production");
   if ((clientId || devLogin) && !sessionSecret) throw new Error("SESSION_SECRET is required when sign-in is enabled");
   return {
     port: Number(env("PORT") ?? 8080),
     publicUrl,
     redirectHosts,
+    aliasHosts,
     production,
     feed: {
       mcpUrl: env("TG_MCP_URL") ?? "https://tg.mctl.ai/mcp",

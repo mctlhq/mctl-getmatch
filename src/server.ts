@@ -1,4 +1,4 @@
-// gm.mctl.ai: one process serves the site, its SSE stream, the edit API,
+// jb.mctl.ai (gm.mctl.ai stays as an alias): one process serves the site, its SSE stream, the edit API,
 // Google sign-in and the public MCP endpoint.
 
 import { EventEncoder } from "@ag-ui/encoder";
@@ -155,7 +155,25 @@ export function createApp(deps: AppDeps) {
   const shares = deps.shares ?? new ShareStore(null);
   let sharedPublishedAt: string | null = deps.sharedPublishedAt ?? null;
   let sharedUnreadable = deps.sharedUnreadable ?? false;
-  const publicOrigin = new URL(config.publicUrl).origin;
+  // The one place that decides which Origin may call the state-changing
+  // endpoints: the primary origin or one of its alias hosts. The set is built
+  // once at startup and canonicalised with the URL parser (same scheme and port
+  // as PUBLIC_URL), so nothing about the request's Host is parsed per request.
+  // Both hosts serve the same trusted code, so a page on an alias calling the
+  // primary is the app calling itself, not a cross-site request. Every guard
+  // goes through this.
+  const publicUrlParsed = new URL(config.publicUrl);
+  const allowedOrigins = new Set([
+    publicUrlParsed.origin,
+    ...config.aliasHosts.map((h) => new URL(`${publicUrlParsed.protocol}//${h}${publicUrlParsed.port ? `:${publicUrlParsed.port}` : ""}`).origin),
+  ]);
+  // Host name of the request without a port ("" when missing). The redirect and
+  // sign-in paths match on it exactly as before: any port, no strict parsing.
+  const requestHostname = (req: IncomingMessage): string => (req.headers.host ?? "").toLowerCase().replace(/:\d+$/, "").replace(/\.$/, "");
+  const originOk = (req: IncomingMessage): boolean => {
+    const o = req.headers.origin;
+    return typeof o === "string" && allowedOrigins.has(o);
+  };
   const secure = config.publicUrl.startsWith("https://");
   const sessions = config.sessionSecret ? new Sessions(new Signer(config.sessionSecret), secure) : null;
   const loginEnabled = !!sessions && (!!config.google || config.devLogin);
@@ -302,8 +320,6 @@ export function createApp(deps: AppDeps) {
     }
   }
 
-  const sameOrigin = (req: IncomingMessage) => req.headers.origin === publicOrigin;
-
   async function sharesApi(req: IncomingMessage, res: ServerResponse, path: string): Promise<void> {
     const session = sessions?.get(req) ?? null;
     const copy = SHARE_COPY_API.exec(path);
@@ -324,7 +340,7 @@ export function createApp(deps: AppDeps) {
     }
     // Writes: the same CSRF rules as /api/edit (exact Origin; a JSON body on POST).
     if (req.method !== "POST" && req.method !== "DELETE") return json(res, 405, { error: "method not allowed" });
-    if (!sameOrigin(req)) return json(res, 403, { error: "bad origin" });
+    if (!originOk(req)) return json(res, 403, { error: "bad origin" });
     if (req.method === "POST" && !String(req.headers["content-type"] ?? "").startsWith("application/json")) return json(res, 415, { error: "json only" });
     if (!session) return json(res, 401, { error: "sign in to share or copy a layout" });
     if (req.method === "POST" && path === "/api/shares") {
@@ -362,7 +378,7 @@ export function createApp(deps: AppDeps) {
   }
 
   async function edit(req: IncomingMessage, res: ServerResponse): Promise<void> {
-    if (req.headers.origin !== publicOrigin) return json(res, 403, { error: "bad origin" });
+    if (!originOk(req)) return json(res, 403, { error: "bad origin" });
     if (!String(req.headers["content-type"] ?? "").startsWith("application/json")) return json(res, 415, { error: "json only" });
     const session = sessions?.get(req) ?? null;
     if (!session) return json(res, 401, { error: "sign in to edit" });
@@ -475,7 +491,7 @@ export function createApp(deps: AppDeps) {
   // A free-text edit of the signed-in user's own layout as an AG-UI run. The
   // same gates as /api/edit; a refusal is an HTTP status with no event stream.
   async function agui(req: IncomingMessage, res: ServerResponse): Promise<void> {
-    if (req.headers.origin !== publicOrigin) return json(res, 403, { error: "bad origin" });
+    if (!originOk(req)) return json(res, 403, { error: "bad origin" });
     if (!String(req.headers["content-type"] ?? "").startsWith("application/json")) return json(res, 415, { error: "json only" });
     const session = sessions?.get(req) ?? null;
     if (!session) return json(res, 401, { error: "sign in to edit" });
@@ -537,6 +553,12 @@ export function createApp(deps: AppDeps) {
   async function auth(req: IncomingMessage, res: ServerResponse, url: URL): Promise<void> {
     if (!sessions) return json(res, 404, { error: "sign-in is off" });
     const redirect = (to: string) => send(res, 302, "", "text/plain", { location: to });
+    // Sign-in must start on the primary host: the login cookie is per host and Google
+    // always returns to PUBLIC_URL, so starting on an alias would fail at the callback.
+    const host = requestHostname(req);
+    if (config.aliasHosts.includes(host) && (url.pathname === "/auth/login" || url.pathname === "/auth/dev-login")) {
+      return redirect(config.publicUrl + url.pathname + url.search);
+    }
     switch (url.pathname) {
       case "/auth/login": {
         if (!config.google) return json(res, 404, { error: "Google sign-in is off" });
@@ -566,7 +588,7 @@ export function createApp(deps: AppDeps) {
         sessions.start(res, "dev", "Developer");
         return redirect(safeNext(url.searchParams.get("next")) ?? "/");
       case "/auth/logout":
-        if (req.method !== "POST" || req.headers.origin !== publicOrigin) return json(res, 403, { error: "bad request" });
+        if (req.method !== "POST" || !originOk(req)) return json(res, 403, { error: "bad request" });
         sessions.end(res);
         return json(res, 200, { ok: true });
       default:
@@ -577,7 +599,7 @@ export function createApp(deps: AppDeps) {
   // Anyone may try the matcher; the profile is ranked in memory and dropped.
   // Never log the body: it is a resume.
   async function match(req: IncomingMessage, res: ServerResponse): Promise<void> {
-    if (req.headers.origin !== publicOrigin) return json(res, 403, { error: "bad origin" });
+    if (!originOk(req)) return json(res, 403, { error: "bad origin" });
     if (!String(req.headers["content-type"] ?? "").startsWith("application/json")) return json(res, 415, { error: "json only" });
     if (!matchPerIp.take(clientIp(req, config.trustCfConnectingIp))) return json(res, 429, { error: "too many requests, slow down" });
     let profile: string;
@@ -649,7 +671,9 @@ export function createApp(deps: AppDeps) {
     const url = new URL(req.url ?? "/", "http://localhost");
     const path = url.pathname;
     if (isConnectPath(path)) logConnect(req, res, path);
-    const host = (req.headers.host ?? "").toLowerCase().replace(/:\d+$/, "");
+    const host = requestHostname(req);
+    // A fallback host serves everything but must not compete with the primary in search.
+    if (config.aliasHosts.includes(host) && path !== "/healthz") res.setHeader("x-robots-tag", "noindex");
     if (config.redirectHosts.includes(host) && path !== "/healthz") {
       // The site moved; 308 keeps the method, so MCP clients that follow redirects keep working.
       res.writeHead(308, { location: config.publicUrl + path + url.search, "cache-control": "no-store" });

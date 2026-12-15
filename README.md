@@ -1,7 +1,7 @@
 # mctl-getmatch (IT job feed dashboard)
 
 Concept demo: the `@g_jobbot` Telegram vacancy feed as a live, prompt-editable
-dashboard at <https://gm.mctl.ai>. Reads the public @g_jobbot feed (getmatch); not affiliated with, endorsed or sponsored by getmatch.
+dashboard at <https://jb.mctl.ai> (<https://gm.mctl.ai> keeps working as a fallback alias). Reads the public @g_jobbot feed (getmatch); not affiliated with, endorsed or sponsored by getmatch.
 
 One A2UI v1.0 surface, rendered in two places:
 
@@ -9,7 +9,7 @@ One A2UI v1.0 surface, rendered in two places:
   `updateDataModel`, `deleteSurface`) drive a small in-page renderer. Signed-in
   (Google) visitors change their own layout with slash commands or free text;
   free text goes to Claude with one tool, `apply_surface`, and never sees feed text.
-- **An MCP App.** `https://gm.mctl.ai/mcp` (public, no auth: in a client's connector form pick
+- **An MCP App.** `https://jb.mctl.ai/mcp` (`https://gm.mctl.ai/mcp` still works; public, no auth: in a client's connector form pick
   "No authentication"; ChatGPT's default "OAuth or no authentication" does not connect.
   The server answers 404 on every OAuth discovery path and never 401) exposes
   `jobfeed_feed_dashboard` and `jobfeed_edit_dashboard`, both linked to
@@ -90,8 +90,9 @@ Catalog: `/a2ui/v1/catalog.json`. Health: `/healthz`.
 
 | Variable | Purpose |
 |---|---|
-| `PUBLIC_URL` | `https://gm.mctl.ai` in production (https required) |
+| `PUBLIC_URL` | `https://jb.mctl.ai` in production (https required) |
 | `REDIRECT_HOSTS` | comma-separated old host names answered with 308 to `PUBLIC_URL` (e.g. `getmatch.mctl.ai`) |
+| `ALIAS_HOSTS` | comma-separated host names served exactly like `PUBLIC_URL` (e.g. `gm.mctl.ai`), not redirected. A POST passes the origin check when its `Origin` is `PUBLIC_URL`'s origin or an alias on the same scheme and port (the set is built once at startup; both hosts serve the same code); responses carry `X-Robots-Tag: noindex`; the page canonical stays `PUBLIC_URL`. Must not contain the `PUBLIC_URL` host or overlap `REDIRECT_HOSTS` (startup error). Google sign-in always completes on `PUBLIC_URL` (`redirectUri` is `<PUBLIC_URL>/auth/callback`), so a session cookie is per host: `/auth/login` and `/auth/dev-login` requested on an alias answer 302 to the same path on `PUBLIC_URL`, and sign-in always starts and ends on the primary. Entries must be bare host names. |
 | `TG_WORKER_TOKEN` | tg.mctl.ai worker token, scope `telegram:messages:read`. The server renews it in the last third of its lifetime (`/api/mcp/worker-token/renew`, chain capped at a year from the mint) and keeps renewals in `STATE_DIR/tg-worker-token`; a newer mint in this variable wins. `/healthz` shows `token.expiresAt` and `renewalFailing`. |
 | `TG_MCP_URL` | defaults to `https://tg.mctl.ai/mcp` |
 | `TRUST_CF_CONNECTING_IP` | `true` only when the host is reachable through Cloudflare alone; per-IP limits then use `CF-Connecting-IP`, otherwise the socket peer. `X-Forwarded-For` is never trusted |

@@ -61,7 +61,7 @@ export async function fetchListing(id: number, fetchImpl: typeof fetch = fetch):
   const res = await fetchImpl(PAGE_BASE + id, {
     redirect: "error",
     signal: AbortSignal.timeout(8000),
-    headers: { accept: "text/html", "user-agent": "mctl-jobfeed/1 (+https://gm.mctl.ai)" },
+    headers: { accept: "text/html", "user-agent": "mctl-jobfeed/1 (+https://jb.mctl.ai)" },
   });
   if (!res.ok) {
     await res.body?.cancel();
