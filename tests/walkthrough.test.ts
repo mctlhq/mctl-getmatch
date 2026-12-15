@@ -17,10 +17,10 @@ const UNREAD = "The sample is not available right now, so an empty list here is 
 const STALE = "The feed is out of date right now, so the sample is not ranked against it. Try it below.";
 const MATCH = [{ title: "Dev", company: "Acme", score: 80 }];
 
-type Walk = { still?: boolean; status?: string; matches?: object[] | null; vacancies?: boolean; record?: object };
+type Walk = { matchStatus?: string; still?: boolean; status?: string; matches?: object[] | null; vacancies?: boolean; record?: object };
 
 /** Runs the whole script over a fake page. `matches` null = the match request failed. */
-async function walk({ still = true, status = "ok", matches = MATCH, vacancies = true, record }: Walk = {}) {
+async function walk({ matchStatus, still = true, status = "ok", matches = MATCH, vacancies = true, record }: Walk = {}) {
   const box = new FakeElement();
   const label = new FakeElement();
   box.querySelector = (s: string) => (s === ".walk-label" ? label : null);
@@ -33,7 +33,7 @@ async function walk({ still = true, status = "ok", matches = MATCH, vacancies = 
     fetch: async (url: string) => ({
       ok: url === "/api/match" ? matches !== null : record !== undefined,
       status: 503,
-      json: async () => (url === "/api/match" ? { considered: 3, open: 2, matches, feed: { status } } : { status: "ok", record }),
+      json: async () => (url === "/api/match" ? { considered: 3, open: 2, matches, feed: { status: matchStatus ?? status } } : { status: "ok", record }),
     }),
   };
   ctx.window = ctx;
@@ -137,4 +137,10 @@ test("a 2xx match answer with no matches array reads as unavailable, not empty",
   const { screen } = await walk({ matches: {} as any });
   assert.ok(screen.includes(UNREAD));
   assert.ok(!screen.includes(EMPTY));
+});
+
+test("a refresh that failed after the first snapshot leaves no edit scene from that snapshot", async () => {
+  const { screen } = await walk({ status: "ok", matchStatus: "stale" });
+  assert.ok(!screen.includes(REPLAY));
+  assert.ok(screen.includes(STALE));
 });

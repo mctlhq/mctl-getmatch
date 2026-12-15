@@ -722,7 +722,7 @@
     const s = renderer.state().values().next().value;
     const d = (s && s.data) || {};
     const status = d.feed && d.feed.status;
-    return { vacancies: Array.isArray(d.vacancies) ? d.vacancies : [], fx: d.fx || {}, known: status === "ok" || status === "stale", fresh: status === "ok" };
+    return { vacancies: Array.isArray(d.vacancies) ? d.vacancies : [], fx: d.fx || {}, known: status === "ok" || status === "stale", fresh: status === "ok" && Array.isArray(d.vacancies) };
   }
   let lastProfile = null;
   // Bumped by "Forget me": a match asked for before it brings nothing back.
@@ -760,6 +760,8 @@
   function matchRead(b) {
     return !!b && Array.isArray(b.matches) && Number.isFinite(b.considered) && Number.isFinite(b.open) && b.considered > 0;
   }
+  // A failed ranking leaves nothing of the previous profile on screen.
+  function dropBench() { lastProfile = null; renderBench(); }
   let matching = false;
   async function runMatch(profile) {
     const res = await fetch("/api/match", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ profile }) });
@@ -778,11 +780,12 @@
     try {
       const { res, body } = await runMatch(profile);
       if (asked !== forgotten) return;
-      if (res.ok && !matchRead(body)) { $("match-list").replaceChildren(); matchNote("The feed could not be read, so this profile was not ranked. That is not the same as no matches.", true); }
+      if (res.ok && !matchRead(body)) { $("match-list").replaceChildren(); dropBench(); matchNote("The feed could not be read, so this profile was not ranked. That is not the same as no matches.", true); }
       else if (res.ok) { renderMatches(body); lastProfile = body.profile || null; renderBench(); }
-      else { $("match-list").replaceChildren(); matchNote(body.error || "HTTP " + res.status, true); }
+      else { $("match-list").replaceChildren(); dropBench(); matchNote(body.error || "HTTP " + res.status, true); }
     } catch (_) {
       if (asked !== forgotten) return;
+      dropBench();
       matchNote("Network error.", true);
     } finally { matching = false; }
   });

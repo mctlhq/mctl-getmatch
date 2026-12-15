@@ -8,7 +8,7 @@ const role = (id: number) => ({ id, date: new Date().toISOString(), stack: ["Go"
 const ANSWER = { matches: [], considered: 3, open: 2, feed: { status: "ok" }, profile: { salaryEur: 5000, skills: ["Go"] } };
 
 /** Runs app.js for a returning visitor with a saved profile. */
-async function visit(vacancies: object[], held?: Promise<void>, opts: { status?: string; late?: boolean; answer?: object } = {}) {
+async function visit(vacancies: object[], held?: Promise<void>, opts: { status?: string; late?: boolean; answer?: object; down?: boolean } = {}) {
   const byId: Record<string, FakeElement> = {};
   const listeners: Record<string, (ev: { data: string }) => void> = {};
   const data = { feed: { status: opts.status ?? "ok" }, vacancies };
@@ -26,7 +26,7 @@ async function visit(vacancies: object[], held?: Promise<void>, opts: { status?:
     setTimeout: () => 0,
     GmRunLog: { mount: () => ({}) },
     EventSource: class { addEventListener(name: string, fn: (ev: { data: string }) => void) { listeners[name] = fn; } close() {} },
-    fetch: async (url: string) => { asked.push(url); await held; return { ok: true, status: 200, json: async () => opts.answer ?? ANSWER }; },
+    fetch: async (url: string) => { asked.push(url); await held; return { ok: !opts.down, status: opts.down ? 503 : 200, json: async () => (opts.down ? { error: "down" } : opts.answer ?? ANSWER) }; },
   };
   ctx.window = ctx;
   runInNewContext(readFileSync(new URL("../web/renderer.js", import.meta.url), "utf8"), ctx);
@@ -82,8 +82,8 @@ test("Forget me before the feed arrives does not bring the old visit back", asyn
   assert.notEqual(byId["visit-banner"]?.hidden, false);
 });
 
-async function submit(opts: Parameters<typeof visit>[2]) {
-  const r = await visit([role(1)], undefined, opts);
+async function submit(opts: Parameters<typeof visit>[2], vacancies: object[] = [role(1)]) {
+  const r = await visit(vacancies, undefined, opts);
   r.byId["match-input"]!.value = "Go developer";
   await r.byId["match-form"]!.listeners.submit!({ preventDefault() {} });
   return r;
@@ -108,4 +108,22 @@ test("an empty answer from a stale feed does not say no vacancy matches", async 
   assert.match(byId["match-note"]!.textContent, /cannot be confirmed/);
   assert.doesNotMatch(byId["match-note"]!.textContent, /No vacancy posted/);
   assert.doesNotMatch(byId["match-note"]!.textContent, /older snapshot/);
+});
+
+test("an ok feed without a vacancy array gives no salary comparison", async () => {
+  const { byId } = await submit({}, null as unknown as object[]);
+  assert.notEqual(byId["bench"]?.hidden, false);
+});
+
+test("a failed ranking removes the previous profile's benchmark", async () => {
+  const opts = { down: false };
+  const r = await visit([{ ...role(1), salary: { from: 4000, to: 6000, currency: "EUR" } }], undefined, opts);
+  r.byId["match-input"]!.value = "Go developer";
+  await r.byId["match-form"]!.listeners.submit!({ preventDefault() {} });
+  assert.equal(r.byId["bench"]!.hidden, false);
+  opts.down = true;
+  r.byId["match-input"]!.value = "Rust developer";
+  await r.byId["match-form"]!.listeners.submit!({ preventDefault() {} });
+  assert.notEqual(r.byId["bench"]!.hidden, false);
+  assert.equal(r.personal.expectEUR, null);
 });

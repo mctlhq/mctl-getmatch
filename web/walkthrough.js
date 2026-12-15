@@ -238,7 +238,9 @@
   }
 
   Promise.all([readMatch(), readVacancies(), readDemo()]).then(([data, vacancies, record]) => {
-    if (vacancies) {
+    // A stale match answer means a refresh failed after the first snapshot: that snapshot is no longer "the feed now".
+    const feedStale = !!data && !data.failed && !!data.feed && data.feed.status !== "ok";
+    if (vacancies && !feedStale) {
       const plan = editPlan(record);
       scenes.push(editScene(editView(vacancies, (v) => GmA2UI.freshness(v, Date.now())), plan));
     }
