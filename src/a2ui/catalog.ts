@@ -13,7 +13,7 @@
 
 export const A2UI_VERSION = "1.0";
 // An opaque identifier, not a URL anyone fetches by host: clients may have cached it,
-// so it keeps the original gm.mctl.ai value after the move to jb.mctl.ai. Do not "fix" it.
+// so it keeps the original gm.mctl.ai value after the move to jf.mctl.ai. Do not "fix" it.
 export const CATALOG_ID = "https://gm.mctl.ai/a2ui/v1/catalog.json";
 
 export const DATASETS = [

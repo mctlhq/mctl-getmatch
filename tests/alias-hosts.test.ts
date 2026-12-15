@@ -7,7 +7,7 @@ import { FeedStore } from "../src/feed/store.ts";
 import { createApp } from "../src/server.ts";
 import { fixturePosts, ScriptedSource } from "./helpers.ts";
 
-const PRIMARY = "jb.example.test";
+const PRIMARY = "jf.example.test";
 const ALIAS = "gm.example.test";
 const KEYS = ["SESSION_SECRET", "DEV_LOGIN", "PUBLIC_URL", "ALIAS_HOSTS", "REDIRECT_HOSTS"];
 
