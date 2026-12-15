@@ -1,4 +1,4 @@
-// jb.mctl.ai (gm.mctl.ai stays as an alias): one process serves the site, its SSE stream, the edit API,
+// jf.mctl.ai (gm.mctl.ai stays as an alias): one process serves the site, its SSE stream, the edit API,
 // Google sign-in and the public MCP endpoint.
 
 import { EventEncoder } from "@ag-ui/encoder";
