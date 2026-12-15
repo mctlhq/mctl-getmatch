@@ -164,11 +164,18 @@ export function createApp(deps: AppDeps) {
   // "the primary origin", because a browser always sends a consistent pair.
   const publicScheme = new URL(config.publicUrl).protocol;
   const servedHostnames = new Set([new URL(config.publicUrl).hostname.toLowerCase(), ...config.aliasHosts]);
-  // The Host header as a URL, or null when it is missing or does not parse.
+  // The Host header as a URL, or null when it is missing, is not a plain
+  // host[:port] authority (userinfo, path, brackets, spaces are refused: a Host
+  // field cannot carry them, a general URL parser would accept them), or names a
+  // port other than the one PUBLIC_URL uses (the primary and its aliases share it).
+  const publicPort = new URL(config.publicUrl).port;
   const hostUrl = (req: IncomingMessage, scheme = publicScheme): URL | null => {
     const h = req.headers.host;
-    if (typeof h !== "string" || !h) return null;
-    try { return new URL(`${scheme}//${h}`); } catch { return null; }
+    if (typeof h !== "string" || !/^[a-z0-9]([a-z0-9.-]*[a-z0-9])?(:\d{1,5})?$/i.test(h)) return null;
+    try {
+      const u = new URL(`${scheme}//${h}`);
+      return u.port === publicPort ? u : null;
+    } catch { return null; }
   };
   // Host name of the request, no port; "" when unknown. The redirect and sign-in paths use it too.
   const requestHostname = (req: IncomingMessage): string => hostUrl(req)?.hostname.toLowerCase() ?? "";

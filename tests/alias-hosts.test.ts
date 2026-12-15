@@ -68,6 +68,8 @@ for (const [method, path] of GUARDED) {
     assert.equal((await call(method, path, ALIAS, `https://${PRIMARY}`)).status, 403, "primary origin sent to an alias host");
     assert.equal((await call(method, path, "other.example.test", `https://${PRIMARY}`)).status, 403, "primary origin sent to an unlisted host");
     assert.notEqual((await call(method, path, `${ALIAS}:443`, `https://${ALIAS}`)).status, 403, "explicit default port in Host, none in Origin");
+    assert.equal((await call(method, path, `unlisted.example.test@${PRIMARY}`, `https://${PRIMARY}`)).status, 403, "userinfo in Host");
+    assert.equal((await call(method, path, `${PRIMARY}/x`, `https://${PRIMARY}`)).status, 403, "path in Host");
     assert.notEqual((await call(method, path, `${PRIMARY.toUpperCase()}:443`, `https://${PRIMARY}`)).status, 403, "upper-case Host with the default port");
   });
 }
@@ -146,6 +148,8 @@ test("a non-default PUBLIC_URL port: the alias Origin must carry the same port a
     assert.notEqual(await post(`${ALIAS}:8443`, `https://${ALIAS}:8443`), 403, "alias with port");
     assert.equal(await post(`${ALIAS}:8443`, `https://${ALIAS}`), 403, "alias origin without the port");
     assert.notEqual(await post(`${PRIMARY}:8443`, `https://${PRIMARY}:8443`), 403, "primary with port");
+    assert.equal(await post(PRIMARY, `https://${PRIMARY}`), 403, "primary on the default port when PUBLIC_URL uses 8443");
+    assert.equal(await post(`${ALIAS}:9999`, `https://${ALIAS}:9999`), 403, "alias on a port PUBLIC_URL does not use");
   } finally {
     for (const k of KEYS) { if (saved[k] === undefined) delete process.env[k]; else process.env[k] = saved[k]; }
     srv.closeAllConnections();
