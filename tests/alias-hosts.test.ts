@@ -66,6 +66,9 @@ for (const [method, path] of GUARDED) {
     // The Origin must be the host the request went to: an alias page cannot drive the primary, nor the reverse.
     assert.equal((await call(method, path, PRIMARY, `https://${ALIAS}`)).status, 403, "alias origin sent to the primary host");
     assert.equal((await call(method, path, ALIAS, `https://${PRIMARY}`)).status, 403, "primary origin sent to an alias host");
+    assert.equal((await call(method, path, "other.example.test", `https://${PRIMARY}`)).status, 403, "primary origin sent to an unlisted host");
+    assert.notEqual((await call(method, path, `${ALIAS}:443`, `https://${ALIAS}`)).status, 403, "explicit default port in Host, none in Origin");
+    assert.notEqual((await call(method, path, `${PRIMARY.toUpperCase()}:443`, `https://${PRIMARY}`)).status, 403, "upper-case Host with the default port");
   });
 }
 

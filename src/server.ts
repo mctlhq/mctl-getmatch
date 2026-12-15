@@ -155,21 +155,28 @@ export function createApp(deps: AppDeps) {
   const shares = deps.shares ?? new ShareStore(null);
   let sharedPublishedAt: string | null = deps.sharedPublishedAt ?? null;
   let sharedUnreadable = deps.sharedUnreadable ?? false;
-  const publicOrigin = new URL(config.publicUrl).origin;
   // The one place that decides which Origin may call the state-changing
-  // endpoints. The Origin must be the very host the request was sent to
-  // (scheme + Host header, port included), and that host must be the primary or
-  // an alias. So a page on an alias cannot drive a request to the primary host,
-  // nor the reverse, and a non-default port keeps working. Any other Host keeps
-  // the old rule: only the primary origin. Every guard goes through this.
+  // endpoints. The Origin must be the very origin the request was sent to
+  // (scheme + the Host header, default ports normalised the way a browser
+  // serialises them), and that host must be the primary or an alias. So a page
+  // on an alias cannot drive the primary host, nor the reverse. A Host that is
+  // neither (or one that does not parse) is refused: there is no fallback to
+  // "the primary origin", because a browser always sends a consistent pair.
   const publicScheme = new URL(config.publicUrl).protocol;
   const servedHostnames = new Set([new URL(config.publicUrl).hostname.toLowerCase(), ...config.aliasHosts]);
+  // The Host header as a URL, or null when it is missing or does not parse.
+  const hostUrl = (req: IncomingMessage, scheme = publicScheme): URL | null => {
+    const h = req.headers.host;
+    if (typeof h !== "string" || !h) return null;
+    try { return new URL(`${scheme}//${h}`); } catch { return null; }
+  };
+  // Host name of the request, no port; "" when unknown. The redirect and sign-in paths use it too.
+  const requestHostname = (req: IncomingMessage): string => hostUrl(req)?.hostname.toLowerCase() ?? "";
   const originOk = (req: IncomingMessage): boolean => {
     const o = req.headers.origin;
-    if (typeof o !== "string") return false;
-    const host = (req.headers.host ?? "").toLowerCase();
-    if (host && servedHostnames.has(host.replace(/:\d+$/, ""))) return o === `${publicScheme}//${host}`;
-    return o === publicOrigin;
+    const u = hostUrl(req);
+    if (typeof o !== "string" || !u || !servedHostnames.has(u.hostname.toLowerCase())) return false;
+    return o === u.origin;
   };
   const secure = config.publicUrl.startsWith("https://");
   const sessions = config.sessionSecret ? new Sessions(new Signer(config.sessionSecret), secure) : null;
@@ -552,7 +559,7 @@ export function createApp(deps: AppDeps) {
     const redirect = (to: string) => send(res, 302, "", "text/plain", { location: to });
     // Sign-in must start on the primary host: the login cookie is per host and Google
     // always returns to PUBLIC_URL, so starting on an alias would fail at the callback.
-    const host = (req.headers.host ?? "").toLowerCase().replace(/:\d+$/, "");
+    const host = requestHostname(req);
     if (config.aliasHosts.includes(host) && (url.pathname === "/auth/login" || url.pathname === "/auth/dev-login")) {
       return redirect(config.publicUrl + url.pathname + url.search);
     }
@@ -668,7 +675,7 @@ export function createApp(deps: AppDeps) {
     const url = new URL(req.url ?? "/", "http://localhost");
     const path = url.pathname;
     if (isConnectPath(path)) logConnect(req, res, path);
-    const host = (req.headers.host ?? "").toLowerCase().replace(/:\d+$/, "");
+    const host = requestHostname(req);
     // A fallback host serves everything but must not compete with the primary in search.
     if (config.aliasHosts.includes(host) && path !== "/healthz") res.setHeader("x-robots-tag", "noindex");
     if (config.redirectHosts.includes(host) && path !== "/healthz") {
