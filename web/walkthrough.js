@@ -40,6 +40,8 @@
     const d = new Date(at);
     return Number.isNaN(d.getTime()) ? "" : d.toISOString().slice(11, 16) + " UTC";
   }
+  const UNREAD = "The sample is not available right now, so an empty list here is not an answer. Try it below.";
+  const STALE = "The feed is out of date right now, so the sample is not ranked against it. Try it below.";
   const EMPTY = "Nothing to show for the sample right now. Try it below.";
   window.GmWalk = { _test: { editView, keptText, editPlan, recordedAt } };
   const box = document.getElementById("walk");
@@ -223,7 +225,7 @@
   function readMatch() {
     return fetch("/api/match", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ profile: PROFILE }) })
       .then((r) => (r.ok ? r.json() : Promise.reject(new Error("HTTP " + r.status))))
-      .catch(() => null);
+      .catch(() => ({ failed: true }));
   }
 
   Promise.all([readMatch(), readVacancies(), readDemo()]).then(([data, vacancies, record]) => {
@@ -231,11 +233,15 @@
       const plan = editPlan(record);
       scenes.push(editScene(editView(vacancies, (v) => GmA2UI.freshness(v, Date.now())), plan));
     }
-    const matched = data && Array.isArray(data.matches) && data.matches.length;
+    const failed = !data || data.failed;
+    // A retained snapshot is not the feed now: its counts are not shown as roles in the feed.
+    const stale = !failed && data.feed && data.feed.status !== "ok";
+    const matched = !failed && !stale && Array.isArray(data.matches) && data.matches.length;
     if (matched) scenes.push(matchScene(data));
-    if (!scenes.length) return stage.replaceChildren(note(EMPTY));
+    const why = failed ? UNREAD : stale ? STALE : EMPTY;
+    if (!scenes.length) return stage.replaceChildren(note(why));
     // The match scene is never dropped silently: say why there is nothing to play.
-    if (!matched) scenes.push({ name: "match", nodes: [note(EMPTY)], beats: [[300, () => {}]], hold: 5000, reset() {} });
+    if (!matched) scenes.push({ name: "match", nodes: [note(why)], beats: [[300, () => {}]], hold: 5000, reset() {} });
     for (const s of scenes) {
       s.el = el("div", "walk-scene " + s.name, s.nodes);
       stage.appendChild(s.el);

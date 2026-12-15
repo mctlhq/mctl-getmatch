@@ -13,6 +13,8 @@ function load() {
 
 const REPLAY = "Replay · edit by prompt, vacancies from the feed";
 const EMPTY = "Nothing to show for the sample right now. Try it below.";
+const UNREAD = "The sample is not available right now, so an empty list here is not an answer. Try it below.";
+const STALE = "The feed is out of date right now, so the sample is not ranked against it. Try it below.";
 const MATCH = [{ title: "Dev", company: "Acme", score: 80 }];
 
 type Walk = { still?: boolean; status?: string; matches?: object[] | null; vacancies?: boolean; record?: object };
@@ -62,13 +64,16 @@ test("the edit scene always says whether it is a replay or a recorded run", asyn
   }
 });
 
-test("a failed or empty scene says only that there is nothing to show", async () => {
-  for (const matches of [[], null]) {
-    for (const vacancies of [true, false]) {
-      const { screen } = await walk({ matches, vacancies });
-      assert.ok(screen.includes(EMPTY));
-      assert.doesNotMatch(screen, /skill|could not|snapshot|was read/);
-    }
+test("an empty answer, a failed read and a stale feed each say their own thing", async () => {
+  for (const vacancies of [true, false]) {
+    const empty = await walk({ matches: [], vacancies });
+    assert.ok(empty.screen.includes(EMPTY));
+    const failed = await walk({ matches: null, vacancies });
+    assert.ok(failed.screen.includes(UNREAD));
+    assert.ok(!failed.screen.includes(EMPTY));
+    const stale = await walk({ status: "stale", vacancies });
+    assert.ok(stale.screen.includes(STALE));
+    assert.doesNotMatch(stale.screen, /1 roles|roles in the feed/);
   }
 });
 

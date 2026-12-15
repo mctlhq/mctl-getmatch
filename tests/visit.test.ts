@@ -8,10 +8,10 @@ const role = (id: number) => ({ id, date: new Date().toISOString(), stack: ["Go"
 const ANSWER = { matches: [], feed: { status: "ok" }, profile: { salaryEur: 5000, skills: ["Go"] } };
 
 /** Runs app.js for a returning visitor with a saved profile. */
-async function visit(vacancies: object[], held?: Promise<void>) {
+async function visit(vacancies: object[], held?: Promise<void>, opts: { status?: string; late?: boolean } = {}) {
   const byId: Record<string, FakeElement> = {};
   const listeners: Record<string, (ev: { data: string }) => void> = {};
-  const data = { feed: { status: "ok" }, vacancies };
+  const data = { feed: { status: opts.status ?? "ok" }, vacancies };
   const asked: string[] = [];
   const saved: Record<string, string> = { "gm-profile": '"Go developer"', "gm-last-visit": String(Date.now() - 3 * 86_400_000) };
   const storage = (m: Record<string, string>) => ({ getItem: (k: string) => m[k] ?? null, setItem: (k: string, v: string) => { m[k] = v; }, removeItem: (k: string) => { delete m[k]; } });
@@ -33,9 +33,9 @@ async function visit(vacancies: object[], held?: Promise<void>) {
   const personal: Record<string, unknown> = {};
   ctx.GmA2UI.create = () => ({ setPersonal(p: object) { Object.assign(personal, p); }, setView() {}, render() {}, reset() {}, process() {}, state: () => new Map([["s", { data }]]) });
   runInNewContext(readFileSync(new URL("../web/app.js", import.meta.url), "utf8"), ctx);
-  listeners.a2ui!({ data: "[]" });
-  await new Promise((r) => setImmediate(r));
-  return { byId, personal, asked };
+  const feed = async () => { listeners.a2ui!({ data: "[]" }); await new Promise((r) => setImmediate(r)); };
+  if (!opts.late) await feed();
+  return { byId, personal, asked, feed };
 }
 
 test("the last-visit banner only counts new vacancies and ranks nothing", async () => {
@@ -63,4 +63,21 @@ test("Forget me while the match form is ranking brings nothing back", async () =
   assert.match(byId["match-note"]!.textContent, /^Forgotten/);
   assert.equal(personal.expectEUR, null);
   assert.notEqual(byId["bench"]?.hidden, false);
+});
+
+test("a closed role is not counted as new", async () => {
+  const { byId } = await visit([{ ...role(1), listing: "closed" }]);
+  assert.equal(byId["visit-banner"], undefined);
+});
+
+test("a kept stale snapshot gives no new-vacancy count", async () => {
+  const { byId } = await visit([role(1)], undefined, { status: "stale" });
+  assert.equal(byId["visit-banner"], undefined);
+});
+
+test("Forget me before the feed arrives does not bring the old visit back", async () => {
+  const { byId, feed } = await visit([role(1)], undefined, { late: true });
+  byId["forget-me"]!.listeners.click!();
+  await feed();
+  assert.notEqual(byId["visit-banner"]?.hidden, false);
 });

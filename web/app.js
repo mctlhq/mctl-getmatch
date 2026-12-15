@@ -720,7 +720,7 @@
     const s = renderer.state().values().next().value;
     const d = (s && s.data) || {};
     const status = d.feed && d.feed.status;
-    return { vacancies: Array.isArray(d.vacancies) ? d.vacancies : [], fx: d.fx || {}, known: status === "ok" || status === "stale" };
+    return { vacancies: Array.isArray(d.vacancies) ? d.vacancies : [], fx: d.fx || {}, known: status === "ok" || status === "stale", fresh: status === "ok" };
   }
   let lastProfile = null;
   // Bumped by "Forget me": a match asked for before it brings nothing back.
@@ -774,6 +774,7 @@
       if (res.ok && Array.isArray(body.matches)) { renderMatches(body); lastProfile = body.profile || null; renderBench(); }
       else { $("match-list").replaceChildren(); matchNote(body.error || "HTTP " + res.status, true); }
     } catch (_) {
+      if (asked !== forgotten) return;
       matchNote("Network error.", true);
     } finally { matching = false; }
   });
@@ -796,6 +797,7 @@
     $("match-input").value = "";
     lastProfile = null;
     forgotten++;
+    prevVisit = null;
     renderer.setPersonal({ since: null, expectEUR: null });
     renderBench();
     $("visit-banner").hidden = true;
@@ -809,10 +811,11 @@
   function showSinceVisit() {
     if (visitShown || !prevVisit) return;
     const f = feedNow();
-    if (!f.known) return;
+    // A kept snapshot may miss roles posted during an outage: no count from it.
+    if (!f.fresh) return;
     visitShown = true;
     const now = Date.now();
-    const fresh = f.vacancies.filter((v) => Date.parse(v.date) > prevVisit && GmA2UI.freshness(v, now) !== "archive");
+    const fresh = f.vacancies.filter((v) => Date.parse(v.date) > prevVisit && v.listing !== "closed" && GmA2UI.freshness(v, now) !== "archive");
     const day = new Date(prevVisit).toLocaleDateString("en-GB", { day: "numeric", month: "short" });
     // Zero says nothing: a kept snapshot may be older than that visit.
     if (!fresh.length) return;
