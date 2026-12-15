@@ -100,3 +100,23 @@ test("ALIAS_HOSTS validation: the PUBLIC_URL host and REDIRECT_HOSTS entries are
     for (const k of KEYS) { if (saved[k] === undefined) delete process.env[k]; else process.env[k] = saved[k]; }
   }
 });
+
+for (const path of ["/auth/login?next=%2Fshare", "/auth/dev-login?next=%2Fshare"]) {
+  test(`${path.split("?")[0]} on an alias host sends the visitor to the primary host`, async () => {
+    const r = await call("GET", path, ALIAS);
+    assert.equal(r.status, 302);
+    assert.equal(r.headers.location, `https://${PRIMARY}${path}`);
+    // On the primary it is not bounced: dev-login starts a session there.
+    const onPrimary = await call("GET", "/auth/dev-login", PRIMARY);
+    assert.equal(onPrimary.status, 302);
+    assert.equal(onPrimary.headers.location, "/");
+  });
+}
+
+test("ALIAS_HOSTS entries with a scheme, port or path are a startup error", () => {
+  for (const bad of ["https://gm.example.test", "gm.example.test:443", "gm.example.test/x"]) {
+    process.env.ALIAS_HOSTS = bad;
+    assert.throws(() => loadConfig(), /bare host names/, bad);
+  }
+  process.env.ALIAS_HOSTS = ALIAS;
+});

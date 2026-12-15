@@ -545,6 +545,12 @@ export function createApp(deps: AppDeps) {
   async function auth(req: IncomingMessage, res: ServerResponse, url: URL): Promise<void> {
     if (!sessions) return json(res, 404, { error: "sign-in is off" });
     const redirect = (to: string) => send(res, 302, "", "text/plain", { location: to });
+    // Sign-in must start on the primary host: the login cookie is per host and Google
+    // always returns to PUBLIC_URL, so starting on an alias would fail at the callback.
+    const host = (req.headers.host ?? "").toLowerCase().replace(/:\d+$/, "");
+    if (config.aliasHosts.includes(host) && (url.pathname === "/auth/login" || url.pathname === "/auth/dev-login")) {
+      return redirect(config.publicUrl + url.pathname + url.search);
+    }
     switch (url.pathname) {
       case "/auth/login": {
         if (!config.google) return json(res, 404, { error: "Google sign-in is off" });

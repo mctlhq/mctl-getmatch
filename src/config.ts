@@ -46,6 +46,8 @@ export function loadConfig(): Config {
   if (redirectHosts.includes(new URL(publicUrl).hostname.toLowerCase())) throw new Error("REDIRECT_HOSTS must not contain the PUBLIC_URL host");
   const aliasHosts = (env("ALIAS_HOSTS") ?? "").split(",").map((h) => h.trim().toLowerCase()).filter(Boolean);
   // An alias equal to the primary is meaningless, and one that is also redirected is contradictory (served vs 308).
+  // A bare host name only: a scheme, port or path would never match a Host header and leave a silent 403.
+  if (aliasHosts.some((h) => !/^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$/.test(h))) throw new Error("ALIAS_HOSTS entries must be bare host names");
   if (aliasHosts.includes(new URL(publicUrl).hostname.toLowerCase())) throw new Error("ALIAS_HOSTS must not contain the PUBLIC_URL host");
   if (aliasHosts.some((h) => redirectHosts.includes(h))) throw new Error("ALIAS_HOSTS must not overlap REDIRECT_HOSTS");
   if (production && !publicUrl.startsWith("https://")) throw new Error("PUBLIC_URL must be https in production");
