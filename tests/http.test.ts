@@ -48,13 +48,15 @@ test("the public page can load its design assets from this origin", async () => 
   assert.equal(css.status, 200);
   assert.ok(css.headers.get("content-type")?.startsWith("text/css"));
   assert.ok((await css.text()).includes("syne-latin-wght-normal.woff2"));
-  const font = await fetch(base + "/static/syne-latin-wght-normal.woff2");
-  assert.equal(font.status, 200);
-  assert.equal(font.headers.get("content-type"), "font/woff2");
-  assert.equal(Buffer.from(await font.arrayBuffer()).toString("ascii", 0, 4), "wOF2");
-  const license = await fetch(base + "/static/syne-OFL.txt");
-  assert.equal(license.status, 200);
-  assert.match(await license.text(), /SIL Open Font License/);
+  for (const name of ["syne", "space-grotesk"]) {
+    const font = await fetch(base + `/static/${name}-latin-wght-normal.woff2`);
+    assert.equal(font.status, 200);
+    assert.equal(font.headers.get("content-type"), "font/woff2");
+    assert.equal(Buffer.from(await font.arrayBuffer()).toString("ascii", 0, 4), "wOF2");
+    const license = await fetch(base + `/static/${name}-OFL.txt`);
+    assert.equal(license.status, 200);
+    assert.match(await license.text(), /SIL Open Font License/);
+  }
 });
 
 test("the page theme follows the system only, live, and ignores a stored choice", async () => {
@@ -94,8 +96,9 @@ test("the public page is English only and keeps the disclaimer short", async () 
   // Static copy cannot know the feed state, so it never calls the feed live.
   assert.doesNotMatch(html, /Live ·|Live walkthrough|\b(are|is|read) live\b|\blive (vacanc|feed|dashboard)|a live,/i);
   assert.doesNotMatch(/<figure class="demo"[\s\S]*?<\/figure>/.exec(html)?.[0] ?? "", /(?<!aria-)\blive\b|feed now/i);
-  const note = /<div class="job-note">([\s\S]*?)<\/div>/.exec(html)?.[1] ?? "";
-  assert.match(note, /<p>Concept demo by MCTL\. Not affiliated with or endorsed by getmatch, a trademark of its owner\.<\/p>\s*<details>\s*<summary>About the data<\/summary>/);
+  const note = /<div class="mx-legal">([\s\S]*?)<\/div>/.exec(html)?.[1] ?? "";
+  assert.match(note, /<p>Concept demo by MCTL\. Not affiliated with or endorsed by getmatch, a trademark of its owner\.<\/p>/);
+  assert.match(html, /<summary>About the data<\/summary>[\s\S]*<\/main>/);
 });
 
 test("probes: /healthz reports the feed, /readyz answers without it", async () => {

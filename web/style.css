@@ -149,7 +149,6 @@
 html, body { margin: 0; }
 body.gm-theme { background: var(--bg); color: var(--text); font: 16px/1.55 var(--font); -webkit-font-smoothing: antialiased; }
 .page { max-width: 1240px; margin: 0 auto; padding: 0 clamp(16px, 4vw, 48px) 64px; }
-.top { display: flex; align-items: center; gap: 8px 12px; flex-wrap: wrap; padding: 22px 0 18px; border-bottom: 1px solid var(--border); }
 .brand { font-weight: 700; font-size: 17px; letter-spacing: 0.04em; text-transform: uppercase; margin-right: auto; color: var(--text); text-decoration: none; }
 .brand-sep { color: var(--text-3); font-weight: 400; margin: 0 2px; }
 .auth { display: flex; align-items: center; justify-content: flex-end; gap: 10px; min-height: 36px; }
@@ -316,12 +315,7 @@ code, .mono { font-family: var(--mono); font-size: 0.9em; }
 .box code, .lead code, .flow code { background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--mctl-radius-sm); padding: 0 4px; white-space: nowrap; }
 .copy { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .copy code { background: var(--surface); border: 1px solid var(--border); padding: 7px 10px; border-radius: var(--mctl-radius-md); overflow-wrap: anywhere; }
-.job-note { margin-top: 72px; padding-top: 20px; border-top: 1px solid var(--border); color: var(--text-3); font-size: 13px; line-height: 1.6; text-align: start; }
-.job-note p { margin: 0; max-width: 80ch; }
-.job-note details { margin-top: 6px; }
-.job-note summary { cursor: pointer; width: fit-content; }
-.job-note details p { margin-top: 6px; }
-@media (max-width: 640px) { .top { padding: 14px 0 12px; } .brand { font-size: 15px; } .btn.ghost { padding: 6px 6px; } }
+@media (max-width: 640px) { .brand { font-size: 15px; } .btn.ghost { padding: 6px 6px; } }
 
 /* ---- A2UI components ---------------------------------------------------------- */
 .gm-root { color: var(--text); font: 15px/1.5 var(--font); background: transparent; }
@@ -594,26 +588,18 @@ body.gm-embed .gm-filterbar { padding: 12px 0; }
 html.mx-site { --font: var(--mx-type); scroll-padding-top: 16px; }
 html.mx-site[data-theme] body.gm-theme { --bg: var(--mx-paper); --text: var(--mx-ink); }
 .mx-site .page { width: var(--mx-width); padding-inline: 0; }
-.mx-site .top { flex-wrap: nowrap; min-height: 76px; justify-content: space-between; padding: 8px 0; }
-.top strong { flex:none; }
 .auth, .auth .who { min-width: 0; }
 .auth .who { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.auth .btn { flex:none; }
+.auth { margin-inline-start: auto; }
+.auth [hidden] { display: none; }
 .mx-site .hero-title { font-size:clamp(1.85rem,5vw,4rem); line-height:1.12; }
 .mx-site .hero-actions a { display:grid; text-align:center; align-items:center; }
 @media(max-width:540px) {
-  .auth .btn { font-size: .84rem; padding: 10px 8px; }
-  .auth { flex-wrap:wrap; gap:4px; }
   .auth .who { max-width:40vw; }
   .hero-actions a { width:100%; }
 }
 
-/* One group of footer links on the content's left edge. */
-.mx-foot nav[aria-label] {
-  margin-inline: 0;
-  column-gap: 1.75rem;
-}
-.mx-foot nav[aria-label] a {
-  min-width: 48px;
-  min-height: 48px;
-}
+/* Where the feed comes from: page content, so it sits above the footer. */
+.data-note { margin-top: 40px; color: var(--text-2); font-size: 14px; line-height: 1.6; }
+.data-note summary { cursor: pointer; width: fit-content; padding-block: 10px; }
+.data-note p { margin: 4px 0 0; max-width: 80ch; }
