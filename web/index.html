@@ -55,14 +55,14 @@
   </nav>
 </div>
 <main class="page">
-  <section class="hero">
-    <p class="eyebrow">On the web · In ChatGPT and Claude</p>
-    <h1 class="hero-title">IT jobs.<br><em>Matched to you.</em></h1>
-    <p class="hero-sub">See why each role fits and open it on getmatch.ru.</p>
-    <div class="hero-actions">
-      <a class="btn primary" href="#match" id="hero-try">Try a sample profile</a>
-      <a class="btn" href="#match" id="hero-match">Match my resume</a>
-      <a class="btn" href="#connect" id="hero-connect">Set up in ChatGPT or Claude</a>
+  <section class="mx-hero">
+    <p class="mx-hero-eyebrow">On the web · In ChatGPT and Claude</p>
+    <h1 class="mx-hero-title">IT jobs.<br><em>Matched to you.</em></h1>
+    <p class="mx-hero-lead">See why each role fits and open it on getmatch.ru.</p>
+    <div class="mx-hero-actions">
+      <a class="mx-button" href="#match" id="hero-try">Try a sample profile</a>
+      <a class="mx-button mx-button--quiet" href="#match" id="hero-match">Match my resume</a>
+      <a class="mx-button mx-button--quiet" href="#connect" id="hero-connect">Set up in ChatGPT or Claude</a>
     </div>
   </section>
 
@@ -75,7 +75,7 @@
 
   <div class="visit-banner" id="visit-banner" role="status" hidden>
     <span id="visit-text"></span>
-    <button class="btn" type="button" id="visit-close" aria-label="Close">×</button>
+    <button class="mx-button mx-button--quiet" type="button" id="visit-close" aria-label="Close">×</button>
   </div>
 
   <nav class="tabs" role="tablist" aria-label="Views">
@@ -93,33 +93,33 @@
           <span class="share-meta" id="share-meta"></span>
         </div>
         <div class="share-actions">
-          <button class="btn primary" type="button" id="share-copy" hidden>Make it mine</button>
-          <a class="btn primary" id="share-signin" href="/auth/login" hidden>Sign in to make it yours</a>
-          <button class="btn" type="button" id="share-delete" hidden>Remove this link</button>
-          <a class="btn" href="/">Open the dashboard</a>
+          <button class="mx-button" type="button" id="share-copy" hidden>Make it mine</button>
+          <a class="mx-button" id="share-signin" href="/auth/login" hidden>Sign in to make it yours</a>
+          <button class="mx-button mx-button--quiet" type="button" id="share-delete" hidden>Remove this link</button>
+          <a class="mx-button mx-button--quiet" href="/">Open the dashboard</a>
         </div>
       </div>
       <div class="share-state" id="share-absent" hidden>
         <b>This shared layout does not exist or was removed.</b>
         <span>The link may be mistyped, or its author removed it.</span>
-        <a class="btn primary" href="/">Open the dashboard</a>
+        <a class="mx-button" href="/">Open the dashboard</a>
       </div>
       <div class="share-state err" id="share-error" hidden>
         <b>This shared layout could not be loaded right now.</b>
         <span>The server could not read its stored links. This does not mean the link was removed; try again in a while.</span>
-        <button class="btn" type="button" id="share-retry">Try again</button>
+        <button class="mx-button mx-button--quiet" type="button" id="share-retry">Try again</button>
       </div>
       <div class="prompt-note" id="share-note" role="status" aria-live="polite"></div>
     </div>
     <div class="editbar" id="editbar">
       <form class="prompt" id="prompt" autocomplete="off" hidden>
         <input id="prompt-input" maxlength="500" aria-label="Prompt or slash command" placeholder="Describe a change, e.g. make the salary chart bigger, or /filter stack:Go">
-        <button class="btn primary" id="prompt-send" type="submit">Apply</button>
+        <button class="mx-button" id="prompt-send" type="submit">Apply</button>
       </form>
       <div class="signin-cta" id="signin-cta">
         <span>Try the commands below: no sign-in, they change only your view and the link in the address bar. Sign in to write your own prompts and keep a layout of your own.</span>
-        <a class="btn primary" id="cta-signin" href="/auth/login" hidden>Sign in to edit</a>
-        <a class="btn primary" id="cta-devlogin" href="/auth/dev-login" hidden>Dev sign-in to edit</a>
+        <a class="mx-button" id="cta-signin" href="/auth/login" hidden>Sign in to edit</a>
+        <a class="mx-button" id="cta-devlogin" href="/auth/dev-login" hidden>Dev sign-in to edit</a>
       </div>
       <div class="examples" id="examples">
         <button type="button" data-text="/filter stack:Go">/filter stack:Go</button>
@@ -140,11 +140,11 @@
           <span class="share-meta" id="share-persist"></span>
         </div>
         <div class="share-actions">
-          <button class="btn primary" type="button" id="share-create">Create a share link</button>
+          <button class="mx-button" type="button" id="share-create">Create a share link</button>
         </div>
         <div class="share-result" id="share-result" hidden>
           <code id="share-link"></code>
-          <button class="btn" type="button" id="share-link-copy">Copy link</button>
+          <button class="mx-button mx-button--quiet" type="button" id="share-link-copy">Copy link</button>
         </div>
         <details class="share-mine" id="share-mine">
           <summary>Your shared links</summary>
@@ -159,8 +159,8 @@
           <span class="admin-status" id="admin-status"></span>
         </div>
         <div class="admin-actions">
-          <button class="btn primary" type="button" id="admin-share">Publish my layout for everyone</button>
-          <button class="btn" type="button" id="admin-unshare">Restore the default for everyone</button>
+          <button class="mx-button" type="button" id="admin-share">Publish my layout for everyone</button>
+          <button class="mx-button mx-button--quiet" type="button" id="admin-unshare">Restore the default for everyone</button>
         </div>
       </div>
     </div>
@@ -174,8 +174,8 @@
       <form id="match-form" autocomplete="off">
         <textarea id="match-input" maxlength="8000" rows="4" aria-label="Resume or skills" placeholder="Paste a resume, or just: Go, Kubernetes, Kafka, 7 years, relocation, from 6000 EUR, English B2"></textarea>
         <div class="match-actions">
-          <button class="btn primary" type="submit">Rank vacancies</button>
-          <button class="btn" type="button" id="match-sample">Try a sample profile</button>
+          <button class="mx-button" type="submit">Rank vacancies</button>
+          <button class="mx-button mx-button--quiet" type="button" id="match-sample">Try a sample profile</button>
           <span class="match-privacy">Ranked on this server by explainable rules: the text never reaches an LLM and is not stored or logged.</span>
         </div>
         <label class="match-remember"><input type="checkbox" id="match-remember"> Remember it on this device, to fill the form next time</label>
@@ -188,8 +188,8 @@
 
     <section class="connect" id="connect" aria-labelledby="connect-title">
       <p class="eyebrow">In your chat</p>
-      <h2 class="section-title" id="connect-title">The same dashboard inside ChatGPT or Claude</h2>
-      <div class="copy"><code id="mcp-url">https://jf.mctl.ai/mcp</code><button class="btn" id="copy-mcp" type="button">Copy URL</button></div>
+      <h2 class="mx-title" id="connect-title">The same dashboard inside ChatGPT or Claude</h2>
+      <div class="mx-endpoint"><code id="mcp-url">https://jf.mctl.ai/mcp</code><button class="mx-button mx-button--quiet" id="copy-mcp" type="button">Copy URL</button></div>
       <div class="connect-clients">
         <div class="box">
           <h3>Claude</h3>
@@ -250,7 +250,7 @@
 
     <h3>Live A2UI messages</h3>
     <p class="lead">The last messages this page received, newest first. Catalog: <a href="/a2ui/v1/catalog.json"><code>/a2ui/v1/catalog.json</code></a></p>
-    <div class="inspector-wrap"><button class="btn copy-json" id="copy-json" type="button">Copy</button><div class="inspector" id="inspector">—</div></div>
+    <div class="inspector-wrap"><button class="mx-button mx-button--quiet copy-json" id="copy-json" type="button">Copy</button><div class="inspector" id="inspector">—</div></div>
   </section>
   <div class="data-note">
     <details>
