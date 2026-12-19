@@ -43,17 +43,18 @@
         <button type="button" popovertarget="mx-apps" class="mx-menu" aria-label="MCTL menu"><svg width="22" height="22" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7h18M3 12h18M3 17h18"/></svg></button>
   </div>
 </header>
-<main class="page">
-  <div class="top">
-    <strong>Job Feed</strong>
+<div class="mx-sub">
+  <nav class="mx-sub-bar" aria-label="Job Feed">
+    <a class="mx-sub-name" href="/">Job Feed</a>
     <div class="auth" id="auth" data-pending>
       <span id="who" class="who"></span>
-      <a class="btn primary" id="signin" href="/auth/login" hidden>Sign in with Google</a>
-      <a class="btn" id="devlogin" href="/auth/dev-login" hidden title="Local development only">Dev sign-in</a>
-      <button class="btn" id="signout" type="button" hidden>Sign out</button>
+      <a class="mx-button" id="signin" href="/auth/login" hidden><span class="mx-long">Sign in with Google</span><span class="mx-short">Sign in</span></a>
+      <a class="mx-button mx-button--quiet" id="devlogin" href="/auth/dev-login" hidden title="Local development only">Dev sign-in</a>
+      <button class="mx-button mx-button--quiet" id="signout" type="button" hidden>Sign out</button>
     </div>
-  </div>
-
+  </nav>
+</div>
+<main class="page">
   <section class="hero">
     <p class="eyebrow">On the web · In ChatGPT and Claude</p>
     <h1 class="hero-title">IT jobs.<br><em>Matched to you.</em></h1>
@@ -251,9 +252,7 @@
     <p class="lead">The last messages this page received, newest first. Catalog: <a href="/a2ui/v1/catalog.json"><code>/a2ui/v1/catalog.json</code></a></p>
     <div class="inspector-wrap"><button class="btn copy-json" id="copy-json" type="button">Copy</button><div class="inspector" id="inspector">—</div></div>
   </section>
-
-  <div class="job-note">
-    <p>Concept demo by MCTL. Not affiliated with or endorsed by getmatch, a trademark of its owner.</p>
+  <div class="data-note">
     <details>
       <summary>About the data</summary>
       <p>It reads the public vacancy feed of the @g_jobbot Telegram bot. Only the facts of each vacancy are shown: title, company, salary, place, format, stack, English and dates. Posted descriptions are not stored or shown: open the role on getmatch.ru or in the bot to read it. The text of every other post is dropped. Euro salaries use fixed approximate exchange rates.</p>
@@ -261,11 +260,14 @@
   </div>
 </main>
 <footer class="mx-foot">
-  <nav aria-label="MCTL footer">
-    <a href="https://github.com/mctlhq">GitHub</a>
-    <a href="https://mctl.ai/contact/">Contact</a>
+  <nav aria-label="Job Feed footer">
+    <a href="https://github.com/mctlhq/mctl-getmatch">GitHub</a>
+    <a href="https://mctl.ai/contact/">Support</a>
     <a href="https://mctl.ai/privacy/">Privacy</a>
   </nav>
+  <div class="mx-legal">
+    <p>Concept demo by MCTL. Not affiliated with or endorsed by getmatch, a trademark of its owner.</p>
+  </div>
 </footer>
 <script src="/static/renderer.js"></script>
 <script src="/static/host-shim.js"></script>
