@@ -478,7 +478,9 @@
   padding-inline: 0.8rem;
   font-size: 0.85rem;
 }
-.mx-button:disabled {
+/* A link has no disabled state of its own; it takes aria-disabled. */
+.mx-button:is(:disabled, [aria-disabled='true']) {
+  filter: none;
   cursor: not-allowed;
   opacity: 0.5;
 }
@@ -547,7 +549,7 @@
   margin: 2rem 0 0;
 }
 @media (max-width: 540px) {
-  .mx-hero-actions > * {
+  .mx-site .mx-hero-actions > * {
     width: 100%;
     white-space: normal;
   }
@@ -888,7 +890,7 @@
   .mx-sub-name + .mx-button {
     margin-inline-start: auto;
   }
-  .mx-button {
+  .mx-button:not(.mx-button--small) {
     padding-inline: 0.9rem;
     font-size: 0.875rem;
   }
