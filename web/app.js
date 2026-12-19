@@ -422,7 +422,7 @@
       when.textContent = fmtWhen(x.createdAt);
       const del = document.createElement("button");
       del.type = "button";
-      del.className = "btn";
+      del.className = "mx-button mx-button--quiet mx-button--small";
       del.textContent = "Remove";
       del.addEventListener("click", async () => {
         del.disabled = true;

@@ -1,4 +1,4 @@
-/* @mctlhq/css 0.25.0 — ecosystem.css. */
+/* @mctlhq/css 0.26.0 — ecosystem.css. */
 /* Public sites. Independent of the admin and Mini App theme layers.
    Three faces: Syne for the wordmark, Space Grotesk for headings, Onest for
    the rest. The host provides Onest; keep this file beside the other two. */
@@ -18,6 +18,7 @@
   --mx-brand: Syne, Onest, system-ui, sans-serif;
   --mx-display: 'Space Grotesk', Onest, system-ui, sans-serif;
   --mx-type: Onest, system-ui, sans-serif;
+  --mx-mono: 'JetBrains Mono', ui-monospace, monospace;
   --mx-paper: #faf9f6;
   --mx-card: #ffffff;
   --mx-ink: #191a1c;
@@ -95,6 +96,17 @@
   color: var(--mx-ink);
   overflow-wrap: anywhere;
   -webkit-font-smoothing: antialiased;
+}
+/* The dashboard tokens mctl.css sets, on this sheet's palette and text font. A
+   site that loads both needs no mapping of its own. */
+:root.mx-site,
+.mx-site {
+  --font-display: var(--mx-type);
+  --font-body: var(--mx-type);
+  --surface-bg: var(--mx-paper);
+  --surface-fg: var(--mx-ink);
+  --surface-fg-muted: var(--mx-muted);
+  --surface-line: var(--mx-line);
 }
 .mx-site :is(h1, h2, h3) {
   font-family: var(--mx-display);
@@ -424,7 +436,8 @@
   outline: 2px solid var(--mx-accent);
   outline-offset: 2px;
 }
-/* The row's action. Filled is the sign-in; --quiet is everything else. */
+/* One button for every site. Filled is the main action, one per group; --quiet
+   is everything else and --small fits a card or a table row. 40px in the row. */
 .mx-button {
   box-sizing: border-box;
   display: inline-flex;
@@ -432,7 +445,7 @@
   justify-content: center;
   flex: none;
   gap: 0.5rem;
-  min-height: 40px;
+  min-height: 44px;
   margin: 0;
   padding: 0 1.1rem;
   border: 1px solid var(--mx-mark);
@@ -457,8 +470,212 @@
   border-color: var(--mx-muted);
   filter: none;
 }
+.mx-sub .mx-button {
+  min-height: 40px;
+}
+.mx-button--small {
+  min-height: 36px;
+  padding-inline: 0.8rem;
+  font-size: 0.85rem;
+}
+.mx-button:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+.mx-button[hidden] {
+  display: none;
+}
+/* MButton from @mctlhq/ui next to .mx-button. */
+.mx-site .m-button {
+  border-radius: 6px;
+  font-family: var(--mx-type);
+  font-weight: 600;
+  letter-spacing: normal;
+}
+.mx-site .m-button--sm {
+  font-size: 0.85rem;
+}
 .mx-button .mx-short {
   display: none;
+}
+/* The first block of a landing page, the same on every product site:
+     <section class="mx-hero">
+       <p class="mx-hero-eyebrow">On the web</p>
+       <h1 class="mx-hero-title">IT jobs. <em>Matched to you.</em></h1>
+       <p class="mx-hero-lead">See why each role fits.</p>
+       <div class="mx-hero-actions"><a class="mx-button" href="/try">Try it</a></div>
+     </section>
+   The parts own their size and spacing; a site adds its extras after them. */
+.mx-site .mx-hero {
+  margin-block: 0;
+  border: 0;
+  padding-block: clamp(2.5rem, 5.6vw, 5rem) clamp(2rem, 4vw, 3.5rem);
+  text-align: start;
+}
+.mx-site .mx-hero-eyebrow {
+  margin: 0 0 1rem;
+  color: var(--mx-muted);
+  font: 500 0.75rem/1.5 var(--mx-mono);
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+.mx-site .mx-hero-title {
+  max-width: 18ch;
+  margin: 0;
+  color: var(--mx-ink);
+  font: 300 clamp(2rem, 5vw, 4rem) / 1.1 var(--mx-display);
+  letter-spacing: -0.06em;
+  overflow-wrap: break-word;
+  text-wrap: balance;
+}
+.mx-site .mx-hero-title em {
+  color: var(--mx-mark);
+  font-style: normal;
+}
+.mx-site .mx-hero-lead {
+  max-width: 36rem;
+  margin: 1.25rem 0 0;
+  color: var(--mx-muted);
+  font: 440 clamp(1.0625rem, 1.4vw, 1.25rem) / 1.5 var(--mx-type);
+  letter-spacing: normal;
+  text-wrap: pretty;
+}
+.mx-site .mx-hero-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  margin: 2rem 0 0;
+}
+@media (max-width: 540px) {
+  .mx-hero-actions > * {
+    width: 100%;
+    white-space: normal;
+  }
+}
+/* A landing page below its first block: sections, their titles and cards. */
+.mx-site .mx-section {
+  margin-block: 0;
+  padding-block: clamp(2rem, 4vw, 3.5rem);
+  border: 0;
+}
+.mx-site .mx-title {
+  margin: 0 0 1.5rem;
+  padding: 0;
+  border: 0;
+  color: var(--mx-ink);
+  font: 400 clamp(1.5rem, 2.4vw, 2rem) / 1.2 var(--mx-display);
+  letter-spacing: -0.045em;
+  text-align: start;
+  text-transform: none;
+}
+.mx-site .mx-title:has(+ p) {
+  margin-bottom: 0.5rem;
+}
+.mx-site .mx-title + p {
+  max-width: 40rem;
+  margin: 0 0 1.5rem;
+  color: var(--mx-muted);
+}
+.mx-site .mx-label {
+  color: var(--mx-muted);
+  font: 500 0.75rem/1.5 var(--mx-mono);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.mx-site .mx-card {
+  box-sizing: border-box;
+  min-width: 0;
+  padding: clamp(1.125rem, 2vw, 1.5rem);
+  border: 1px solid var(--mx-line);
+  border-radius: 8px;
+  background: var(--mx-card);
+}
+/* An address to copy: the URL and one button on one line at every width. */
+.mx-site .mx-endpoint {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-width: 0;
+  max-width: 100%;
+  min-height: 44px;
+  padding: 3px 3px 3px clamp(0.7rem, 2vw, 0.9rem);
+  border: 1px solid var(--mx-line);
+  border-radius: 6px;
+  background: var(--mx-card);
+}
+.mx-site .mx-endpoint code {
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--mx-ink);
+  font: 440 clamp(0.75rem, 1.5vw, 0.875rem) / 1.4 var(--mx-mono);
+  overflow-wrap: anywhere;
+  user-select: all;
+}
+.mx-site .mx-endpoint > :is(.mx-button, .m-button) {
+  flex: none;
+  width: auto;
+  min-width: 4.25rem;
+  padding-inline: 0.75rem;
+  min-height: 36px;
+  border-radius: 4px;
+}
+/* One or two figures a visitor cares about, as a line of text. */
+.mx-site .mx-stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1.5rem;
+  margin: 1.5rem 0 0;
+  color: var(--mx-muted);
+  font: 440 0.95rem/1.5 var(--mx-type);
+}
+.mx-stats b {
+  color: var(--mx-ink);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+/* Running text: links, inline code and command blocks. Anything with a class
+   of its own is left to the site. */
+.mx-site main :is(p, li, td, dd, figcaption) :is(a:not([class]), a[class='']) {
+  color: var(--mx-ink);
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, var(--mx-mark) 55%, transparent);
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.25em;
+}
+.mx-site main :is(p, li, td, dd, figcaption) :is(a:not([class]), a[class='']):hover {
+  color: var(--mx-accent);
+  text-decoration-color: currentColor;
+}
+.mx-site main :is(p, li, dd) > code {
+  padding: 0.1em 0.35em;
+  border: 1px solid var(--mx-line);
+  border-radius: 4px;
+  background: var(--mx-soft);
+  color: var(--mx-ink);
+  font-family: var(--mx-mono);
+  font-size: 0.875em;
+}
+.mx-site main pre {
+  box-sizing: border-box;
+  max-width: 100%;
+  padding: 0.9rem 1rem;
+  border: 1px solid var(--mx-line);
+  border-radius: 8px;
+  background: var(--mx-soft);
+  color: var(--mx-ink);
+  font: 440 0.8125rem/1.6 var(--mx-mono);
+  overflow-x: auto;
+}
+.mx-site main pre code {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
 }
 .mx-foot {
   border-top: 1px solid var(--mx-line);
