@@ -154,20 +154,13 @@ body.gm-theme { background: var(--bg); color: var(--text); font: 16px/1.55 var(-
 .auth { display: flex; align-items: center; justify-content: flex-end; gap: 10px; min-height: 36px; }
 .auth .who { color: var(--text-2); font-size: 14px; }
 .auth[data-pending] > * { visibility: hidden; }
-.tab:focus-visible, .gm-fchip:focus-visible, a:focus-visible, summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.gm-fchip:focus-visible, a:focus-visible, summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .mx-button[data-done]::after { content: " ✓"; }
 
 /* hero */
-.eyebrow { font: 500 12px/1.4 var(--mono); letter-spacing: 0.14em; text-transform: uppercase; color: var(--text-2); margin: 0 0 18px; }
 
 .lead { color: var(--text-2); max-width: 72ch; margin: 0 0 24px; }
-.tabs { display: flex; gap: 20px; border-bottom: 1px solid var(--border); margin: 0 0 32px; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
-.tabs::-webkit-scrollbar { display: none; }
-.tab { font: inherit; font-size: 15px; font-weight: 500; background: none; border: 0; border-bottom: 2px solid transparent; padding: 10px 0; margin-bottom: -1px; color: var(--text-2); cursor: pointer; white-space: nowrap; }
-.tab:hover { color: var(--text); }
-.tab[aria-selected="true"] { color: var(--text); border-bottom-color: var(--text); }
 .js .panel[hidden] { display: none; }
-.panel > h2 { font-size: clamp(24px, 2.6vw, 32px); line-height: 1.15; letter-spacing: -0.02em; font-weight: 650; margin: 0 0 20px; }
 
 /* command bar: one quiet row of tools above the data */
 .editbar { margin: 0 0 28px; }
@@ -198,13 +191,6 @@ body.gm-theme { background: var(--bg); color: var(--text); font: 16px/1.55 var(-
 
 /* connect: three steps, the authentication step marked */
 .connect { margin-top: clamp(56px, 7vw, 88px); padding-top: clamp(40px, 5vw, 56px); border-top: 1px solid var(--border); }
-.steps { list-style: none; counter-reset: step; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 24px 40px; }
-.steps > li { counter-increment: step; color: var(--text-2); font-size: 15px; line-height: 1.6; padding-top: 16px; border-top: 1px solid var(--border-strong); min-width: 0; }
-.steps > li::before { content: "0" counter(step); display: block; font: 500 12px/1 var(--mono); letter-spacing: 0.1em; color: var(--text-3); margin-bottom: 12px; }
-.steps > li > b { display: block; color: var(--text); font-size: 17px; font-weight: 600; margin-bottom: 4px; }
-.steps > li.connect-auth { border-top: 2px solid var(--accent); }
-.steps > li.connect-auth > b { color: var(--accent-ink); }
-.steps .mx-endpoint { margin-top: 12px; }
 .demo { margin: 0 0 40px; display: grid; gap: 10px; }
 .demo figcaption { font-size: 13px; color: var(--text-3); }
 /* Hero walkthrough: a chat played in a loop, built from the MCTL tokens above. */
@@ -259,19 +245,18 @@ body.gm-theme { background: var(--bg); color: var(--text); font: 16px/1.55 var(-
 @media (max-width: 600px) { .walk { min-height: 0; } .walk-msg.me { max-width: 100%; } }
 .connect-clients { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 24px; margin-top: 24px; }
 .connect-clients .box > h3 { margin: 0 0 4px; }
-.connect-clients .steps { grid-template-columns: 1fr; gap: 12px; }
-.connect-clients .steps > li { padding-top: 12px; }
-.connect-clients .steps > li::before { margin-bottom: 8px; }
-.steps > li.connect-auth b { color: var(--accent-ink); }
 /* Side by side, step N of each client sits on the same row: the boxes share the
    parent's rows through subgrid, and the list's items become the box's grid items. */
 @supports (grid-template-rows: subgrid) {
   @media (min-width: 720px) {
     .connect-clients { grid-template-columns: 1fr 1fr; grid-template-rows: auto repeat(3, auto); column-gap: 40px; row-gap: 0; }
-    .connect-clients > .box { display: grid; grid-row: span 4; grid-template-rows: subgrid; row-gap: 12px; counter-reset: step; }
-    .connect-clients > .box > .steps { display: contents; }
+    .connect-clients > .box { display: grid; grid-row: span 4; grid-template-rows: subgrid; row-gap: 0; }
+    .connect-clients > .box > .mx-steps { display: contents; }
   }
 }
+/* The one step people get wrong. */
+.mx-site .mx-steps > .connect-auth::before, .connect-auth b { color: var(--accent-ink); }
+.mx-site #panel-how { padding-top: 0; }
 .connect-note { margin: 20px 0 0; color: var(--text-2); line-height: 1.6; }
 .connect-note .preview-link { margin-left: 8px; }
 
@@ -287,7 +272,6 @@ body.gm-theme { background: var(--bg); color: var(--text); font: 16px/1.55 var(-
 .shim-bar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; font-size: 13px; color: var(--text-2); margin-bottom: 8px; }
 .log { font: 12px/1.45 var(--mono); background: var(--surface); border: 1px solid var(--border); border-radius: var(--mctl-radius-md); padding: 10px; max-height: 220px; overflow: auto; white-space: pre-wrap; margin-top: 8px; }
 .inspector { font: 12px/1.45 var(--mono); background: var(--surface); border: 1px solid var(--border); border-radius: var(--mctl-radius-md); padding: 16px; max-height: 520px; overflow: auto; white-space: pre; }
-#panel-how > h3 { font-size: 20px; letter-spacing: -0.01em; margin: 48px 0 12px; }
 .cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 24px 40px; margin-top: 32px; }
 .box { background: none; border: 0; border-top: 1px solid var(--border-strong); border-radius: 0; padding: 16px 0 0; }
 .box h3 { margin: 0 0 8px; font-size: 17px; }

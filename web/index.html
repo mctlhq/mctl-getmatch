@@ -78,9 +78,9 @@
     <button class="mx-button mx-button--quiet" type="button" id="visit-close" aria-label="Close">×</button>
   </div>
 
-  <nav class="tabs" role="tablist" aria-label="Views">
-    <button class="tab" role="tab" id="tab-dash" aria-controls="panel-dash" aria-selected="true">Dashboard</button>
-    <button class="tab" role="tab" id="tab-how" aria-controls="panel-how" aria-selected="false">How it works</button>
+  <nav class="mx-tabs" role="tablist" aria-label="Views">
+    <button role="tab" id="tab-dash" aria-controls="panel-dash" aria-selected="true">Dashboard</button>
+    <button role="tab" id="tab-how" aria-controls="panel-how" aria-selected="false">How it works</button>
   </nav>
 
   <section class="panel" id="panel-dash" role="tabpanel" aria-labelledby="tab-dash">
@@ -187,13 +187,13 @@
     </details>
 
     <section class="connect" id="connect" aria-labelledby="connect-title">
-      <p class="eyebrow">In your chat</p>
+      <p class="mx-hero-eyebrow">In your chat</p>
       <h2 class="mx-title" id="connect-title">The same dashboard inside ChatGPT or Claude</h2>
       <div class="mx-endpoint"><code id="mcp-url">https://jf.mctl.ai/mcp</code><button class="mx-button mx-button--quiet" id="copy-mcp" type="button">Copy URL</button></div>
       <div class="connect-clients">
         <div class="box">
           <h3>Claude</h3>
-          <ol class="steps">
+          <ol class="mx-steps">
             <li>Settings → Connectors → Add custom connector.</li>
             <li>Paste the URL. Leave the OAuth fields under Advanced settings empty: no sign-in is needed.</li>
             <li>In a chat, turn the connector on and ask: “Show the IT job feed dashboard”.</li>
@@ -201,7 +201,7 @@
         </div>
         <div class="box">
           <h3>ChatGPT</h3>
-          <ol class="steps">
+          <ol class="mx-steps">
             <li>Create a custom app (connector) with this URL. Custom apps need developer mode, which depends on your plan; in a workspace an admin may have to allow them.</li>
             <li class="connect-auth"><span>Authentication: <b>No authentication</b>. The default “OAuth or no authentication” and “OAuth” do not connect: the server has no OAuth.</span></li>
             <li>Ask: “Show the IT job feed dashboard”.</li>
@@ -213,7 +213,7 @@
     </section>
   </section>
 
-  <section class="panel" id="panel-how" role="tabpanel" aria-labelledby="tab-how" hidden>
+  <section class="panel mx-doc" id="panel-how" role="tabpanel" aria-labelledby="tab-how" hidden>
     <p class="lead">The public vacancy feed of the @g_jobbot Telegram bot, read through an MCP connector and turned from a chat into a dashboard. The layout is an A2UI v1.0 description, reshaped with a prompt or a slash command.</p>
     <h2>One UI description, rendered on the web and inside chat clients</h2>
     <div class="flow">
