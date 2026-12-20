@@ -73,7 +73,7 @@ export function loadConfig(): Config {
     adminSub: env("ADMIN_GOOGLE_SUB"),
     adminEmail: env("ADMIN_GOOGLE_EMAIL"),
     stateDir: env("STATE_DIR"),
-    anthropic: apiKey ? { apiKey, model: env("CLAUDE_MODEL") ?? "claude-opus-5-5" } : null,
+    anthropic: apiKey ? { apiKey, model: env("CLAUDE_MODEL") ?? "claude-sonnet-5-5" } : null,
     nebius: nebiusKey
       ? {
           apiKey: nebiusKey,

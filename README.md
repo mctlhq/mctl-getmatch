@@ -102,7 +102,7 @@ Catalog: `/a2ui/v1/catalog.json`. Health: `/healthz`.
 | `ADMIN_GOOGLE_EMAIL` | same, matched by verified Google email; the owner signs in at `/auth/login?admin=1`, which alone asks Google for the email (compared once, never stored; the session keeps only an HMAC of it, so changing the address revokes old admin sessions) |
 | `STATE_DIR` | directory (a volume) where the owner's published layout (`/share`) and the share links (`shares/<id>.json`) are saved, so they survive restarts and deploys; unset keeps them in memory |
 | `NEBIUS_API_KEY`, `NEBIUS_MODEL`, `NEBIUS_BASE_URL` | optional free-text editing through Nebius Token Factory (default model `openai/gpt-oss-120b`); used when set |
-| `ANTHROPIC_API_KEY`, `CLAUDE_MODEL` | optional free-text editing through Claude (default `claude-opus-5-5`), used when no Nebius key is set |
+| `ANTHROPIC_API_KEY`, `CLAUDE_MODEL` | optional free-text editing through Claude (default `claude-sonnet-5-5`), used when no Nebius key is set |
 | `POLL_INTERVAL_S` | feed poll interval, at least 30 (default 60) |
 | `FEED_FIXTURE`, `DEV_LOGIN` | development only; ignored in production |
 
