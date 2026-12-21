@@ -49,12 +49,36 @@ export const alternateLink = (copy: string) => `<${copy}>; rel="alternate"; type
 export function acceptsMarkdown(accept: string | string[] | undefined): boolean {
   const value = Array.isArray(accept) ? accept.join(",") : accept;
   if (typeof value !== "string") return false;
-  return value.split(",").some((entry) => {
-    const [range, ...params] = entry.split(";").map((p) => p.trim().toLowerCase());
+  return splitUnquoted(value, ",").some((entry) => {
+    const [range, ...params] = splitUnquoted(entry, ";").map((p) => p.trim().toLowerCase());
     if (range !== "text/markdown") return false;
     const q = params.find((p) => /^q\s*=/.test(p));
     return q === undefined || Number(q.replace(/^q\s*=\s*/, "")) > 0;
   });
+}
+
+/**
+ * Splits a header value on `sep` outside quoted strings (RFC 9110 5.6.4: a
+ * quoted string may hold commas and semicolons, and `\"` inside one does not
+ * end it), so a parameter value never reads as a media range of its own.
+ */
+export function splitUnquoted(value: string, sep: "," | ";"): string[] {
+  const out: string[] = [];
+  let start = 0;
+  let quoted = false;
+  for (let i = 0; i < value.length; i++) {
+    const c = value[i];
+    if (quoted) {
+      if (c === "\\") i++;
+      else if (c === '"') quoted = false;
+    } else if (c === '"') quoted = true;
+    else if (c === sep) {
+      out.push(value.slice(start, i));
+      start = i + 1;
+    }
+  }
+  out.push(value.slice(start));
+  return out;
 }
 
 export const MARKDOWN_NOTE =

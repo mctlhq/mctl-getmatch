@@ -175,6 +175,14 @@ test("Accept negotiation: only the exact text/markdown range, q=0 anywhere refus
   assert.equal(acceptsMarkdown("text/html,application/xhtml+xml,*/*;q=0.8"), false);
   assert.equal(acceptsMarkdown("*/*"), false);
   assert.equal(acceptsMarkdown(undefined), false);
+  // Commas and semicolons inside quoted parameter values do not start a range.
+  assert.equal(acceptsMarkdown('text/html; foo="x,text/markdown,y"'), false);
+  assert.equal(acceptsMarkdown('text/html;profile="a,text/markdown,b"'), false);
+  assert.equal(acceptsMarkdown('text/html; foo="x,y", text/markdown'), true);
+  assert.equal(acceptsMarkdown('text/html; foo="a\\",text/markdown"'), false);
+  assert.equal(acceptsMarkdown('text/markdown; p="a,b"; q=0'), false);
+  assert.equal(acceptsMarkdown('text/markdown; p="a;q=0"'), true);
+  assert.equal(acceptsMarkdown("TEXT/MARKDOWN"), true);
 });
 
 test("llms.txt names the site, the public MCP endpoint without auth, the copies and the apps list", async () => {
