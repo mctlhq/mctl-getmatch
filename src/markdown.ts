@@ -41,8 +41,9 @@ export const alternateLink = (copy: string) => `<${copy}>; rel="alternate"; type
 
 /**
  * Whether an Accept header asks for Markdown: an entry whose range is exactly
- * `text/markdown` (not `text/markdown-extra`) with a q above zero and no
- * charset other than UTF-8 (the copy is UTF-8). Any `text/markdown` entry with
+ * `text/markdown` (not `text/markdown-extra`) with a q above zero whose other
+ * parameters all fit the copy: charset UTF-8, variant CommonMark or GFM (RFC
+ * 7763). A range with any other parameter asks for something else. Any `text/markdown` entry with
  * q=0, wherever q stands among its parameters and whatever else it names,
  * refuses Markdown outright: a client that excludes a more specific
  * text/markdown range is not sent one (RFC 9110 12.5.1), and HTML is always a
@@ -62,8 +63,17 @@ export function acceptsMarkdown(accept: string | string[] | undefined): boolean 
     };
     const q = param("q");
     if (q !== undefined && !(Number(q) > 0)) return false;
-    const charset = param("charset");
-    if (charset === undefined || charset === "utf-8" || charset === "utf8") wanted = true;
+    // Every other parameter must describe this copy, or the range asks for
+    // something else: UTF-8, and a CommonMark text (GFM reads it the same).
+    const fits = params.every((p) => {
+      const name = /^([a-z-]+)\s*=/.exec(p)?.[1];
+      if (name === "q") return true;
+      const v = name === undefined ? undefined : param(name);
+      if (name === "charset") return v === "utf-8" || v === "utf8";
+      if (name === "variant") return v === "commonmark" || v === "gfm";
+      return false;
+    });
+    if (fits) wanted = true;
   }
   return wanted;
 }

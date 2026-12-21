@@ -181,7 +181,8 @@ test("Accept negotiation: only the exact text/markdown range, q=0 anywhere refus
   assert.equal(acceptsMarkdown('text/html; foo="x,y", text/markdown'), true);
   assert.equal(acceptsMarkdown('text/html; foo="a\\",text/markdown"'), false);
   assert.equal(acceptsMarkdown('text/markdown; p="a,b"; q=0'), false);
-  assert.equal(acceptsMarkdown('text/markdown; p="a;q=0"'), true);
+  // A quoted ";q=0" is a value, not a refusal.
+  assert.equal(acceptsMarkdown('text/markdown; variant="x;q=0", text/markdown'), true);
   assert.equal(acceptsMarkdown("TEXT/MARKDOWN"), true);
   // A q=0 on any text/markdown range, however specific, refuses Markdown.
   assert.equal(acceptsMarkdown("text/markdown;charset=utf-8;q=0, text/markdown;q=1, text/html"), false);
@@ -190,6 +191,13 @@ test("Accept negotiation: only the exact text/markdown range, q=0 anywhere refus
   assert.equal(acceptsMarkdown("text/markdown;charset=iso-8859-1"), false);
   assert.equal(acceptsMarkdown('text/markdown;charset="UTF-8"'), true);
   assert.equal(acceptsMarkdown("text/markdown;charset=iso-8859-1, text/markdown;charset=utf-8"), true);
+  // Other parameters must fit the copy too (RFC 7763 variant), or the range asks for something else.
+  assert.equal(acceptsMarkdown("text/markdown;variant=example, text/html"), false);
+  assert.equal(acceptsMarkdown("text/markdown;variant=CommonMark"), true);
+  assert.equal(acceptsMarkdown("text/markdown;variant=GFM;charset=utf-8;q=0.9"), true);
+  assert.equal(acceptsMarkdown("text/markdown;foo=bar"), false);
+  assert.equal(acceptsMarkdown("text/markdown;flag"), false);
+  assert.equal(acceptsMarkdown("text/markdown;variant=example, text/markdown"), true);
 });
 
 test("llms.txt names the site, the public MCP endpoint without auth, the copies and the apps list", async () => {
