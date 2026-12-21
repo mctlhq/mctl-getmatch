@@ -183,6 +183,13 @@ test("Accept negotiation: only the exact text/markdown range, q=0 anywhere refus
   assert.equal(acceptsMarkdown('text/markdown; p="a,b"; q=0'), false);
   assert.equal(acceptsMarkdown('text/markdown; p="a;q=0"'), true);
   assert.equal(acceptsMarkdown("TEXT/MARKDOWN"), true);
+  // A q=0 on any text/markdown range, however specific, refuses Markdown.
+  assert.equal(acceptsMarkdown("text/markdown;charset=utf-8;q=0, text/markdown;q=1, text/html"), false);
+  assert.equal(acceptsMarkdown("text/markdown;q=1, text/markdown;charset=utf-8;q=0"), false);
+  // The copy is UTF-8: a range for another charset alone does not ask for it.
+  assert.equal(acceptsMarkdown("text/markdown;charset=iso-8859-1"), false);
+  assert.equal(acceptsMarkdown('text/markdown;charset="UTF-8"'), true);
+  assert.equal(acceptsMarkdown("text/markdown;charset=iso-8859-1, text/markdown;charset=utf-8"), true);
 });
 
 test("llms.txt names the site, the public MCP endpoint without auth, the copies and the apps list", async () => {

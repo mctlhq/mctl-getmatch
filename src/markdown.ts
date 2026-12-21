@@ -41,20 +41,31 @@ export const alternateLink = (copy: string) => `<${copy}>; rel="alternate"; type
 
 /**
  * Whether an Accept header asks for Markdown: an entry whose range is exactly
- * `text/markdown` (not `text/markdown-extra`) and whose q, wherever it stands
- * among the parameters, is above zero (`q=0` refuses it, RFC 9110). Wildcards
- * do not count: a browser's Accept never names text/markdown, so browsers keep
- * getting HTML.
+ * `text/markdown` (not `text/markdown-extra`) with a q above zero and no
+ * charset other than UTF-8 (the copy is UTF-8). Any `text/markdown` entry with
+ * q=0, wherever q stands among its parameters and whatever else it names,
+ * refuses Markdown outright: a client that excludes a more specific
+ * text/markdown range is not sent one (RFC 9110 12.5.1), and HTML is always a
+ * safe answer. Wildcards do not count: a browser's Accept never names
+ * text/markdown, so browsers keep getting HTML.
  */
 export function acceptsMarkdown(accept: string | string[] | undefined): boolean {
   const value = Array.isArray(accept) ? accept.join(",") : accept;
   if (typeof value !== "string") return false;
-  return splitUnquoted(value, ",").some((entry) => {
+  let wanted = false;
+  for (const entry of splitUnquoted(value, ",")) {
     const [range, ...params] = splitUnquoted(entry, ";").map((p) => p.trim().toLowerCase());
-    if (range !== "text/markdown") return false;
-    const q = params.find((p) => /^q\s*=/.test(p));
-    return q === undefined || Number(q.replace(/^q\s*=\s*/, "")) > 0;
-  });
+    if (range !== "text/markdown") continue;
+    const param = (name: string) => {
+      const p = params.find((x) => new RegExp(`^${name}\\s*=`).test(x));
+      return p === undefined ? undefined : p.replace(/^[a-z]+\s*=\s*/, "").replace(/^"(.*)"$/, "$1");
+    };
+    const q = param("q");
+    if (q !== undefined && !(Number(q) > 0)) return false;
+    const charset = param("charset");
+    if (charset === undefined || charset === "utf-8" || charset === "utf8") wanted = true;
+  }
+  return wanted;
 }
 
 /**
