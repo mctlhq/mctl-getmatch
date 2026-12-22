@@ -28,7 +28,7 @@ import { WorkerTokenKeeper } from "./feed/worker-token.ts";
 import { EventsHub } from "./events/hub.ts";
 import { RateLimiter } from "./limits.ts";
 import { mcpNodeHandler } from "./mcp/server.ts";
-import { acceptsMarkdown, alternateLink, DESCRIBEDBY_LINK, homeMarkdown, homeText, llmsTxt, MARKDOWN_PAGES, MARKDOWN_TYPE } from "./markdown.ts";
+import { acceptsMarkdown, alternateLink, DESCRIBEDBY_LINK, HTML_TYPE, homeMarkdown, homeText, llmsTxt, MARKDOWN_PAGES, MARKDOWN_TYPE } from "./markdown.ts";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const WEB = join(here, "..", "web");
@@ -705,7 +705,7 @@ export function createApp(deps: AppDeps) {
       const copy = Object.hasOwn(MARKDOWN_PAGES, path) ? MARKDOWN_PAGES[path] : undefined;
       if (copy) {
         if (acceptsMarkdown(req.headers.accept)) return markdown(true);
-        return send(res, 200, indexHtml, "text/html; charset=utf-8", { "content-security-policy": SITE_CSP, vary: "Accept", link: alternateLink(copy) });
+        return send(res, 200, indexHtml, HTML_TYPE, { "content-security-policy": SITE_CSP, vary: "Accept", link: alternateLink(copy) });
       }
       // A shared layout: the normal page, read-only. The status matches what the
       // page will say: 404 removed or unknown, 503 when the store could not be

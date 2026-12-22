@@ -89,6 +89,12 @@ test("the copy is the block, one blank line, then the page title; stripping leav
   const empty = homeMarkdown(homeText(indexHtml()), { ...feed.get(), status: "unavailable", vacancies: [] });
   assert.equal(empty.slice(0, AGENT_BLOCK.length), md.slice(0, AGENT_BLOCK.length));
   assert.match(empty, /could not be read yet, so there is no data/);
+  // A failed refresh keeps the last good data and says so; still loading is not zero roles.
+  const stale = homeMarkdown(homeText(indexHtml()), { ...feed.get(), status: "stale", fetchedAt: "2026-11-28T10:00:00.000Z" });
+  assert.match(stale, /The last refresh failed; this is the data read at 2026-11-28T10:00:00\.000Z\./);
+  assert.equal(stale.split("\n").filter((l) => l.startsWith("- ")).length, md.split("\n").filter((l) => l.startsWith("- ")).length);
+  const loading = homeMarkdown(homeText(indexHtml()), { ...feed.get(), status: "loading", vacancies: [] });
+  assert.match(loading, /The feed is still loading; there is no data yet\./);
 });
 
 test("the copy carries the page's own text, read from the template", () => {
@@ -158,6 +164,8 @@ test("inline conversion: links are http(s), mailto or site-relative only; code s
   assert.equal(safeHref("mailto:a@b.c"), "mailto:a@b.c");
   assert.equal(safeHref("https://getmatch.ru/"), "https://getmatch.ru/");
   assert.equal(inlineMarkdown('<a href="javascript:alert(1)">click</a> <a href="#x">here</a> <a href="/a2ui/v1/catalog.json">c</a>'), "click here [c](https://jf.mctl.ai/a2ui/v1/catalog.json)");
+  assert.equal(inlineMarkdown("a &mdash; b &#8212; c &#x2014; d &amp;"), "a — b — c — d &");
+  assert.throws(() => inlineMarkdown("&unknownentity;"), /does not know/);
   assert.equal(codeSpan("a`b"), "``a`b``");
   assert.equal(codeSpan("``x"), "``` ``x ```");
   assert.equal(inlineMarkdown("<code>a`b</code> and <b>bold</b> 1 &lt; 2"), "``a`b`` and **bold** 1 \\< 2");
@@ -190,6 +198,12 @@ test("Accept negotiation follows RFC 9110 through negotiator: Markdown only when
     ["text/markdown;charset=iso-8859-1;q=0, text/markdown;charset=utf-8;q=1, text/html;q=0.5", true],
     ["text/markdown;variant=GFM, text/html", false],
     ["text/markdown;charset=iso-8859-1", false],
+    // HTML is offered as it is served, text/html; charset=utf-8.
+    ["text/html;charset=utf-8, text/markdown;q=0.5", false],
+    ["text/html;charset=iso-8859-1, text/markdown;q=0.5", true],
+    // Unreadable headers get HTML, never an error.
+    [';;;,,,"', false],
+    ["text/markdown;q=abc", false],
   ];
   for (const [accept, markdown] of cases) assert.equal(acceptsMarkdown(accept), markdown, String(accept));
 });

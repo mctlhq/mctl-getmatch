@@ -40,8 +40,12 @@ export const DESCRIBEDBY_LINK = '</llms.txt>; rel="describedby"; type="text/plai
 export const MARKDOWN_PAGES: Readonly<Record<string, string>> = Object.freeze({ "/": "/index.md", "/index.html": "/index.md" });
 export const alternateLink = (copy: string) => `<${copy}>; rel="alternate"; type="text/markdown"`;
 
-/** What the page URL can answer with, HTML first: ties and wildcards go to HTML. */
-const OFFERS = ["text/html", MARKDOWN_TYPE];
+/**
+ * What the page URL can answer with, as the exact types it is served with
+ * (both UTF-8), HTML first: ties and wildcards go to HTML.
+ */
+export const HTML_TYPE = "text/html; charset=utf-8";
+const OFFERS = [HTML_TYPE, MARKDOWN_TYPE];
 
 /**
  * Whether proactive negotiation (RFC 9110 12.5.1, as implemented by the
@@ -53,7 +57,12 @@ const OFFERS = ["text/html", MARKDOWN_TYPE];
 export function acceptsMarkdown(accept: string | string[] | undefined): boolean {
   const value = Array.isArray(accept) ? accept.join(", ") : accept;
   if (value === undefined) return false;
-  return new Negotiator({ headers: { accept: value } }).mediaType(OFFERS) === MARKDOWN_TYPE;
+  try {
+    return new Negotiator({ headers: { accept: value } }).mediaType(OFFERS) === MARKDOWN_TYPE;
+  } catch {
+    // A header the parser cannot read gets the page, never an error.
+    return false;
+  }
 }
 
 export const MARKDOWN_NOTE =
@@ -91,8 +100,21 @@ export function llmsTxt(): string {
 
 // ---- Markdown helpers ----------------------------------------------------------
 
-const ENTITIES: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', "#39": "'", apos: "'", nbsp: " " };
-const decode = (s: string) => s.replace(/&(amp|lt|gt|quot|#39|apos|nbsp);/g, (_, e: string) => ENTITIES[e]!);
+const ENTITIES: Record<string, string> = {
+  amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " ",
+  mdash: "—", ndash: "–", hellip: "…", middot: "·", rarr: "→", larr: "←", laquo: "«", raquo: "»", ldquo: "“", rdquo: "”", lsquo: "‘", rsquo: "’", times: "×", copy: "©",
+};
+/** Character references as a browser shows them; an unknown name is a template error, not raw text in a copy. */
+const decode = (s: string) =>
+  s.replace(/&(#x[0-9a-f]+|#[0-9]+|[a-z]+);/gi, (_, e: string) => {
+    if (e[0] === "#") {
+      const code = e[1] === "x" || e[1] === "X" ? parseInt(e.slice(2), 16) : parseInt(e.slice(1), 10);
+      return code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : "\uFFFD";
+    }
+    const named = ENTITIES[e];
+    if (named === undefined) throw new Error(`markdown copy: web/index.html uses &${e}; which src/markdown.ts does not know`);
+    return named;
+  });
 const collapse = (s: string) => s.replace(/\s+/g, " ").trim();
 const ESCAPE = /[\\`*_[\]<>|]/g;
 
