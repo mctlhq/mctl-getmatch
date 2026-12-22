@@ -92,7 +92,8 @@ Catalog: `/a2ui/v1/catalog.json`. Health: `/healthz`.
 Markdown copy at `/index.md`, and `/` (or `/index.html`) answers
 `Accept: text/markdown` with that copy when RFC 9110 proactive negotiation (the
 `negotiator` package) prefers `text/markdown; charset=utf-8` over `text/html`;
-ties, wildcards and a missing header get HTML. The HTML
+at equal q the client's order decides, and HTML wins only the ties the header
+leaves open (`*/*`, `text/*`, a missing Accept). The HTML
 then carries `Vary: Accept` and a `Link: </index.md>; rel="alternate"`. Copies
 are `text/markdown; charset=utf-8`, `X-Robots-Tag: noindex`, with
 `Link: </llms.txt>; rel="describedby"`; any other `.md` path is the normal 404.

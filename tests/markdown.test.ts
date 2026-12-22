@@ -145,6 +145,7 @@ test("archived roles stay out; links only to getmatch.ru vacancy pages; author t
       { ...a!, title: "Closed role", listing: "closed" as const },
       { ...b!, title: "Open <b>role</b> [x](javascript:alert(1))", url: "https://getmatch.ru/vacancies/123-open-role" },
       { ...c!, title: "Elsewhere", url: "https://evil.example/vacancies/1" },
+      { ...c!, id: 999_001, title: "# Data Engineer", url: null },
     ],
   };
   const md = homeMarkdown(homeText(indexHtml()), doctored);
@@ -152,6 +153,8 @@ test("archived roles stay out; links only to getmatch.ru vacancy pages; author t
   assert.match(md, /1 more are archived on getmatch\.ru and left out/);
   assert.ok(md.includes("- [Open \\<b\\>role\\</b\\> \\[x\\](javascript:alert(1))](https://getmatch.ru/vacancies/123-open-role): "));
   assert.ok(md.includes("- Elsewhere: "));
+  assert.ok(md.includes("- \\# Data Engineer: "), "a leading # stays literal");
+  assert.equal(escapeText("# a #b"), "\\# a #b");
   assert.ok(!md.includes("evil.example"));
 });
 
@@ -180,7 +183,8 @@ test("Accept negotiation follows RFC 9110 through negotiator: Markdown only when
     ["text/markdown", true],
     ["TEXT/MARKDOWN", true],
     ["text/markdown, text/html;q=0.9", true],
-    // A tie goes to the first offer, HTML.
+    // At equal q the client's order decides; HTML wins only ties the header leaves open.
+    ["text/markdown, text/html", true],
     ["text/html, text/markdown", false],
     ["text/markdown;q=0", false],
     ["text/markdown; charset=utf-8; q=0", false],

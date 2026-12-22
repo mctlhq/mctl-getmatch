@@ -42,7 +42,8 @@ export const alternateLink = (copy: string) => `<${copy}>; rel="alternate"; type
 
 /**
  * What the page URL can answer with, as the exact types it is served with
- * (both UTF-8), HTML first: ties and wildcards go to HTML.
+ * (both UTF-8), HTML first: at equal q the client's order decides, and HTML
+ * wins only the ties the header leaves open (wildcards, a missing Accept).
  */
 export const HTML_TYPE = "text/html; charset=utf-8";
 const OFFERS = [HTML_TYPE, MARKDOWN_TYPE];
@@ -51,8 +52,8 @@ const OFFERS = [HTML_TYPE, MARKDOWN_TYPE];
  * Whether proactive negotiation (RFC 9110 12.5.1, as implemented by the
  * `negotiator` package that Express uses) picks the Markdown copy for this
  * Accept header. A range whose parameters the copy does not have (another
- * charset, a variant) does not match it; q=0 excludes; ties, wildcards and a
- * missing header go to HTML, as does a header that accepts neither.
+ * charset, a variant) does not match it; q=0 excludes; at equal q the client's order decides;
+ * wildcards and a missing header go to HTML, as does a header that accepts neither.
  */
 export function acceptsMarkdown(accept: string | string[] | undefined): boolean {
   const value = Array.isArray(accept) ? accept.join(", ") : accept;
@@ -120,7 +121,8 @@ const ESCAPE = /[\\`*_[\]<>|]/g;
 
 /** Text as Markdown shows it: on one line, with characters that would start markup (and `<`) escaped. */
 export function escapeText(s: string): string {
-  return collapse(s).replace(ESCAPE, "\\$&");
+  // A leading # would read as a heading where the text starts a line or item.
+  return collapse(s).replace(ESCAPE, "\\$&").replace(/^#/, "\\#");
 }
 
 /** A code span one backtick longer than the longest run of backticks inside it. */
