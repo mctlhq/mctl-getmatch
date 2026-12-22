@@ -86,6 +86,31 @@ npm test
 
 Catalog: `/a2ui/v1/catalog.json`. Health: `/healthz`.
 
+## For AI agents
+
+`/llms.txt` describes the site and the public MCP endpoint. The home page has a
+Markdown copy at `/index.md`, and `/` (or `/index.html`) answers
+`Accept: text/markdown` with that copy when RFC 9110 proactive negotiation (the
+`negotiator` package) prefers `text/markdown; charset=utf-8` over `text/html`;
+at equal q the client's order decides, and HTML wins only the ties the header
+leaves open (`*/*`, `text/*`, a missing Accept). The HTML
+then carries `Vary: Accept` and a `Link: </index.md>; rel="alternate"`. Copies
+are `text/markdown; charset=utf-8`, `X-Robots-Tag: noindex`, with
+`Link: </llms.txt>; rel="describedby"`; any other `.md` path is the normal 404.
+There are no vacancy pages on this site (a role links to getmatch.ru), so there
+are no per-vacancy copies.
+
+The copy is built in `src/markdown.ts` from `web/index.html` and the same
+vacancy list the dashboard binds to (`feedData`), never from hand-copied text.
+It opens with a fixed front-matter block whose only key is `agent`. Keep that
+block byte-identical on every page and free of dates, versions, counts or page
+URLs: readers that hash pages strip exactly that shape
+(`^---\nagent:\n(?:[ \t][^\n]*\n)+---\n`), and a block that changed would make
+every page look changed. It changes only when an endpoint changes.
+
+The server does not serve `robots.txt`; the one at jf.mctl.ai is Cloudflare's
+managed file.
+
 ## Configuration
 
 | Variable | Purpose |

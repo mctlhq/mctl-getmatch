@@ -28,6 +28,7 @@ import { WorkerTokenKeeper } from "./feed/worker-token.ts";
 import { EventsHub } from "./events/hub.ts";
 import { RateLimiter } from "./limits.ts";
 import { mcpNodeHandler } from "./mcp/server.ts";
+import { acceptsMarkdown, alternateLink, DESCRIBEDBY_LINK, HTML_TYPE, homeMarkdown, homeText, llmsTxt, MARKDOWN_PAGES, MARKDOWN_TYPE } from "./markdown.ts";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const WEB = join(here, "..", "web");
@@ -192,6 +193,9 @@ export function createApp(deps: AppDeps) {
   const appHtml = buildAppHtml();
   // Preview crawlers require absolute URLs in og:image.
   const indexHtml = readWeb("index.html").replaceAll("%PUBLIC_URL%", () => config.publicUrl);
+  // The Markdown copy reads the same template; a template it cannot read stops the start.
+  const home = homeText(indexHtml);
+  const llms = llmsTxt();
   const fonts = new Map(["syne", "space-grotesk"].map((name) => {
     const file = `${name}-latin-wght-normal.woff2`;
     return [`/static/${file}`, readFileSync(join(WEB, file))];
@@ -691,7 +695,18 @@ export function createApp(deps: AppDeps) {
       if (req.method === "POST" && path === "/api/match") return await match(req, res);
       if (path === "/api/shares" || path.startsWith("/api/shares/")) return await sharesApi(req, res, path);
       if (req.method !== "GET" && req.method !== "HEAD") return json(res, 405, { error: "method not allowed" });
-      if (path === "/" || path === "/index.html") return send(res, 200, indexHtml, "text/html; charset=utf-8", { "content-security-policy": SITE_CSP });
+      // For AI agents: /llms.txt, and the home page as Markdown at /index.md or
+      // at the page URL with Accept: text/markdown (src/markdown.ts). Any other
+      // .md path is the normal 404 below.
+      if (path === "/llms.txt") return send(res, 200, llms, "text/plain; charset=utf-8");
+      const markdown = (vary: boolean) =>
+        send(res, 200, homeMarkdown(home, feed.get()), MARKDOWN_TYPE, { "x-robots-tag": "noindex", link: DESCRIBEDBY_LINK, ...(vary ? { vary: "Accept" } : {}) });
+      if (path === "/index.md") return markdown(false);
+      const copy = Object.hasOwn(MARKDOWN_PAGES, path) ? MARKDOWN_PAGES[path] : undefined;
+      if (copy) {
+        if (acceptsMarkdown(req.headers.accept)) return markdown(true);
+        return send(res, 200, indexHtml, HTML_TYPE, { "content-security-policy": SITE_CSP, vary: "Accept", link: alternateLink(copy) });
+      }
       // A shared layout: the normal page, read-only. The status matches what the
       // page will say: 404 removed or unknown, 503 when the store could not be
       // read (never a 404 for that).
