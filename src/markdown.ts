@@ -14,6 +14,7 @@
 // changes. Its only top-level key is `agent`, the shape readers strip before
 // hashing (mctlhq/mctl-academy#975).
 
+import Negotiator from "negotiator";
 import { FX_EUR, feedData } from "./feed/data.ts";
 import { offerId } from "./feed/listing.ts";
 import type { FeedSnapshot } from "./feed/store.ts";
@@ -39,67 +40,20 @@ export const DESCRIBEDBY_LINK = '</llms.txt>; rel="describedby"; type="text/plai
 export const MARKDOWN_PAGES: Readonly<Record<string, string>> = Object.freeze({ "/": "/index.md", "/index.html": "/index.md" });
 export const alternateLink = (copy: string) => `<${copy}>; rel="alternate"; type="text/markdown"`;
 
-/**
- * Whether an Accept header asks for Markdown: an entry whose range is exactly
- * `text/markdown` (not `text/markdown-extra`) with a q above zero whose other
- * parameters all fit the copy: charset UTF-8, variant CommonMark or GFM (RFC
- * 7763). A range with any other parameter asks for something else. Any `text/markdown` entry with
- * q=0, wherever q stands among its parameters and whatever else it names,
- * refuses Markdown outright: a client that excludes a more specific
- * text/markdown range is not sent one (RFC 9110 12.5.1), and HTML is always a
- * safe answer. Wildcards do not count: a browser's Accept never names
- * text/markdown, so browsers keep getting HTML.
- */
-export function acceptsMarkdown(accept: string | string[] | undefined): boolean {
-  const value = Array.isArray(accept) ? accept.join(",") : accept;
-  if (typeof value !== "string") return false;
-  let wanted = false;
-  for (const entry of splitUnquoted(value, ",")) {
-    const [range, ...params] = splitUnquoted(entry, ";").map((p) => p.trim().toLowerCase());
-    if (range !== "text/markdown") continue;
-    const param = (name: string) => {
-      const p = params.find((x) => new RegExp(`^${name}\\s*=`).test(x));
-      return p === undefined ? undefined : p.replace(/^[a-z]+\s*=\s*/, "").replace(/^"(.*)"$/, "$1");
-    };
-    const q = param("q");
-    if (q !== undefined && !(Number(q) > 0)) return false;
-    // Every other parameter must describe this copy, or the range asks for
-    // something else: UTF-8, and a CommonMark text (GFM reads it the same).
-    const fits = params.every((p) => {
-      const name = /^([a-z-]+)\s*=/.exec(p)?.[1];
-      if (name === "q") return true;
-      const v = name === undefined ? undefined : param(name);
-      if (name === "charset") return v === "utf-8" || v === "utf8";
-      if (name === "variant") return v === "commonmark" || v === "gfm";
-      return false;
-    });
-    if (fits) wanted = true;
-  }
-  return wanted;
-}
+/** What the page URL can answer with, HTML first: ties and wildcards go to HTML. */
+const OFFERS = ["text/html", MARKDOWN_TYPE];
 
 /**
- * Splits a header value on `sep` outside quoted strings (RFC 9110 5.6.4: a
- * quoted string may hold commas and semicolons, and `\"` inside one does not
- * end it), so a parameter value never reads as a media range of its own.
+ * Whether proactive negotiation (RFC 9110 12.5.1, as implemented by the
+ * `negotiator` package that Express uses) picks the Markdown copy for this
+ * Accept header. A range whose parameters the copy does not have (another
+ * charset, a variant) does not match it; q=0 excludes; ties, wildcards and a
+ * missing header go to HTML, as does a header that accepts neither.
  */
-export function splitUnquoted(value: string, sep: "," | ";"): string[] {
-  const out: string[] = [];
-  let start = 0;
-  let quoted = false;
-  for (let i = 0; i < value.length; i++) {
-    const c = value[i];
-    if (quoted) {
-      if (c === "\\") i++;
-      else if (c === '"') quoted = false;
-    } else if (c === '"') quoted = true;
-    else if (c === sep) {
-      out.push(value.slice(start, i));
-      start = i + 1;
-    }
-  }
-  out.push(value.slice(start));
-  return out;
+export function acceptsMarkdown(accept: string | string[] | undefined): boolean {
+  const value = Array.isArray(accept) ? accept.join(", ") : accept;
+  if (value === undefined) return false;
+  return new Negotiator({ headers: { accept: value } }).mediaType(OFFERS) === MARKDOWN_TYPE;
 }
 
 export const MARKDOWN_NOTE =

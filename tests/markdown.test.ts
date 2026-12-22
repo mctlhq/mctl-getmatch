@@ -163,41 +163,35 @@ test("inline conversion: links are http(s), mailto or site-relative only; code s
   assert.equal(inlineMarkdown("<code>a`b</code> and <b>bold</b> 1 &lt; 2"), "``a`b`` and **bold** 1 \\< 2");
 });
 
-test("Accept negotiation: only the exact text/markdown range, q=0 anywhere refuses", () => {
-  assert.equal(acceptsMarkdown("text/markdown"), true);
-  assert.equal(acceptsMarkdown("text/markdown, text/html;q=0.9"), true);
-  assert.equal(acceptsMarkdown("text/markdown;q=0.5"), true);
-  assert.equal(acceptsMarkdown("TEXT/Markdown ; Q=1"), true);
-  assert.equal(acceptsMarkdown("text/html, text/markdown;q=0"), false);
-  assert.equal(acceptsMarkdown("text/markdown;q=0.000, */*"), false);
-  assert.equal(acceptsMarkdown("text/markdown; charset=utf-8; q=0"), false);
-  assert.equal(acceptsMarkdown("text/markdown-extra"), false);
-  assert.equal(acceptsMarkdown("text/html,application/xhtml+xml,*/*;q=0.8"), false);
-  assert.equal(acceptsMarkdown("*/*"), false);
-  assert.equal(acceptsMarkdown(undefined), false);
-  // Commas and semicolons inside quoted parameter values do not start a range.
-  assert.equal(acceptsMarkdown('text/html; foo="x,text/markdown,y"'), false);
-  assert.equal(acceptsMarkdown('text/html;profile="a,text/markdown,b"'), false);
-  assert.equal(acceptsMarkdown('text/html; foo="x,y", text/markdown'), true);
-  assert.equal(acceptsMarkdown('text/html; foo="a\\",text/markdown"'), false);
-  assert.equal(acceptsMarkdown('text/markdown; p="a,b"; q=0'), false);
-  // A quoted ";q=0" is a value, not a refusal.
-  assert.equal(acceptsMarkdown('text/markdown; variant="x;q=0", text/markdown'), true);
-  assert.equal(acceptsMarkdown("TEXT/MARKDOWN"), true);
-  // A q=0 on any text/markdown range, however specific, refuses Markdown.
-  assert.equal(acceptsMarkdown("text/markdown;charset=utf-8;q=0, text/markdown;q=1, text/html"), false);
-  assert.equal(acceptsMarkdown("text/markdown;q=1, text/markdown;charset=utf-8;q=0"), false);
-  // The copy is UTF-8: a range for another charset alone does not ask for it.
-  assert.equal(acceptsMarkdown("text/markdown;charset=iso-8859-1"), false);
-  assert.equal(acceptsMarkdown('text/markdown;charset="UTF-8"'), true);
-  assert.equal(acceptsMarkdown("text/markdown;charset=iso-8859-1, text/markdown;charset=utf-8"), true);
-  // Other parameters must fit the copy too (RFC 7763 variant), or the range asks for something else.
-  assert.equal(acceptsMarkdown("text/markdown;variant=example, text/html"), false);
-  assert.equal(acceptsMarkdown("text/markdown;variant=CommonMark"), true);
-  assert.equal(acceptsMarkdown("text/markdown;variant=GFM;charset=utf-8;q=0.9"), true);
-  assert.equal(acceptsMarkdown("text/markdown;foo=bar"), false);
-  assert.equal(acceptsMarkdown("text/markdown;flag"), false);
-  assert.equal(acceptsMarkdown("text/markdown;variant=example, text/markdown"), true);
+test("Accept negotiation follows RFC 9110 through negotiator: Markdown only when it is the preferred offer", () => {
+  const cases: Array<[string | undefined, boolean]> = [
+    [undefined, false],
+    ["text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8", false],
+    ["*/*", false],
+    ["text/*", false],
+    ["text/markdown", true],
+    ["TEXT/MARKDOWN", true],
+    ["text/markdown, text/html;q=0.9", true],
+    // A tie goes to the first offer, HTML.
+    ["text/html, text/markdown", false],
+    ["text/markdown;q=0", false],
+    ["text/markdown; charset=utf-8; q=0", false],
+    ["text/markdown-extra", false],
+    // Commas inside quoted parameter values do not start a range.
+    ['text/html; foo="x,text/markdown,y"', false],
+    ['text/html;profile="a,text/markdown,b"', false],
+    ['text/html; foo="x,y", text/markdown', true],
+    ['text/html; foo="a\\",text/markdown"', false],
+    ['text/markdown; p="a,b"; q=0', false],
+    // The cases Codex raised on #87, with the RFC answer: a range matches the
+    // copy (text/markdown; charset=utf-8) only if the copy has its parameters.
+    ["text/markdown;charset=utf-8;q=0, text/markdown;q=1, text/html", false],
+    ["text/markdown;variant=example, text/html", false],
+    ["text/markdown;charset=iso-8859-1;q=0, text/markdown;charset=utf-8;q=1, text/html;q=0.5", true],
+    ["text/markdown;variant=GFM, text/html", false],
+    ["text/markdown;charset=iso-8859-1", false],
+  ];
+  for (const [accept, markdown] of cases) assert.equal(acceptsMarkdown(accept), markdown, String(accept));
 });
 
 test("llms.txt names the site, the public MCP endpoint without auth, the copies and the apps list", async () => {

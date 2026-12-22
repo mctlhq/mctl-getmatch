@@ -90,7 +90,9 @@ Catalog: `/a2ui/v1/catalog.json`. Health: `/healthz`.
 
 `/llms.txt` describes the site and the public MCP endpoint. The home page has a
 Markdown copy at `/index.md`, and `/` (or `/index.html`) answers
-`Accept: text/markdown` (q above zero; `q=0` refuses) with that copy; the HTML
+`Accept: text/markdown` with that copy when RFC 9110 proactive negotiation (the
+`negotiator` package) prefers `text/markdown; charset=utf-8` over `text/html`;
+ties, wildcards and a missing header get HTML. The HTML
 then carries `Vary: Accept` and a `Link: </index.md>; rel="alternate"`. Copies
 are `text/markdown; charset=utf-8`, `X-Robots-Tag: noindex`, with
 `Link: </llms.txt>; rel="describedby"`; any other `.md` path is the normal 404.
