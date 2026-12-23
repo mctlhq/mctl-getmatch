@@ -237,6 +237,7 @@ test("failed deliveries retry with the same eventId; 410 ends the subscription",
   hub.onSnapshot(snap([vac(5)]));
   await new Promise((res) => setImmediate(res));
   assert.equal(later.length, 1, "a 503 is retried");
+  await hub.subscribe(sub()); // same subscription refreshed before the scheduled retry
   status = 410;
   later.shift()!();
   await new Promise((res) => setImmediate(res));

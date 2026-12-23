@@ -414,7 +414,9 @@ export class EventsHub {
     const ttlRaw = params.ttlMs;
     const ttl = typeof ttlRaw === "number" && Number.isFinite(ttlRaw) ? Math.min(Math.max(ttlRaw, MIN_TTL), MAX_TTL) : ttlRaw === null ? MAX_TTL : DEFAULT_TTL;
     const refreshBefore = this.now() + ttl;
-    const registration: Subscription = {
+    // Keep outstanding deliveries tied to the same registration on a
+    // simple TTL refresh. Rotation or unsubscribe starts a new lifetime.
+    const registration: Subscription = existing && existing.secret === secret ? existing : {
       id,
       name: EVENT_NAME,
       args,
@@ -424,11 +426,12 @@ export class EventsHub {
       refreshBefore,
       delivered: existing?.delivered ?? 0,
     };
+    registration.refreshBefore = refreshBefore;
     this.subs.set(id, registration);
     const committed = this.persist();
     this.committing.set(registration, committed);
     await committed;
-    this.committing.delete(registration);
+    if (this.committing.get(registration) === committed) this.committing.delete(registration);
     this.requireState();
     log("info", existing ? "events: subscription refreshed" : "events: subscribed", { id, host: url.host, filters: Object.keys(args) });
     // No replay: a subscription hears about roles posted after it starts.
@@ -554,8 +557,9 @@ export class EventsHub {
   }
 
   private async deliver(job: Job): Promise<void> {
-    const pending = this.committing.get(job.registration);
-    if (pending) await pending;
+    while (this.committing.has(job.registration)) {
+      await this.committing.get(job.registration);
+    }
     if (this.stateUnreadable) return;
     const sub = this.subs.get(job.sub);
     if (sub !== job.registration) return;
