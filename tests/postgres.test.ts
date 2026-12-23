@@ -300,3 +300,52 @@ test("concurrent writers initialize one shares directory", async () => {
   assert.ok(results.every(r => r.kind === "ok"));
   assert.equal(await new ShareStore(dir).load(), 8);
 });
+
+test("a transient replacement cannot supply a read or acknowledge a clear", async (t) => {
+  const { default: fs } = await import("node:fs/promises");
+  const { syncBuiltinESMExports } = await import("node:module");
+  const { storage } = await import("../src/state/storage.ts");
+  for (const operation of ["read", "remove"]) {
+    const dir = await mkdtemp(join(tmpdir(), "gm-switch-"));
+    const state = storage(dir);
+    const name = "shared-layout.json";
+    await state.write(name, "original");
+    await mkdir(dir + "-other");
+    await writeFile(join(dir + "-other", name), "other");
+    const swap = async () => {
+      await rename(dir, dir + "-original");
+      await rename(dir + "-other", dir);
+    };
+    const restore = async () => {
+      await rename(dir, dir + "-other");
+      await rename(dir + "-original", dir);
+    };
+    const open = fs.open.bind(fs);
+    const stat = fs.lstat.bind(fs);
+    const unlink = fs.unlink.bind(fs);
+    let switched = false;
+    const hooks = [
+      t.mock.method(fs, "open", async (path, flags) => {
+        if (operation === "read" && path === join(dir, name)) { await swap(); switched = true; }
+        return open(path, flags);
+      }),
+      t.mock.method(fs, "lstat", async (path, opts) => {
+        const info = await stat(path, opts);
+        if (switched && path === join(dir, name)) { await restore(); switched = false; }
+        return info;
+      }),
+      t.mock.method(fs, "unlink", async path => {
+        await swap();
+        await unlink(path);
+        await restore();
+      }),
+    ];
+    syncBuiltinESMExports();
+    try {
+      await assert.rejects(state[operation](name));
+    } finally {
+      for (const hook of hooks) hook.mock.restore();
+      syncBuiltinESMExports();
+    }
+  }
+});

@@ -260,6 +260,7 @@ test("subscriptions and the seen set survive a restart; the file is 0600", async
   again.onSnapshot(snap([vac(1), vac(2)]));
   await new Promise((res) => setImmediate(res));
   assert.deepEqual(r.deliveries().map((x) => x.body.data.id), [2], "role 1 is not re-announced after a restart");
+  await again.flush(); // A restart fences the old writer before reloading.
   const expired = new EventsHub({ stateDir: dir, publicUrl: "https://gm.example", send: r.send, now: () => NOW + 8 * 86_400_000 });
   await expired.load();
   assert.equal(expired.status().subscriptions, 0, "past refreshBefore is gone");

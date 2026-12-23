@@ -547,3 +547,18 @@ test("reserved capacity stays private until publication succeeds", async () => {
   assert.equal((await store.get(result.share.id)).kind, "ok");
   assert.equal(store.loadFailed, false);
 });
+
+test("concurrent deletes of different shares keep the store healthy", async () => {
+  const dir = await tempDir();
+  const store = new ShareStore(dir);
+  await store.load();
+  const ids = [];
+  for (let i = 0; i < 8; i++) {
+    const result = await store.create("alice", arranged());
+    assert.equal(result.kind, "ok");
+    ids.push(result.share.id);
+  }
+  const results = await Promise.all(ids.map(id => store.delete(id, "alice")));
+  assert.ok(results.every(r => r.kind === "ok"));
+  assert.equal(store.loadFailed, false);
+});

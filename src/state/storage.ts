@@ -93,15 +93,29 @@ export function storage(location: Location, initial?: { dev: bigint; ino: bigint
     if (!entry.isFile()) throw new Error("unexpected state entry");
     return true;
   }
-  return {
+  async function removeChecked(path: string) {
+    const file = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+    try {
+      const before = await file.stat({ bigint: true });
+      if (!before.isFile() || before.nlink !== 1n) throw new Error("unexpected file identity");
+      await verifyParent(path);
+      await unlink(path);
+      if ((await file.stat({ bigint: true })).nlink !== 0n) throw new Error("removal outcome unknown");
+    } finally {
+      await file.close();
+    }
+  }
+  const files: Storage = {
     backend: "file",
     async read(name) {
       await directory(root);
       const path = join(root, name);
       await verifyParent(path);
+      const before = await version(dirname(path));
       if (!await exists(path)) return null;
       const text = await readText(path);
       await verifyParent(path);
+      if (before !== await version(dirname(path))) throw new Error("state changed during read");
       return text;
     },
     async write(name, text) {
@@ -133,9 +147,10 @@ export function storage(location: Location, initial?: { dev: bigint; ino: bigint
       await directory(root);
       const path = join(root, name);
       if (dirname(path) !== root) await directory(dirname(path));
-      if (await exists(path)) await unlink(path);
+      if (await exists(path)) await removeChecked(path);
       await syncDirectory(dirname(path));
       await verifyParent(path);
+      if (await exists(path)) throw new Error("removal not confirmed");
     },
     async *listShares() {
       const path = join(root, "shares");
@@ -169,10 +184,27 @@ export function storage(location: Location, initial?: { dev: bigint; ino: bigint
         if (a.authorSub !== b.authorSub || a.createdAt !== b.createdAt) throw new Error("conflicting deletion marker");
       }
       await verifyParent(path);
-      await unlink(path);
+      await removeChecked(path);
       await syncDirectory(dirname(path));
       await verifyParent(path);
+      if (await exists(path)) throw new Error("removal not confirmed");
     },
+  };
+  // Directory generations cover sibling entries. Serialize file operations
+  // so our own writes never invalidate another request's observation.
+  // listShares runs only during startup, before requests are accepted.
+  let pending = Promise.resolve();
+  function serial<T>(fn: () => Promise<T>): Promise<T> {
+    const result = pending.then(fn);
+    pending = result.then(() => undefined, () => undefined);
+    return result;
+  }
+  return {
+    ...files,
+    read: name => serial(() => files.read(name)),
+    write: (name, text) => serial(() => files.write(name, text)),
+    remove: name => serial(() => files.remove(name)),
+    retire: (id, marker) => serial(() => files.retire(id, marker)),
   };
 }
 
