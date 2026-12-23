@@ -423,7 +423,11 @@ export class EventsHub {
     if (!current) this.checkCaps(url);
     const ttlRaw = params.ttlMs;
     const ttl = typeof ttlRaw === "number" && Number.isFinite(ttlRaw) ? Math.min(Math.max(ttlRaw, MIN_TTL), MAX_TTL) : ttlRaw === null ? MAX_TTL : DEFAULT_TTL;
-    const refreshBefore = this.now() + ttl;
+    // One clock reading for both times: validateState() holds what is saved
+    // here to refreshBefore >= createdAt + MIN_TTL.
+    const now = this.now();
+    const refreshBefore = now + ttl;
+    const made = new Date(now).toISOString();
     // Keep outstanding deliveries tied to the same registration on a
     // simple TTL refresh. Rotation or unsubscribe starts a new lifetime.
     const registration: Subscription = current && current.secret === secret ? current : {
@@ -432,10 +436,14 @@ export class EventsHub {
       args,
       url: url.href,
       secret,
-      createdAt: current?.createdAt ?? new Date(this.now()).toISOString(),
+      createdAt: current?.createdAt ?? made,
       refreshBefore,
       delivered: current?.delivered ?? 0,
     };
+    // A clock that stepped back since the first subscribe would leave
+    // createdAt ahead of this refresh: pull it back so the state still loads.
+    const created = savedTime(registration.createdAt);
+    if (created === null || created > now) registration.createdAt = made;
     registration.refreshBefore = refreshBefore;
     this.subs.set(id, registration);
     const committed = this.persist();

@@ -44,6 +44,13 @@ previous compatible image and state together and plan a separate repair.
 Open errors report the stage (connect, lock, schema, import or key/integrity)
 without printing the database URL or record contents.
 
+Saved times are read back only in the exact form the service writes. An event
+subscription is valid when it expires at least one hour after its creation
+time and at most 31 days ahead of the reader's clock: the longest lifetime
+plus one day of slack. Validate, import and restore on a host whose clock is
+within a day of the writer's. A larger gap makes valid subscriptions fail
+validation, and events then stay off until the clock is corrected.
+
 The table stores encrypted documents by a digest of the logical name.
 This preserves the existing file formats, including the subscription list
 and seen IDs together, without changing delivery semantics. Each write uses

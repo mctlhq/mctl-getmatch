@@ -375,6 +375,30 @@ test("invalid file state cannot reset subscriptions or the seen baseline", async
   assert.equal(await readFile(path, "utf8"), "{}");
 });
 
+test("what subscribe() saves always loads again, whatever the clock did", async () => {
+  const load = async (dir: string, now: number) => {
+    const hub = new EventsHub({ stateDir: dir, publicUrl: "https://gm.example", send: receiver().send, now: () => now });
+    await hub.load();
+    return hub.status();
+  };
+  const shortest = { ...sub(), ttlMs: 3_600_000 };
+  // A clock that moves between two readings inside one subscribe().
+  const ticking = await mkdtemp(join(tmpdir(), "gm-events-"));
+  let tick = NOW;
+  await new EventsHub({ stateDir: ticking, publicUrl: "https://gm.example", send: receiver().send, now: () => tick++ }).subscribe(shortest);
+  assert.deepEqual(await load(ticking, tick), { subscriptions: 1, delivered: 0, failed: 0, dropped: 0, stateUnreadable: false });
+  // A clock that steps back between the first subscribe and a refresh.
+  const stepped = await mkdtemp(join(tmpdir(), "gm-events-"));
+  let clock = NOW;
+  const hub = new EventsHub({ stateDir: stepped, publicUrl: "https://gm.example", send: receiver().send, now: () => clock });
+  await hub.subscribe(sub());
+  clock = NOW - 5_000;
+  await hub.subscribe(shortest);
+  assert.deepEqual(await load(stepped, clock), { subscriptions: 1, delivered: 0, failed: 0, dropped: 0, stateUnreadable: false });
+  const saved = JSON.parse(await readFile(join(stepped, "event-subscriptions.json"), "utf8")).subscriptions[0];
+  assert.ok(Date.parse(saved.createdAt) + 3_600_000 <= saved.refreshBefore, "the expiry is at least the shortest TTL after createdAt");
+});
+
 test("a damaged time or counter is unreadable state, never an expired subscription", async () => {
   const dir = await mkdtemp(join(tmpdir(), "gm-events-"));
   const path = join(dir, "event-subscriptions.json");
