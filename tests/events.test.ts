@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createHmac } from "node:crypto";
-import { mkdtemp, readFile, stat } from "node:fs/promises";
+import { mkdtemp, readFile, rename, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createServer } from "node:http";
@@ -237,6 +237,7 @@ test("failed deliveries retry with the same eventId; 410 ends the subscription",
   hub.onSnapshot(snap([vac(5)]));
   await new Promise((res) => setImmediate(res));
   assert.equal(later.length, 1, "a 503 is retried");
+  await hub.subscribe(sub()); // same subscription refreshed before the scheduled retry
   status = 410;
   later.shift()!();
   await new Promise((res) => setImmediate(res));
@@ -244,6 +245,41 @@ test("failed deliveries retry with the same eventId; 410 ends the subscription",
   assert.equal(got[0], got[1], "same eventId on retry");
   assert.equal(later.length, 0, "410 is not retried");
   assert.equal(hub.status().subscriptions, 0, "410 removes the subscription");
+});
+
+test("a twin subscribe that verifies later keeps the retry already scheduled", async () => {
+  let status = 503;
+  const got: string[] = [];
+  const challenges: Array<() => void> = [];
+  const send: WebhookSender = (_u, headers, body) => {
+    const p = JSON.parse(body);
+    if (p.type === "verification") {
+      return new Promise((resolve) => challenges.push(() => resolve({ status: 200, body: JSON.stringify({ challenge: p.challenge }) })));
+    }
+    got.push(headers["webhook-id"]);
+    return Promise.resolve({ status, body: "" });
+  };
+  const later: Array<() => void> = [];
+  const hub = new EventsHub({ stateDir: null, publicUrl: "https://gm.example", send, now: () => NOW, schedule: (fn) => later.push(fn) });
+  // Same callback, filters and secret: neither request sees the other yet.
+  const first = hub.subscribe(sub());
+  const second = hub.subscribe(sub());
+  assert.equal(challenges.length, 2, "both are verifying");
+  challenges[0]();
+  await first;
+  hub.onSnapshot(snap([]));
+  hub.onSnapshot(snap([vac(5)]));
+  await new Promise((res) => setImmediate(res));
+  assert.equal(later.length, 1, "a 503 is retried");
+  challenges[1]();
+  await second;
+  status = 200;
+  later.shift()!();
+  await new Promise((res) => setImmediate(res));
+  assert.equal(got.length, 2, "the retry is sent after the twin commits");
+  assert.equal(got[0], got[1], "same eventId on retry");
+  assert.equal(hub.status().subscriptions, 1);
+  assert.equal(hub.status().delivered, 1);
 });
 
 test("subscriptions and the seen set survive a restart; the file is 0600", async () => {
@@ -260,6 +296,7 @@ test("subscriptions and the seen set survive a restart; the file is 0600", async
   again.onSnapshot(snap([vac(1), vac(2)]));
   await new Promise((res) => setImmediate(res));
   assert.deepEqual(r.deliveries().map((x) => x.body.data.id), [2], "role 1 is not re-announced after a restart");
+  await again.flush(); // A restart fences the old writer before reloading.
   const expired = new EventsHub({ stateDir: dir, publicUrl: "https://gm.example", send: r.send, now: () => NOW + 8 * 86_400_000 });
   await expired.load();
   assert.equal(expired.status().subscriptions, 0, "past refreshBefore is gone");
@@ -321,4 +358,147 @@ test("an archived role is never announced, and stays seen when it comes back unk
   again.onSnapshot(snap([vac(1, { listing: "unknown" }), vac(2, { listing: "unknown" })]));
   await new Promise((res) => setImmediate(res));
   assert.deepEqual(r.deliveries().map((x) => x.body.data.id), [1], "neither is announced again");
+});
+
+test("invalid file state cannot reset subscriptions or the seen baseline", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "gm-events-"));
+  const path = join(dir, "event-subscriptions.json");
+  await writeFile(path, "{}");
+  const hub = new EventsHub({ stateDir: dir, publicUrl: "https://gm.example", send: receiver().send });
+  await hub.load();
+  assert.equal(hub.status().stateUnreadable, true);
+  assert.equal(hub.status().subscriptions, null);
+  await assert.rejects(hub.subscribe(sub()), /unavailable/);
+  await assert.rejects(hub.unsubscribe(sub()), /unavailable/);
+  hub.onSnapshot(snap([vac(1)]));
+  await hub.flush();
+  assert.equal(await readFile(path, "utf8"), "{}");
+});
+
+test("what subscribe() saves always loads again, whatever the clock did", async () => {
+  const load = async (dir: string, now: number) => {
+    const hub = new EventsHub({ stateDir: dir, publicUrl: "https://gm.example", send: receiver().send, now: () => now });
+    await hub.load();
+    return hub.status();
+  };
+  const shortest = { ...sub(), ttlMs: 3_600_000 };
+  // A clock that moves between two readings inside one subscribe().
+  const ticking = await mkdtemp(join(tmpdir(), "gm-events-"));
+  let tick = NOW;
+  await new EventsHub({ stateDir: ticking, publicUrl: "https://gm.example", send: receiver().send, now: () => tick++ }).subscribe(shortest);
+  assert.deepEqual(await load(ticking, tick), { subscriptions: 1, delivered: 0, failed: 0, dropped: 0, stateUnreadable: false });
+  // A clock that steps back between the first subscribe and a refresh.
+  const stepped = await mkdtemp(join(tmpdir(), "gm-events-"));
+  let clock = NOW;
+  const hub = new EventsHub({ stateDir: stepped, publicUrl: "https://gm.example", send: receiver().send, now: () => clock });
+  await hub.subscribe(sub());
+  clock = NOW - 5_000;
+  await hub.subscribe(shortest);
+  assert.deepEqual(await load(stepped, clock), { subscriptions: 1, delivered: 0, failed: 0, dropped: 0, stateUnreadable: false });
+  const saved = JSON.parse(await readFile(join(stepped, "event-subscriptions.json"), "utf8")).subscriptions[0];
+  assert.ok(Date.parse(saved.createdAt) + 3_600_000 <= saved.refreshBefore, "the expiry is at least the shortest TTL after createdAt");
+});
+
+test("a subscription saved by an earlier release still loads after the upgrade", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "gm-events-"));
+  const path = join(dir, "event-subscriptions.json");
+  const options = { stateDir: dir, publicUrl: "https://gm.example", send: receiver().send, now: () => NOW };
+  await new EventsHub(options).subscribe({ ...sub(), ttlMs: 3_600_000 });
+  const state = JSON.parse(await readFile(path, "utf8"));
+  // Earlier releases read the clock for the expiry first and for createdAt a millisecond later.
+  state.subscriptions[0].createdAt = new Date(NOW + 1).toISOString();
+  assert.equal(state.subscriptions[0].refreshBefore, NOW + 3_600_000);
+  await writeFile(path, JSON.stringify(state));
+  const hub = new EventsHub(options);
+  await hub.load();
+  assert.deepEqual(hub.status(), { subscriptions: 1, delivered: 0, failed: 0, dropped: 0, stateUnreadable: false });
+});
+
+test("a damaged time or counter is unreadable state, never an expired subscription", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "gm-events-"));
+  const path = join(dir, "event-subscriptions.json");
+  const options = { stateDir: dir, publicUrl: "https://gm.example", send: receiver().send, now: () => NOW };
+  await new EventsHub(options).subscribe(sub());
+  const good = JSON.parse(await readFile(path, "utf8"));
+  const createdAt: string = good.subscriptions[0].createdAt;
+  const created = Date.parse(createdAt);
+  const withField = (field: string, value: unknown) => {
+    const state = structuredClone(good);
+    state.subscriptions[0][field] = value;
+    return JSON.stringify(state);
+  };
+  // The window a writer can produce, edges included. Earlier releases
+  // read the clock twice, so their shortest expiry can sit just under one hour.
+  for (const edge of [good.subscriptions[0].refreshBefore, created + 3_600_000, created + 3_599_999, created + 3_540_000, NOW + 31 * 86_400_000]) {
+    assert.doesNotThrow(() => EventsHub.validateState(withField("refreshBefore", edge), NOW), `refreshBefore=${edge} is valid`);
+  }
+  const damage: Array<[string, unknown]> = [
+    ["refreshBefore", -1e20], // finite, but no Date can hold it
+    ["refreshBefore", 1e20],
+    ["refreshBefore", -1],
+    ["refreshBefore", created + 1], // a valid time, but under the shortest TTL
+    ["refreshBefore", created + 3_539_999], // further under it than two clock readings can be
+    ["refreshBefore", NOW + 31 * 86_400_000 + 1], // past the longest TTL and the clock slack
+    ["refreshBefore", String(NOW + 86_400_000)],
+    ["createdAt", "1"], // Date.parse() reads these two as 2001 and 2026
+    ["createdAt", "2026"],
+    ["createdAt", createdAt.replace(".000Z", "Z")],
+    ["delivered", -1],
+  ];
+  for (const [field, value] of damage) {
+    const text = withField(field, value);
+    const label = `${field}=${JSON.stringify(value)}`;
+    assert.throws(() => EventsHub.validateState(text, NOW), /invalid subscription/, label);
+    await writeFile(path, text);
+    const hub = new EventsHub(options);
+    await hub.load();
+    assert.equal(hub.status().stateUnreadable, true, label);
+    assert.equal(hub.status().subscriptions, null, `${label}: not reported as zero subscriptions`);
+    await assert.rejects(hub.subscribe(sub()), /unavailable/, label);
+    hub.onSnapshot(snap([vac(1)]));
+    await hub.flush();
+    assert.equal(await readFile(path, "utf8"), text, `${label}: the damaged file is kept for repair`);
+  }
+});
+
+test("an unavailable volume cannot acknowledge subscription changes", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "gm-ev-"));
+  const options = { stateDir: dir, publicUrl: "https://gm.example", send: receiver().send, now: () => NOW };
+  await new EventsHub(options).subscribe(sub());
+  const hub = new EventsHub(options);
+  await hub.load();
+  await rename(dir, dir + "-offline");
+  const results = await Promise.allSettled([hub.unsubscribe(sub()), hub.unsubscribe(sub())]);
+  assert.deepEqual(results.map(r => r.status), ["rejected", "rejected"]);
+  assert.equal(hub.status().stateUnreadable, true);
+  await assert.rejects(hub.subscribe(sub()), /unavailable/);
+  await assert.rejects(stat(dir), { code: "ENOENT" });
+});
+
+test("no delivery escapes an uncommitted subscription", async () => {
+  const { storage } = await import("../src/state/storage.ts");
+  const files = storage(await mkdtemp(join(tmpdir(), "gm-commit-")));
+  const started = Promise.withResolvers<void>();
+  const finish = Promise.withResolvers<void>();
+  const r = receiver();
+  let fail = false;
+  const hub = new EventsHub({
+    stateDir: { ...files, async write(name, text) {
+      if (!fail) return files.write(name, text);
+      started.resolve();
+      await finish.promise;
+      throw new Error("not committed");
+    } },
+    publicUrl: "https://gm.example", send: r.send, now: () => NOW,
+  });
+  hub.onSnapshot(snap([]));
+  await hub.flush();
+  fail = true;
+  const pending = hub.subscribe(sub());
+  await started.promise;
+  hub.onSnapshot(snap([vac(1)]));
+  finish.resolve();
+  await assert.rejects(pending);
+  await hub.flush();
+  assert.equal(r.deliveries().length, 0);
 });

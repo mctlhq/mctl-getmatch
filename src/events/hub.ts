@@ -15,9 +15,8 @@
 // signed challenge before anything is delivered, only public HTTPS hosts are
 // reached (src/events/webhook.ts), and subscriptions and deliveries are capped.
 
-import { createHash, randomBytes } from "node:crypto";
-import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { createHash } from "node:crypto";
+import { savedTime, storage, type Location, type Storage } from "../state/storage.ts";
 import type { Filters } from "../a2ui/catalog.ts";
 import type { Vacancy } from "../feed/parse.ts";
 import type { FeedSnapshot } from "../feed/store.ts";
@@ -37,6 +36,14 @@ const DAY = 24 * HOUR;
 const DEFAULT_TTL = 7 * DAY;
 const MAX_TTL = 30 * DAY;
 const MIN_TTL = HOUR;
+/** Clock difference allowed between the writer of a state file and its reader. */
+const CLOCK_SLACK = DAY;
+/**
+ * Earlier releases read the clock twice in subscribe(): once for the
+ * expiry, then for createdAt. A subscription with the shortest TTL could be
+ * saved a few milliseconds under createdAt + MIN_TTL. A minute covers it.
+ */
+const WRITE_GAP = 60_000;
 const MAX_SUBSCRIPTIONS = 200;
 const MAX_PER_HOST = 50;
 const MAX_DELIVERIES_PER_HOUR = 60;
@@ -227,13 +234,14 @@ export function payloadFor(v: Vacancy, publicUrl: string) {
 
 interface Job {
   sub: string;
+  registration: Subscription;
   eventId: string;
   body: string;
   attempt: number;
 }
 
 export interface EventsStatus {
-  subscriptions: number;
+  subscriptions: number | null;
   delivered: number;
   failed: number;
   dropped: number;
@@ -242,7 +250,7 @@ export interface EventsStatus {
 }
 
 export interface HubOptions {
-  stateDir: string | null;
+  stateDir: Location | null;
   publicUrl: string;
   send?: WebhookSender;
   now?: () => number;
@@ -251,9 +259,10 @@ export interface HubOptions {
 }
 
 export class EventsHub {
+  private readonly committing = new WeakMap<Subscription, Promise<void>>();
   private subs = new Map<string, Subscription>();
   private seen: Set<number> | null = null;
-  private readonly file: string | null;
+  private readonly file: Storage | null;
   private readonly send: WebhookSender;
   private readonly now: () => number;
   private readonly schedule: (fn: () => void, ms: number) => void;
@@ -270,27 +279,52 @@ export class EventsHub {
   private readonly goodHosts = new Set<string>();
 
   constructor(opts: HubOptions) {
-    this.file = opts.stateDir ? join(opts.stateDir, "event-subscriptions.json") : null;
+    this.file = opts.stateDir ? storage(opts.stateDir) : null;
     this.send = opts.send ?? safePost;
     this.now = opts.now ?? Date.now;
     this.schedule = opts.schedule ?? ((fn, ms) => void setTimeout(fn, ms).unref());
     this.publicUrl = opts.publicUrl;
   }
 
+  static validateState(text: string, now = Date.now()): void {
+    const s = JSON.parse(text) as StateFile;
+    if (!Array.isArray(s.subscriptions) || s.subscriptions.length > MAX_SUBSCRIPTIONS ||
+        !(s.seen === null || (Array.isArray(s.seen) && s.seen.every(Number.isSafeInteger)))) throw new Error("invalid event state");
+    const ids = new Set<string>();
+    for (const sub of s.subscriptions) {
+      const created = savedTime(sub.createdAt);
+      // subscribe() sets the expiry to its clock plus a TTL between MIN_TTL
+      // and MAX_TTL. A number outside that window is damage, not an expiry:
+      // load() would drop the subscription as expired, or keep it for good.
+      // The window is as wide as any release could save, WRITE_GAP included.
+      const lapses = created !== null && typeof sub.refreshBefore === "number" &&
+        sub.refreshBefore >= created + MIN_TTL - WRITE_GAP && sub.refreshBefore <= now + MAX_TTL + CLOCK_SLACK;
+      if (sub.name !== EVENT_NAME || typeof sub.secret !== "string" || !decodeSecret(sub.secret) ||
+          typeof sub.url !== "string" || checkCallbackUrl(sub.url).href !== sub.url ||
+          !lapses || !Number.isSafeInteger(sub.delivered) || sub.delivered < 0 ||
+          !sub.args || sub.id !== EventsHub.idFor(parseFilter(sub.args), sub.url) || ids.has(sub.id)) {
+        throw new Error("invalid subscription");
+      }
+      ids.add(sub.id);
+    }
+  }
+
   async load(): Promise<void> {
     if (!this.file) return;
     let text: string;
     try {
-      text = await readFile(this.file, "utf8");
+      const saved = await this.file.read("event-subscriptions.json");
+      if (saved === null) return;
+      text = saved;
     } catch (err) {
-      if ((err as NodeJS.ErrnoException).code === "ENOENT") return;
       this.stateUnreadable = true;
-      log("warn", "events state unreadable; starting empty", { error: (err as Error).message });
+      log("error", "events state unreadable; events disabled", {});
       return;
     }
     try {
-      const s = JSON.parse(text) as StateFile;
       const now = this.now();
+      EventsHub.validateState(text, now);
+      const s = JSON.parse(text) as StateFile;
       for (const sub of s.subscriptions ?? []) {
         if (sub.refreshBefore <= now) continue;
         this.subs.set(sub.id, sub);
@@ -299,13 +333,13 @@ export class EventsHub {
       this.seen = Array.isArray(s.seen) ? new Set(s.seen) : null;
     } catch (err) {
       this.stateUnreadable = true;
-      log("warn", "events state unreadable; starting empty", { error: (err as Error).message });
+      log("error", "events state unreadable; events disabled", {});
     }
   }
 
   status(): EventsStatus {
     this.expire();
-    return { subscriptions: this.subs.size, ...this.counters, stateUnreadable: this.stateUnreadable };
+    return { subscriptions: this.stateUnreadable ? null : this.subs.size, ...this.counters, stateUnreadable: this.stateUnreadable };
   }
 
   private expire(): void {
@@ -317,15 +351,16 @@ export class EventsHub {
     if (!this.file) return Promise.resolve();
     const file = this.file;
     const state: StateFile = { subscriptions: [...this.subs.values()], seen: this.seen ? [...this.seen] : null };
+    const text = JSON.stringify(state);
     const run = async () => {
-      const tmp = `${file}.${randomBytes(6).toString("hex")}.tmp`;
       try {
-        await mkdir(join(file, ".."), { recursive: true });
-        await writeFile(tmp, JSON.stringify(state), { mode: 0o600 });
-        await rename(tmp, file);
-      } catch (err) {
-        await rm(tmp, { force: true }).catch(() => undefined);
-        log("warn", "events state not saved", { error: (err as Error).message });
+        if (this.stateUnreadable) return;
+        await file.write("event-subscriptions.json", text);
+      } catch {
+        // Memory can no longer be assumed to match disk. Freeze requests,
+        // snapshots and pending deliveries until a restart reloads the file.
+        this.stateUnreadable = true;
+        log("error", "events state not saved; events disabled", {});
       }
     };
     this.saving = this.saving.then(run, run);
@@ -349,11 +384,16 @@ export class EventsHub {
     return { url, secret: d.secret as string, key };
   }
 
+  private requireState(): void {
+    if (this.stateUnreadable) throw new EventsError(-32000, "event state unavailable");
+  }
+
   private checkName(params: Record<string, unknown>): void {
+    this.requireState();
     if (params.name !== EVENT_NAME) throw new EventsError(-32602, `unknown event ${String(params.name)}`, { events: [EVENT_NAME] });
   }
 
-  private idFor(args: VacancyFilter, url: string): string {
+  static idFor(args: VacancyFilter, url: string): string {
     return "sub_" + createHash("sha256").update(`anonymous|${EVENT_NAME}|${canonical(args)}|${url}`).digest("hex").slice(0, 32);
   }
 
@@ -361,7 +401,7 @@ export class EventsHub {
     this.checkName(params);
     const args = parseFilter(params.arguments);
     const { url, secret, key } = this.parseDelivery(params, true);
-    const id = this.idFor(args, url.href);
+    const id = EventsHub.idFor(args, url.href);
     this.expire();
     const existing = this.subs.get(id);
     if (!existing) this.checkCaps(url);
@@ -381,24 +421,44 @@ export class EventsHub {
         throw new EventsError(dialect === "sep" ? CALLBACK_ERROR_SEP : CALLBACK_ERROR_OPENAI, "callback verification failed", { reason: failure });
       }
     }
+    this.requireState();
     if (!existing || existing.secret !== secret) this.trustHost(url.host);
-    // Checked again: other subscribes may have completed while this one was verifying.
-    if (!this.subs.has(id)) this.checkCaps(url);
+    // Read again: other subscribes, this one's twin included, may have
+    // completed while this one was verifying.
+    this.expire();
+    const current = this.subs.get(id);
+    if (!current) this.checkCaps(url);
     const ttlRaw = params.ttlMs;
     const ttl = typeof ttlRaw === "number" && Number.isFinite(ttlRaw) ? Math.min(Math.max(ttlRaw, MIN_TTL), MAX_TTL) : ttlRaw === null ? MAX_TTL : DEFAULT_TTL;
-    const refreshBefore = this.now() + ttl;
-    this.subs.set(id, {
+    // One clock reading for both times, so that what is saved here always
+    // has refreshBefore >= createdAt + MIN_TTL and passes validateState().
+    const now = this.now();
+    const refreshBefore = now + ttl;
+    const made = new Date(now).toISOString();
+    // Keep outstanding deliveries tied to the same registration on a
+    // simple TTL refresh. Rotation or unsubscribe starts a new lifetime.
+    const registration: Subscription = current && current.secret === secret ? current : {
       id,
       name: EVENT_NAME,
       args,
       url: url.href,
       secret,
-      createdAt: existing?.createdAt ?? new Date(this.now()).toISOString(),
+      createdAt: current?.createdAt ?? made,
       refreshBefore,
-      delivered: existing?.delivered ?? 0,
-    });
-    await this.persist();
-    log("info", existing ? "events: subscription refreshed" : "events: subscribed", { id, host: url.host, filters: Object.keys(args) });
+      delivered: current?.delivered ?? 0,
+    };
+    // A clock that stepped back since the first subscribe would leave
+    // createdAt ahead of this refresh: pull it back so the state still loads.
+    const created = savedTime(registration.createdAt);
+    if (created === null || created > now) registration.createdAt = made;
+    registration.refreshBefore = refreshBefore;
+    this.subs.set(id, registration);
+    const committed = this.persist();
+    this.committing.set(registration, committed);
+    await committed;
+    if (this.committing.get(registration) === committed) this.committing.delete(registration);
+    this.requireState();
+    log("info", current ? "events: subscription refreshed" : "events: subscribed", { id, host: url.host, filters: Object.keys(args) });
     // No replay: a subscription hears about roles posted after it starts.
     return { resultType: "complete", id, refreshBefore: new Date(refreshBefore).toISOString(), cursor: null, truncated: false };
   }
@@ -463,10 +523,14 @@ export class EventsHub {
     this.checkName(params);
     const args = parseFilter(params.arguments);
     const { url } = this.parseDelivery(params, false);
-    const id = this.idFor(args, url.href);
+    const id = EventsHub.idFor(args, url.href);
     if (this.subs.delete(id)) {
       await this.persist();
+      this.requireState();
       log("info", "events: unsubscribed", { id, host: url.host });
+    } else {
+      await this.saving;
+      this.requireState();
     }
     return { resultType: "complete" };
   }
@@ -477,6 +541,7 @@ export class EventsHub {
    * the first readable one only records what is already there.
    */
   onSnapshot(snap: FeedSnapshot): void {
+    if (this.stateUnreadable) return;
     if (snap.status !== "ok" && snap.status !== "stale") return;
     const now = this.now();
     // Seen bookkeeping covers archived roles as well; only the announcement skips them,
@@ -499,7 +564,7 @@ export class EventsHub {
         if (!matchesFilters(v, sub.args as Filters)) continue;
         const eventId = "evt_" + createHash("sha256").update(`${sub.id}|${v.id}`).digest("hex").slice(0, 32);
         const msg = JSON.stringify({ eventId, name: EVENT_NAME, timestamp: new Date(now).toISOString(), data: body, cursor: null });
-        void this.deliver({ sub: sub.id, eventId, body: msg, attempt: 0 });
+        void this.deliver({ sub: sub.id, registration: sub, eventId, body: msg, attempt: 0 });
       }
     }
   }
@@ -517,7 +582,12 @@ export class EventsHub {
   }
 
   private async deliver(job: Job): Promise<void> {
+    while (this.committing.has(job.registration)) {
+      await this.committing.get(job.registration);
+    }
+    if (this.stateUnreadable) return;
     const sub = this.subs.get(job.sub);
+    if (sub !== job.registration) return;
     if (!sub || sub.refreshBefore <= this.now()) return;
     if (job.attempt === 0 && !this.allowDelivery(sub.id)) {
       this.counters.dropped++;
@@ -539,7 +609,7 @@ export class EventsHub {
       log("info", "events: delivered", { id: sub.id, eventId: job.eventId, attempt: job.attempt });
       return;
     }
-    if (status === 410) {
+    if (status === 410 && this.subs.get(sub.id) === sub && !this.stateUnreadable) {
       // The receiver says the subscription is gone: stop for good.
       this.subs.delete(sub.id);
       void this.persist();
@@ -556,7 +626,7 @@ export class EventsHub {
     this.counters.failed++;
   }
 
-  /** For tests. */
+  /** Finish queued state writes before closing the database. */
   async flush(): Promise<void> {
     await this.saving;
   }
@@ -567,6 +637,6 @@ export function siteOf(hostname: string): string {
   return hostname.toLowerCase().split(".").slice(-2).join(".");
 }
 
-function log(level: "info" | "warn", msg: string, fields: Record<string, unknown>): void {
-  (level === "warn" ? console.error : console.log)(JSON.stringify({ level, msg, ...fields }));
+function log(level: "info" | "warn" | "error", msg: string, fields: Record<string, unknown>): void {
+  (level === "info" ? console.log : console.error)(JSON.stringify({ level, msg, ...fields }));
 }

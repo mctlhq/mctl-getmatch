@@ -25,6 +25,8 @@ test("SharedLayoutFile: absent is null, saved round-trips, broken is an error", 
     const back = await f.load();
     assert.deepEqual(back?.surface.ui.filters, { stack: ["Go"] });
     assert.equal(back?.publishedAt, "2026-11-29T10:00:00.000Z");
+    await writeFile(join(dir, "shared-layout.json"), JSON.stringify({ publishedAt: "", surface }));
+    await assert.rejects(f.load(), SharedLayoutError);
     await f.clear();
     assert.equal(await f.load(), null);
     // A file that is there but broken must not read as "nothing published".
@@ -178,4 +180,10 @@ test("overlapping saves and clears land in call order, with no failed rename", a
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
+});
+
+test("an interrupted layout retirement cannot masquerade as absence", async () => {
+  const dir = await tempDir();
+  await writeFile(join(dir, "shared-layout.json." + "a".repeat(32) + ".retiring"), "{}");
+  await assert.rejects(new SharedLayoutFile(dir).load(), SharedLayoutError);
 });

@@ -7,6 +7,7 @@ import { DemoRun } from "./agui/demo.ts";
 import { runEdit, type RunFailure } from "./agui/run.ts";
 import { rank } from "./match/rank.ts";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
+import { runtimeState, PgState } from "./state/postgres.ts";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
@@ -144,7 +145,7 @@ export interface AppDeps {
 function tokenHealth(keeper: WorkerTokenKeeper | null | undefined) {
   if (!keeper) return null;
   const t = keeper.status();
-  return { expiresAt: t.expiresAt, chainEndsAt: t.chainEndsAt, lastRenewedAt: t.lastRenewedAt, renewalFailing: t.lastError !== null };
+  return { expiresAt: t.expiresAt, chainEndsAt: t.chainEndsAt, lastRenewedAt: t.lastRenewedAt, stateUnreadable: t.stateUnreadable, renewalFailing: t.lastError !== null };
 }
 
 const SHARE_PATH = /^\/s\/([^/]+)$/;
@@ -721,7 +722,7 @@ export function createApp(deps: AppDeps) {
       if (path === "/readyz") return json(res, 200, { ok: true });
       if (path === "/healthz") {
         const s = feed.get();
-        return json(res, 200, { ok: true, version: VERSION, streams: sseCount, feed: { status: s.status, fetchedAt: s.fetchedAt, lastAttemptAt: s.lastAttemptAt }, token: tokenHealth(deps.token), events: events?.status() ?? null });
+        return json(res, 200, { ok: true, version: VERSION, streams: sseCount, feed: { status: s.status, fetchedAt: s.fetchedAt, lastAttemptAt: s.lastAttemptAt }, token: tokenHealth(deps.token), shares: { stateUnreadable: shares.loadFailed }, events: events?.status() ?? null });
       }
       if (path === "/api/stream") return await stream(req, res, url);
       if (path === "/api/demo-run") {
@@ -759,23 +760,30 @@ function feedSource(config: Config, keeper: WorkerTokenKeeper | null): TgFeedSou
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   const config = loadConfig();
-  const keeper = config.feed.token ? new WorkerTokenKeeper({ seed: config.feed.token, stateDir: config.stateDir, mcpUrl: config.feed.mcpUrl }) : null;
+  const state = await runtimeState(config.stateDir, process.env);
+  const keeper = config.feed.token ? new WorkerTokenKeeper({ seed: config.feed.token, stateDir: state, mcpUrl: config.feed.mcpUrl }) : null;
   await keeper?.load();
-  keeper?.start();
+
   // A fixture feed is offline by design, so it does not ask getmatch.ru either.
   const listings = config.feed.fixture ? null : new ListingChecker();
   const feed = new FeedStore(feedSource(config, keeper), FEED_PEER, 5, listings);
-  const events = new EventsHub({ stateDir: config.stateDir, publicUrl: config.publicUrl });
+  const events = new EventsHub({ stateDir: state, publicUrl: config.publicUrl });
   await events.load();
   const surfaces = new SurfaceStore();
-  const sharedFile = config.stateDir ? new SharedLayoutFile(config.stateDir) : null;
+  const sharedFile = state ? new SharedLayoutFile(state) : null;
   const restored = sharedFile ? await restoreShared(sharedFile, surfaces) : { publishedAt: null, unreadable: false };
   const sharedPublishedAt = restored.publishedAt;
-  const shares = new ShareStore(config.stateDir);
+  const shares = new ShareStore(state);
   const shareCount = await shares.load();
-  console.log(JSON.stringify({ level: "info", msg: "shared links loaded", count: shareCount, persistent: shares.persistent, available: shares.error === null }));
+  if (state instanceof PgState && (restored.unreadable || shares.loadFailed || events.status().stateUnreadable)) {
+    throw new Error("cannot restore PostgreSQL state");
+  }
+  keeper?.start();
+  if (shareCount !== null) {
+    console.log(JSON.stringify({ level: "info", msg: "shared links loaded", count: shareCount, persistent: shares.persistent, available: true }));
+  }
   if (sharedPublishedAt) console.log(JSON.stringify({ level: "info", msg: "shared layout restored", publishedAt: sharedPublishedAt }));
-  else if (sharedFile && !restored.unreadable) console.log(JSON.stringify({ level: "info", msg: "no shared layout saved, serving the default", stateDir: config.stateDir }));
+  else if (sharedFile && !restored.unreadable) console.log(JSON.stringify({ level: "info", msg: "no shared layout saved, serving the default", backend: state instanceof PgState ? "postgres" : "file" }));
   // Nebius first when both are configured: the demo runs on it, Claude is the fallback option.
   const editor: SurfaceEditor | null = config.nebius
     ? new NebiusEditor(config.nebius)
@@ -794,7 +802,11 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
     feed.stop();
     demo?.stop();
     keeper?.stop();
-    server.close(() => process.exit(0));
+    server.close(async () => {
+      await events.flush();
+      if (state instanceof PgState) await state.close();
+      process.exit(0);
+    });
     setTimeout(() => process.exit(0), 5000).unref();
   };
   process.on("SIGTERM", stop);

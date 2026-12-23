@@ -14,9 +14,7 @@
 // failed attempt keeps a token that still works, and the next check retries.
 // The token itself is never logged.
 
-import { randomBytes } from "node:crypto";
-import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { storage, type Location, type Storage } from "../state/storage.ts";
 
 export interface WorkerToken {
   raw: string;
@@ -72,6 +70,7 @@ export interface TokenStatus {
   lastRenewedAt: string | null;
   /** Set when the last renewal attempt failed; cleared by a successful one. */
   lastError: string | null;
+  stateUnreadable: boolean;
 }
 
 const warn = (error: string) => console.error(JSON.stringify({ level: "warn", msg: "worker token", error }));
@@ -82,19 +81,22 @@ export class WorkerTokenKeeper {
   private tok: WorkerToken | null;
   /** A seed that is not a readable JWT is still sent as-is; it is just never renewed. */
   private readonly opaqueSeed: string | null;
-  private readonly file: string | null;
+  private readonly file: Storage | null;
+  private readonly strict: boolean;
   private readonly renewUrl: string;
   private readonly fetchFn: RenewFetch;
   private lastRenewedAt: string | null = null;
+  private stateUnreadable = false;
   private lastError: string | null = null;
   private timer: NodeJS.Timeout | null = null;
   private running: Promise<void> | null = null;
 
-  constructor(opts: { seed: string | null; stateDir: string | null; mcpUrl: string; fetch?: RenewFetch }) {
+  constructor(opts: { seed: string | null; stateDir: Location | null; mcpUrl: string; fetch?: RenewFetch }) {
     this.tok = parseToken(opts.seed);
     this.opaqueSeed = !this.tok && opts.seed?.trim() ? opts.seed.trim() : null;
     if (this.opaqueSeed) warn("TG_WORKER_TOKEN is not a readable JWT; it is used as-is and not renewed");
-    this.file = opts.stateDir ? join(opts.stateDir, "tg-worker-token") : null;
+    this.file = opts.stateDir ? storage(opts.stateDir) : null;
+    this.strict = this.file?.backend === "postgres";
     const u = new URL(opts.mcpUrl);
     this.renewUrl = `${u.protocol}//${u.host}/api/mcp/worker-token/renew`;
     this.fetchFn = opts.fetch ?? (globalThis.fetch as unknown as RenewFetch);
@@ -105,11 +107,14 @@ export class WorkerTokenKeeper {
     if (!this.file) return;
     let saved: WorkerToken | null = null;
     try {
-      saved = parseToken(await readFile(this.file, "utf8"));
-      if (!saved) warn("saved worker token is not a readable JWT; ignored");
-    } catch (err) {
-      // Not a renewal failure: the seed is still in use, so /healthz stays green.
-      if ((err as NodeJS.ErrnoException).code !== "ENOENT") warn(`saved worker token unreadable: ${(err as Error).message}`);
+      const raw = await this.file.read("tg-worker-token");
+      if (raw === null) return;
+      saved = parseToken(raw);
+      if (!saved) throw new Error("invalid saved worker token");
+    } catch {
+      if (this.strict) throw new Error("cannot restore worker token");
+      this.stateUnreadable = true;
+      warn("saved worker token unreadable; retaining seed and protecting saved state");
     }
     this.tok = newer(this.tok, saved);
   }
@@ -124,6 +129,7 @@ export class WorkerTokenKeeper {
       chainEndsAt: this.tok ? iso(this.tok.origIat + MAX_CHAIN_S) : null,
       lastRenewedAt: this.lastRenewedAt,
       lastError: this.lastError,
+      stateUnreadable: this.stateUnreadable,
     };
   }
 
@@ -162,13 +168,10 @@ export class WorkerTokenKeeper {
     if (this.file) {
       // The server has issued it; without the file a restart would fall back to the
       // seed, which is still valid until its own expiry, so this is a warning, not a stop.
-      const tmp = `${this.file}.${randomBytes(6).toString("hex")}.tmp`;
       try {
-        await mkdir(join(this.file, ".."), { recursive: true });
-        await writeFile(tmp, next.raw + "\n", { mode: 0o600 });
-        await rename(tmp, this.file);
+        if (this.stateUnreadable) throw new Error("unreadable saved state");
+        await this.file.write("tg-worker-token", next.raw + "\n");
       } catch (err) {
-        await rm(tmp, { force: true }).catch(() => undefined);
         saveError = `renewed jti=${next.jti ?? "-"} but cannot save it: ${(err as Error).message}`;
         this.fail(saveError);
       }

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtemp, readFile, stat, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, rename, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parseToken, WorkerTokenKeeper, type RenewFetch } from "../src/feed/worker-token.ts";
@@ -118,4 +118,17 @@ test("an opaque seed is still sent, and an unreadable state file is not a renewa
   await k2.load();
   assert.equal(k2.token(), tok(T0));
   assert.equal(k2.status().lastError, null);
+  assert.equal(k2.status().stateUnreadable, true);
+});
+
+test("renewal cannot recreate an offline volume", async () => {
+  const d = await dir();
+  const fresh = tok(T0 + 21 * DAY, T0);
+  const f = fakeFetch(() => ({ status: 200, body: JSON.stringify({ worker_token: fresh }) }));
+  const k = new WorkerTokenKeeper({ seed: tok(T0), stateDir: d, mcpUrl: "https://tg.example/mcp", fetch: f.fn });
+  await k.load();
+  await rename(d, d + "-offline");
+  await k.check(T0 + 21 * DAY);
+  assert.match(k.status().lastError ?? "", /cannot save/);
+  await assert.rejects(stat(d), { code: "ENOENT" });
 });

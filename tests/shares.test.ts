@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
-import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, readdir, rename, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { defaultSurface, type Surface } from "../src/a2ui/catalog.ts";
@@ -137,7 +137,8 @@ test("ShareStore: an invalid surface is refused on create and on read", async ()
     assert.equal(read.kind, "error");
     // The same file found at startup is a broken entry: an error too, and it cannot be deleted blind.
     const fresh = new ShareStore(dir);
-    assert.equal(await fresh.load(quiet), 1);
+    assert.equal(await fresh.load(quiet), null);
+    assert.equal(fresh.loadFailed, true);
     assert.equal((await fresh.get(ok.share.id)).kind, "error");
     assert.equal((await fresh.delete(ok.share.id, "alice")).kind, "error");
   } finally {
@@ -158,7 +159,7 @@ test("ShareStore: an unreadable store is an error, never an empty one", async ()
     await writeFile(join(dir, "shares"), "not a directory");
     const logs: string[] = [];
     const s = new ShareStore(dir);
-    assert.equal(await s.load((l) => logs.push(l)), 0);
+    assert.equal(await s.load((l) => logs.push(l)), null);
     assert.ok(s.error, "the store knows it could not read");
     assert.match(logs.join("\n"), /share store unavailable/);
     assert.equal((await s.get("AAAAAAAAAAAAAAAAAAAAAA")).kind, "error", "not absent: we could not look");
@@ -178,6 +179,7 @@ test("ShareStore: an unreadable store is an error, never an empty one", async ()
     if (r.kind !== "ok") return;
     await rm(join(dir, "shares", `${r.share.id}.json`));
     assert.equal((await t.get(r.share.id)).kind, "error");
+    assert.equal(t.loadFailed, true);
     await writeFile(join(dir, "shares", `${r.share.id}.json`), "{not json");
     assert.equal((await t.get(r.share.id)).kind, "error");
   } finally {
@@ -233,10 +235,43 @@ test("ShareStore: an unreadable deletion marker refuses new shares but keeps lin
     await writeFile(join(dir, "shares", "BBBBBBBBBBBBBBBBBBBBBB.deleted"), "{broken");
     const logs: string[] = [];
     const b = new ShareStore(dir);
-    await b.load((l) => logs.push(l));
+    assert.equal(await b.load((l) => logs.push(l)), null);
     assert.match(logs.join("\n"), /budgets unknown/);
     assert.equal((await b.create("alice", arranged())).kind, "error", "an unknown budget is not an unused one");
     assert.equal((await b.get(r.share.id)).kind, "ok");
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("ShareStore: a deletion marker with a damaged time is unreadable, never expired", async () => {
+  const dir = await tempDir();
+  try {
+    const a = new ShareStore(dir);
+    await a.load(quiet);
+    const r = await a.create("alice", arranged());
+    assert.equal(r.kind, "ok");
+    if (r.kind !== "ok") return;
+    const marker = join(dir, "shares", "BBBBBBBBBBBBBBBBBBBBBB.deleted");
+    // Date.parse() reads all three as dates more than a day old.
+    for (const createdAt of ["1", "2026", "2026-11-29T10:00:00Z"]) {
+      const text = JSON.stringify({ authorSub: "alice", createdAt });
+      await writeFile(marker, text);
+      const logs: string[] = [];
+      const b = new ShareStore(dir);
+      assert.equal(await b.load((l) => logs.push(l)), null, createdAt);
+      assert.match(logs.join("\n"), /budgets unknown/, createdAt);
+      assert.equal((await b.create("alice", arranged())).kind, "error", `${createdAt}: the budget is not refunded`);
+      assert.equal(await readFile(marker, "utf8"), text, `${createdAt}: the marker is kept, not retired as expired`);
+      assert.equal((await b.get(r.share.id)).kind, "ok");
+    }
+    // A share file with such a time is broken, not a share from 2001.
+    const file = join(dir, "shares", r.share.id + ".json");
+    await writeFile(file, (await readFile(file, "utf8")).replace(r.share.createdAt, "1"));
+    await rm(marker);
+    const c = new ShareStore(dir);
+    await c.load(quiet);
+    assert.equal((await c.get(r.share.id)).kind, "error", "not a readable share with a date from 2001");
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
@@ -442,4 +477,196 @@ test("HTTP: an unreadable store answers 503 everywhere, never 404 or an empty li
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
+});
+
+test("a dangling share directory is unknown, never empty", async () => {
+  const dir = await tempDir();
+  await symlink("missing", join(dir, "shares"));
+  const store = new ShareStore(dir);
+  assert.equal(await store.load(quiet), null);
+  assert.ok(store.error);
+});
+
+test("removing an indexed share requires its backing file", async () => {
+  const dir = await tempDir();
+  const store = new ShareStore(dir);
+  await store.load(quiet);
+  const r = await store.create("alice", arranged());
+  assert.equal(r.kind, "ok");
+  await rename(join(dir, "shares"), join(dir, "offline"));
+  assert.equal((await store.delete(r.share.id, "alice")).kind, "error");
+  assert.deepEqual(await readdir(dir), ["offline"]);
+  await rename(join(dir, "offline"), join(dir, "shares"));
+  assert.ok(store.error);
+  assert.equal(await store.load(quiet), 1);
+  assert.equal((await store.get(r.share.id)).kind, "ok");
+});
+
+test("a live share does not hide a corrupt deletion marker", async () => {
+  const dir = await tempDir();
+  const a = new ShareStore(dir);
+  await a.load(quiet);
+  const r = await a.create("alice", arranged());
+  assert.equal(r.kind, "ok");
+  await writeFile(join(dir, "shares", r.share.id + ".deleted"), "{}");
+  const b = new ShareStore(dir);
+  assert.equal(await b.load(quiet), null);
+  assert.equal((await b.delete(r.share.id, "alice")).kind, "error");
+  assert.equal(await readFile(join(dir, "shares", r.share.id + ".deleted"), "utf8"), "{}");
+  assert.equal((await b.create("alice", arranged())).kind, "error");
+  assert.equal((await b.get(r.share.id)).kind, "ok");
+});
+
+test("changing the root during enumeration invalidates the inventory", async () => {
+  const dir = await tempDir();
+  await mkdir(join(dir, "shares"));
+  await writeFile(join(dir, "shares", "example.tmp"), "");
+  const { storage } = await import("../src/state/storage.ts");
+  const scan = storage(dir).listShares()[Symbol.asyncIterator]();
+  assert.equal((await scan.next()).done, false);
+  await rename(dir, dir + "-offline");
+  await mkdir(dir);
+  await mkdir(join(dir, "shares"));
+  await assert.rejects(scan.next(), /directory changed/);
+});
+
+test("a truncated quota marker cannot be ignored", async () => {
+  const dir = await tempDir();
+  await mkdir(join(dir, "shares"));
+  await writeFile(join(dir, "shares", "short.deleted"), JSON.stringify({ authorSub: "alice", createdAt: new Date().toISOString() }));
+  const store = new ShareStore(dir);
+  assert.equal(await store.load(quiet), null);
+  assert.equal((await store.create("alice", arranged())).kind, "error");
+});
+
+test("an ambiguous write disables the index instead of refunding capacity", async () => {
+  const dir = await tempDir();
+  const { storage } = await import("../src/state/storage.ts");
+  const files = storage(dir);
+  const store = new ShareStore({ ...files, async write(name, text) {
+    await files.write(name, text);
+    throw new Error("uncertain");
+  } });
+  await store.load(quiet);
+  assert.equal((await store.create("alice", arranged())).kind, "error");
+  assert.ok(store.error);
+  assert.throws(() => store.listBy("alice"));
+  assert.equal((await store.create("alice", arranged())).kind, "error");
+  assert.equal(await new ShareStore(dir).load(quiet), 1);
+});
+
+test("an interrupted delete accepts the same marker in another JSON format", async () => {
+  const dir = await tempDir();
+  const a = new ShareStore(dir);
+  await a.load(quiet);
+  const r = await a.create("alice", arranged());
+  assert.equal(r.kind, "ok");
+  const marker = { createdAt: r.share.createdAt, authorSub: "alice" };
+  await writeFile(join(dir, "shares", r.share.id + ".deleted"), JSON.stringify(marker, null, 2));
+  const b = new ShareStore(dir);
+  assert.equal(await b.load(quiet), 1);
+  assert.equal((await b.delete(r.share.id, "alice")).kind, "ok");
+});
+
+test("reserved capacity stays private until publication succeeds", async () => {
+  const dir = await tempDir();
+  const store = new ShareStore(dir);
+  await store.load();
+  const pending = store.create("alice", arranged());
+  const during = store.listBy("alice");
+  const result = await pending;
+  assert.deepEqual(during, []);
+  assert.equal(result.kind, "ok");
+  assert.equal((await store.get(result.share.id)).kind, "ok");
+  assert.equal(store.loadFailed, false);
+});
+
+test("concurrent deletes of different shares keep the store healthy", async () => {
+  const dir = await tempDir();
+  const store = new ShareStore(dir);
+  await store.load();
+  const ids = [];
+  for (let i = 0; i < 8; i++) {
+    const result = await store.create("alice", arranged());
+    assert.equal(result.kind, "ok");
+    ids.push(result.share.id);
+  }
+  const results = await Promise.all(ids.map(id => store.delete(id, "alice")));
+  assert.ok(results.every(r => r.kind === "ok"));
+  assert.equal(store.loadFailed, false);
+});
+
+test("a read queued behind a successful delete sees absence", async () => {
+  const store = new ShareStore(await tempDir());
+  await store.load();
+  const result = await store.create("alice", arranged());
+  assert.equal(result.kind, "ok");
+  const [removed, read] = await Promise.all([
+    store.delete(result.share.id, "alice"),
+    store.get(result.share.id),
+  ]);
+  assert.equal(removed.kind, "ok");
+  assert.equal(read.kind, "absent");
+  assert.equal(store.loadFailed, false);
+});
+
+test("a failed quota marker prune leaves inventory degraded", async () => {
+  const { storage } = await import("../src/state/storage.ts");
+  const files = storage(await tempDir());
+  await files.write("shares/AAAAAAAAAAAAAAAAAAAAAA.deleted", JSON.stringify({ authorSub: "alice", createdAt: new Date(0).toISOString() }));
+  const store = new ShareStore({ ...files, async remove() { throw new Error("offline"); } });
+  assert.equal(await store.load(quiet), null);
+  assert.equal(store.loadFailed, true);
+  assert.equal((await store.create("alice", arranged())).kind, "error");
+});
+
+test("a restored share with a different owner cannot be retired by the indexed owner", async () => {
+  const dir = await tempDir();
+  const store = new ShareStore(dir);
+  await store.load();
+  const saved = await store.create("alice", arranged());
+  assert.equal(saved.kind, "ok");
+  const path = join(dir, "shares", saved.share.id + ".json");
+  const changed = JSON.stringify({ ...saved.share, authorSub: "bob" });
+  await writeFile(path, changed);
+  assert.equal((await store.delete(saved.share.id, "alice")).kind, "error");
+  assert.equal(await readFile(path, "utf8"), changed);
+});
+
+test("a failed create blocks queued mutations before touching storage", async () => {
+  const { storage } = await import("../src/state/storage.ts");
+  const files = storage(await tempDir());
+  let writes = 0;
+  const store = new ShareStore({ ...files, async write(name, text) {
+    await files.write(name, text);
+    if (++writes === 1) throw new Error("ambiguous");
+  } });
+  await store.load(quiet);
+  const results = await Promise.all(["alice", "bob"].map(sub => store.create(sub, arranged())));
+  assert.deepEqual(results.map(r => r.kind), ["error", "error"]);
+  assert.equal(writes, 1);
+});
+
+test("a broken indexed read blocks queued creates", async () => {
+  const { storage } = await import("../src/state/storage.ts");
+  const files = storage(await tempDir());
+  const gate = Promise.withResolvers<void>();
+  const started = Promise.withResolvers<void>();
+  let calls = 0;
+  const store = new ShareStore({ ...files, async write(name, text) {
+    if (++calls === 2) { started.resolve(); await gate.promise; }
+    return files.write(name, text);
+  } });
+  await store.load();
+  const initial = await store.create("alice", arranged());
+  assert.equal(initial.kind, "ok");
+  const first = store.create("alice", arranged());
+  await started.promise;
+  const second = store.create("alice", arranged());
+  await files.write("shares/" + initial.share.id + ".json", "{}");
+  assert.equal((await store.get(initial.share.id)).kind, "error");
+  gate.resolve();
+  await first;
+  assert.equal((await second).kind, "error");
+  assert.equal(calls, 2);
 });

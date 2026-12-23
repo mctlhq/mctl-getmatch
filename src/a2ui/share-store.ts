@@ -27,8 +27,7 @@
 // read leaves the budget unknown, so new shares are refused (reads still work).
 
 import { randomBytes } from "node:crypto";
-import { mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { required, savedTime, storage, type Location, type Storage } from "../state/storage.ts";
 import { validateSurface, type Surface } from "./catalog.ts";
 
 export const SHARE_ID = /^[A-Za-z0-9_-]{22}$/;
@@ -78,7 +77,7 @@ export function newShareId(): string {
   return randomBytes(16).toString("base64url");
 }
 
-function parseRecord(id: string, text: string): ShareRecord | string {
+export function parseRecord(id: string, text: string): ShareRecord | string {
   let v: unknown;
   try {
     v = JSON.parse(text);
@@ -89,15 +88,15 @@ function parseRecord(id: string, text: string): ShareRecord | string {
   if (!o || typeof o !== "object" || Array.isArray(o)) return "not an object";
   if (o.id !== id) return "id does not match the file name";
   if (typeof o.authorSub !== "string" || !o.authorSub) return "no author";
-  if (typeof o.createdAt !== "string" || Number.isNaN(Date.parse(o.createdAt))) return "no createdAt";
+  if (typeof o.createdAt !== "string" || savedTime(o.createdAt) === null) return "no createdAt";
   const problems = validateSurface(o.surface);
   if (problems.length) return `invalid layout: ${problems.slice(0, 3).join("; ")}`;
   return { id, surface: o.surface as Surface, authorSub: o.authorSub, createdAt: o.createdAt };
 }
 
 export class ShareStore {
-  /** Directory holding one file per share; null keeps shares in memory only. */
-  private readonly dir: string | null;
+  /** Backing store for share documents and quota markers; null keeps shares in memory only. */
+  private readonly store: Storage | null;
   private readonly maxBytes: number;
   private readonly maxTotal: number;
   private readonly perUserDay: number;
@@ -107,25 +106,47 @@ export class ShareStore {
   private readonly memory = new Map<string, ShareRecord>();
   /** Creation times per author, deleted shares included: deleting does not refund the daily budget. */
   private readonly created = new Map<string, number[]>();
+  private readonly retiring = new Map<string, Promise<ShareDelete>>();
   private readonly removedListeners = new Map<string, Set<() => void>>();
   /** Set when the share directory could not be listed: nothing about shares is known. */
   private unavailable: string | null = null;
   /** Set when a deletion marker could not be read: the daily budgets are unknown. */
   private budgetUnknown: string | null = null;
-  /** A disk-backed store knows nothing until load() has listed the directory. */
+  /** A persistent store knows nothing until load() has listed the directory. */
   private loaded: boolean;
+  private publishing = 0;
+  private mutations = Promise.resolve();
 
-  constructor(stateDir: string | null, opts: ShareStoreOptions = {}) {
-    this.dir = stateDir ? join(stateDir, "shares") : null;
+  private mutate(operation: (store: Storage) => Promise<void>): Promise<void> {
+    const next = this.mutations.then(async () => {
+      if (!this.store || this.loadFailed) throw new Error("share store unavailable");
+      try {
+        await operation(this.store);
+      } catch (error) {
+        this.unavailable = "share mutation outcome unknown; reload required";
+        console.error(JSON.stringify({ level: "error", msg: this.unavailable }));
+        throw error;
+      }
+    });
+    this.mutations = next.catch(() => undefined);
+    return next;
+  }
+
+  constructor(stateDir: Location | null, opts: ShareStoreOptions = {}) {
+    this.store = stateDir ? storage(stateDir) : null;
     this.maxBytes = opts.maxBytes ?? MAX_SHARE_BYTES;
     this.maxTotal = opts.maxTotal ?? MAX_SHARES;
     this.perUserDay = opts.perUserDay ?? MAX_SHARES_PER_USER_DAY;
     this.now = opts.now ?? Date.now;
-    this.loaded = this.dir === null;
+    this.loaded = this.store === null;
+  }
+
+  get loadFailed(): boolean {
+    return !!(this.error || this.budgetUnknown || [...this.index.values()].some(e => e.broken));
   }
 
   get persistent(): boolean {
-    return this.dir !== null;
+    return this.store !== null;
   }
 
   /** Why the store cannot answer, or null when it can. */
@@ -135,57 +156,62 @@ export class ShareStore {
   }
 
   /**
-   * Startup: build the index from disk. Returns the number of shares found.
+   * Startup: build the index from persistent storage. Returns null when the inventory is unknown.
    * Never throws: a directory that cannot be listed marks the store
    * unavailable, and an unreadable file becomes a broken entry.
    */
-  async load(log: (line: string) => void = console.error): Promise<number> {
+  async load(log: (line: string) => void = console.error): Promise<number | null> {
     this.index.clear();
     this.created.clear();
     this.unavailable = null;
     this.budgetUnknown = null;
     this.loaded = true;
-    if (!this.dir) return 0;
-    let names: string[];
+    if (!this.store) return 0;
+    const markers: { name: string; text?: string }[] = [];
     try {
-      names = await readdir(this.dir);
+      for await (const { name, text } of this.store.listShares()) {
+        if (/^[A-Za-z0-9_-]{22}\.(json|deleted)\.[a-f0-9]{12}\.tmp$/.test(name)) continue;
+        if (!/^[A-Za-z0-9_-]{22}\.(json|deleted)$/.test(name)) throw new Error("unexpected share entry");
+        if (name.endsWith(".deleted")) {
+          markers.push({ name, text });
+          continue;
+        }
+        const id = name.slice(0, -".json".length);
+        let parsed: ShareRecord | string;
+        try {
+          parsed = parseRecord(id, text ?? await required(this.store, "shares/" + name));
+        } catch (err) {
+          parsed = `cannot read: ${(err as Error).message}`;
+        }
+        if (typeof parsed === "string") {
+          // Kept in the index: the id exists, its content is unknown. It counts
+          // against the total and reads as an error, never as "no such link".
+          this.index.set(id, { authorSub: null, createdAt: null, broken: parsed });
+          log(JSON.stringify({ level: "error", msg: "shared layout unreadable", id, error: parsed }));
+          continue;
+        }
+        this.index.set(id, { authorSub: parsed.authorSub, createdAt: parsed.createdAt });
+        this.noteCreated(parsed.authorSub, Date.parse(parsed.createdAt));
+      }
     } catch (err) {
-      if ((err as NodeJS.ErrnoException).code === "ENOENT") return 0;
-      this.unavailable = `cannot list ${this.dir}: ${(err as Error).message}`;
+      this.unavailable = `cannot list shares: ${(err as Error).message}`;
       log(JSON.stringify({ level: "error", msg: "share store unavailable", error: this.unavailable }));
-      return 0;
-    }
-    for (const name of names) {
-      if (!name.endsWith(".json")) continue; // temp files of an interrupted write
-      const id = name.slice(0, -".json".length);
-      if (!SHARE_ID.test(id)) continue;
-      let parsed: ShareRecord | string;
-      try {
-        parsed = parseRecord(id, await readFile(join(this.dir, name), "utf8"));
-      } catch (err) {
-        parsed = `cannot read: ${(err as Error).message}`;
-      }
-      if (typeof parsed === "string") {
-        // Kept in the index: the id exists, its content is unknown. It counts
-        // against the total and reads as an error, never as "no such link".
-        this.index.set(id, { authorSub: null, createdAt: null, broken: parsed });
-        log(JSON.stringify({ level: "error", msg: "shared layout unreadable", id, error: parsed }));
-        continue;
-      }
-      this.index.set(id, { authorSub: parsed.authorSub, createdAt: parsed.createdAt });
-      this.noteCreated(parsed.authorSub, Date.parse(parsed.createdAt));
+      return null;
     }
     // Second pass, so a marker next to a share that is still there (a delete
     // that wrote the marker but failed to remove the file) is not counted twice.
     const since = this.now() - DAY_MS;
-    for (const name of names) {
-      if (!name.endsWith(".deleted")) continue;
+    for (const { name, text } of markers) {
       const id = name.slice(0, -".deleted".length);
-      if (!SHARE_ID.test(id) || this.index.has(id)) continue;
       let m: { authorSub?: unknown; createdAt?: unknown };
       try {
-        m = JSON.parse(await readFile(join(this.dir, name), "utf8")) as typeof m;
-        if (!m || typeof m.authorSub !== "string" || typeof m.createdAt !== "string" || Number.isNaN(Date.parse(m.createdAt))) throw new Error("malformed");
+        m = JSON.parse(text ?? await required(this.store, "shares/" + name)) as typeof m;
+        if (!m || typeof m.authorSub !== "string" || !m.authorSub || typeof m.createdAt !== "string" || savedTime(m.createdAt) === null) throw new Error("malformed");
+        const live = this.index.get(id);
+        if (live) {
+          if (live.authorSub !== m.authorSub || live.createdAt !== m.createdAt) throw new Error("conflicting marker");
+          continue;
+        }
       } catch (err) {
         this.budgetUnknown = `deletion marker ${name} is unreadable: ${(err as Error).message}`;
         log(JSON.stringify({ level: "error", msg: "share budgets unknown, new shares refused", error: this.budgetUnknown }));
@@ -193,13 +219,21 @@ export class ShareStore {
       }
       const at = Date.parse(m.createdAt);
       if (at > since) this.noteCreated(m.authorSub, at);
-      else await rm(join(this.dir, name), { force: true }).catch(() => undefined);
+      else {
+        try {
+          await this.store.remove("shares/" + name);
+        } catch {
+          this.unavailable = "cannot retire expired marker; verify storage before reloading";
+          log(JSON.stringify({ level: "error", msg: this.unavailable }));
+          return null;
+        }
+      }
     }
-    return this.index.size;
+    return this.loadFailed ? null : this.index.size;
   }
 
   private file(id: string): string {
-    return join(this.dir!, `${id}.json`);
+    return "shares/" + id + ".json";
   }
 
   private noteCreated(sub: string, at: number): void {
@@ -218,7 +252,7 @@ export class ShareStore {
 
   /** Snapshots a surface for an author. The surface is validated and size-capped. */
   async create(authorSub: string, surface: Surface): Promise<ShareCreate> {
-    const err = this.error ?? this.budgetUnknown;
+    const err = this.error ?? this.budgetUnknown ?? (this.loadFailed ? "incomplete share inventory" : null);
     if (err) return { kind: "error", message: err };
     const problems = validateSurface(surface);
     if (problems.length) return { kind: "invalid", problems };
@@ -233,54 +267,56 @@ export class ShareStore {
     const bytes = Buffer.byteLength(text, "utf8");
     if (bytes > this.maxBytes) return { kind: "too-large", bytes };
     if (this.recentBy(authorSub) >= this.perUserDay) return { kind: "user-limit" };
-    if (this.index.size >= this.maxTotal) return { kind: "full" };
+    if (this.index.size + this.publishing >= this.maxTotal) return { kind: "full" };
     // Reserve the slot before the first await so overlapping requests cannot
-    // both pass the caps; released again if the write fails.
+    // both pass the caps. An uncertain write requires reloading the index.
     const at = this.now();
-    this.index.set(id, { authorSub, createdAt: share.createdAt });
     this.noteCreated(authorSub, at);
-    if (!this.dir) {
+    if (!this.store) {
+      this.index.set(id, { authorSub, createdAt: share.createdAt });
       this.memory.set(id, structuredClone(share));
       return { kind: "ok", share: structuredClone(share) };
     }
-    const tmp = `${this.file(id)}.${randomBytes(6).toString("hex")}.tmp`;
+    this.publishing++;
     try {
-      await mkdir(this.dir, { recursive: true });
-      await writeFile(tmp, text, { mode: 0o600 });
-      await rename(tmp, this.file(id));
+      await this.mutate(store => store.write(this.file(id), text));
+      this.index.set(id, { authorSub, createdAt: share.createdAt });
     } catch (e) {
-      await rm(tmp, { force: true }).catch(() => undefined);
-      this.index.delete(id);
-      const list = this.created.get(authorSub);
-      const i = list?.lastIndexOf(at) ?? -1;
-      if (list && i >= 0) list.splice(i, 1);
-      return { kind: "error", message: `not saved: ${(e as Error).message}` };
+      return { kind: "error", message: this.unavailable ?? "share store unavailable" };
+    } finally {
+      this.publishing--;
     }
     return { kind: "ok", share: structuredClone(share) };
   }
 
   /** Reads one share. A malformed id is absent; an indexed id that cannot be read is an error. */
   async get(id: string): Promise<ShareRead> {
+    const retiring = this.retiring.get(id);
+    if (retiring) await retiring;
     const err = this.error;
     if (err) return { kind: "error", message: err };
     if (!SHARE_ID.test(id)) return { kind: "absent" };
     const entry = this.index.get(id);
     if (!entry) return { kind: "absent" };
     if (entry.broken) return { kind: "error", message: `shared layout ${id} is unreadable: ${entry.broken}` };
-    if (!this.dir) {
+    if (!this.store) {
       const rec = this.memory.get(id);
       if (!rec) return { kind: "error", message: `shared layout ${id} is indexed but missing from memory` };
       return { kind: "ok", share: structuredClone(rec) };
     }
     let text: string;
     try {
-      text = await readFile(this.file(id), "utf8");
+      text = await required(this.store, this.file(id));
     } catch (e) {
       // The index says it exists, so even ENOENT here is "could not observe".
+      entry.broken = "cannot read indexed share";
       return { kind: "error", message: `cannot read shared layout ${id}: ${(e as Error).message}` };
     }
     const parsed = parseRecord(id, text);
-    if (typeof parsed === "string") return { kind: "error", message: `shared layout ${id} is unreadable: ${parsed}` };
+    if (typeof parsed === "string" || parsed.authorSub !== entry.authorSub || parsed.createdAt !== entry.createdAt) {
+      entry.broken = typeof parsed === "string" ? parsed : "share identity changed";
+      return { kind: "error", message: `shared layout ${id} is unreadable: ${entry.broken}` };
+    }
     return { kind: "ok", share: parsed };
   }
 
@@ -295,7 +331,7 @@ export class ShareStore {
 
   /** Deletes a share; only its author may. */
   async delete(id: string, authorSub: string): Promise<ShareDelete> {
-    const err = this.error;
+    const err = this.error ?? this.budgetUnknown;
     if (err) return { kind: "error", message: err };
     if (!SHARE_ID.test(id)) return { kind: "absent" };
     const entry = this.index.get(id);
@@ -303,23 +339,20 @@ export class ShareStore {
     // A broken entry has no known author, so nobody can prove ownership.
     if (entry.broken || entry.authorSub === null) return { kind: "error", message: `shared layout ${id} is unreadable; its author cannot be verified` };
     if (entry.authorSub !== authorSub) return { kind: "forbidden" };
-    if (this.dir) {
-      // The marker first: if it cannot be written, the share stays and the
-      // delete reports an error, rather than refunding the budget on restart.
-      const marker = join(this.dir, `${id}.deleted`);
-      const tmp = `${marker}.${randomBytes(6).toString("hex")}.tmp`;
+    // Only an authorized request can join an already pending deletion.
+    const pending = this.retiring.get(id);
+    if (pending) return pending;
+    const result = this.retire(id, entry).finally(() => this.retiring.delete(id));
+    this.retiring.set(id, result);
+    return result;
+  }
+
+  private async retire(id: string, entry: IndexEntry): Promise<ShareDelete> {
+    if (this.store) {
       try {
-        await writeFile(tmp, JSON.stringify({ authorSub: entry.authorSub, createdAt: entry.createdAt }), { mode: 0o600 });
-        await rename(tmp, marker);
+        await this.mutate(store => store.retire(id, JSON.stringify({ authorSub: entry.authorSub, createdAt: entry.createdAt })));
       } catch (e) {
-        await rm(tmp, { force: true }).catch(() => undefined);
-        return { kind: "error", message: `not removed: ${(e as Error).message}` };
-      }
-      try {
-        await rm(this.file(id));
-      } catch (e) {
-        // ENOENT: the file is already gone, which is the state we wanted.
-        if ((e as NodeJS.ErrnoException).code !== "ENOENT") return { kind: "error", message: `not removed: ${(e as Error).message}` };
+        return { kind: "error", message: this.unavailable ?? "share store unavailable" };
       }
     }
     this.index.delete(id);

@@ -118,14 +118,15 @@ managed file.
 | `PUBLIC_URL` | `https://jf.mctl.ai` in production (https required) |
 | `REDIRECT_HOSTS` | comma-separated old host names answered with 308 to `PUBLIC_URL` (e.g. `getmatch.mctl.ai`) |
 | `ALIAS_HOSTS` | comma-separated host names served exactly like `PUBLIC_URL` (e.g. `gm.mctl.ai`), not redirected. A POST passes the origin check when its `Origin` is `PUBLIC_URL`'s origin or an alias on the same scheme and port (the set is built once at startup; both hosts serve the same code); responses carry `X-Robots-Tag: noindex`; the page canonical stays `PUBLIC_URL`. Must not contain the `PUBLIC_URL` host or overlap `REDIRECT_HOSTS` (startup error). Google sign-in always completes on `PUBLIC_URL` (`redirectUri` is `<PUBLIC_URL>/auth/callback`), so a session cookie is per host: `/auth/login` and `/auth/dev-login` requested on an alias answer 302 to the same path on `PUBLIC_URL`, and sign-in always starts and ends on the primary. Entries must be bare host names. |
-| `TG_WORKER_TOKEN` | tg.mctl.ai worker token, scope `telegram:messages:read`. The server renews it in the last third of its lifetime (`/api/mcp/worker-token/renew`, chain capped at a year from the mint) and keeps renewals in `STATE_DIR/tg-worker-token`; a newer mint in this variable wins. `/healthz` shows `token.expiresAt` and `renewalFailing`. |
+| `TG_WORKER_TOKEN` | tg.mctl.ai worker token, scope `telegram:messages:read`. The server renews it in the last third of its lifetime (`/api/mcp/worker-token/renew`, chain capped at a year from the mint) and keeps renewals in the selected backend (file mode uses `STATE_DIR/tg-worker-token`); a newer mint in this variable wins. `/healthz` shows `token.expiresAt`, `renewalFailing` and `stateUnreadable`. An unreadable saved renewal is preserved until repair and restart. |
 | `TG_MCP_URL` | defaults to `https://tg.mctl.ai/mcp` |
 | `TRUST_CF_CONNECTING_IP` | `true` only when the host is reachable through Cloudflare alone; per-IP limits then use `CF-Connecting-IP`, otherwise the socket peer. `X-Forwarded-For` is never trusted |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Google OAuth client, redirect `<PUBLIC_URL>/auth/callback` |
 | `SESSION_SECRET` | at least 32 characters; required when sign-in is on |
 | `ADMIN_GOOGLE_SUB` | may run `/share` (publish a layout as the shared default) |
 | `ADMIN_GOOGLE_EMAIL` | same, matched by verified Google email; the owner signs in at `/auth/login?admin=1`, which alone asks Google for the email (compared once, never stored; the session keeps only an HMAC of it, so changing the address revokes old admin sessions) |
-| `STATE_DIR` | directory (a volume) where the owner's published layout (`/share`) and the share links (`shares/<id>.json`) are saved, so they survive restarts and deploys; unset keeps them in memory |
+| `STATE_BACKEND` | Defaults to `file`. See [PostgreSQL migration and rollback](docs/postgres.md) before selecting `postgres`. |
+| `STATE_DIR` | File mode only. An existing directory (a volume) where the owner's published layout (`/share`) and the share links (`shares/<id>.json`) are saved, so they survive restarts and deploys; unset keeps them in memory |
 | `NEBIUS_API_KEY`, `NEBIUS_MODEL`, `NEBIUS_BASE_URL` | optional free-text editing through Nebius Token Factory (default model `openai/gpt-oss-120b`); used when set |
 | `ANTHROPIC_API_KEY`, `CLAUDE_MODEL` | optional free-text editing through Claude (default `claude-sonnet-5-5`), used when no Nebius key is set |
 | `POLL_INTERVAL_S` | feed poll interval, at least 30 (default 60) |
