@@ -5,6 +5,10 @@ settings keeps the file backend. The application never provisions a database
 or imports on startup. The transfer commands are offline operations requiring
 a separate, reviewed rollout.
 
+In file mode the configured state directory must exist. Invalid event state
+disables subscriptions and event delivery until repair and restart, preserving
+the original file. Partial share inventories have no healthy startup count.
+
 ## State and access
 
 One database per application, one direct session per process. Use
@@ -55,7 +59,12 @@ delivery retries and live connections retain their existing in-memory lifetime.
    Account for the source and destination during overlap.
 3. Stop all writers, including pollers and token renewal. Confirm termination.
    Mount the source read-only. Check the expected volume and inventory with
-   the owner. Investigate unexpected files, duplicate markers, invalid records
+   the owner. Before fencing writers, preflight the migration identity on a
+   read-only rehearsal mount. On ext4, root-only `lost+found` can prevent
+   enumeration. Import requires that directory to be absent or verifiably
+   empty. If inaccessible, stop and arrange an authorized read-only inventory
+   and verified staging copy. Never bypass checks or change source permissions.
+   Investigate unexpected files, duplicate markers, invalid records
    or an empty source before continuing. Never discard unmatched files.
 4. With the migration login and key, run
    `node dist/state/transfer.js import /data`. Creation, insertion and

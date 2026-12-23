@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
-import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { defaultSurface, type Surface } from "../src/a2ui/catalog.ts";
@@ -137,7 +137,8 @@ test("ShareStore: an invalid surface is refused on create and on read", async ()
     assert.equal(read.kind, "error");
     // The same file found at startup is a broken entry: an error too, and it cannot be deleted blind.
     const fresh = new ShareStore(dir);
-    assert.equal(await fresh.load(quiet), 1);
+    assert.equal(await fresh.load(quiet), null);
+    assert.equal(fresh.loadFailed, true);
     assert.equal((await fresh.get(ok.share.id)).kind, "error");
     assert.equal((await fresh.delete(ok.share.id, "alice")).kind, "error");
   } finally {
@@ -233,7 +234,7 @@ test("ShareStore: an unreadable deletion marker refuses new shares but keeps lin
     await writeFile(join(dir, "shares", "BBBBBBBBBBBBBBBBBBBBBB.deleted"), "{broken");
     const logs: string[] = [];
     const b = new ShareStore(dir);
-    await b.load((l) => logs.push(l));
+    assert.equal(await b.load((l) => logs.push(l)), null);
     assert.match(logs.join("\n"), /budgets unknown/);
     assert.equal((await b.create("alice", arranged())).kind, "error", "an unknown budget is not an unused one");
     assert.equal((await b.get(r.share.id)).kind, "ok");
@@ -442,4 +443,12 @@ test("HTTP: an unreadable store answers 503 everywhere, never 404 or an empty li
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
+});
+
+test("a dangling share directory is unknown, never empty", async () => {
+  const dir = await tempDir();
+  await symlink("missing", join(dir, "shares"));
+  const store = new ShareStore(dir);
+  assert.equal(await store.load(quiet), null);
+  assert.ok(store.error);
 });

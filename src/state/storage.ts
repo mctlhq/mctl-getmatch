@@ -1,6 +1,6 @@
 // Logical names match the portable on-disk format, including quota markers.
 import { randomBytes } from "node:crypto";
-import { mkdir, readFile, readdir, rename, rm, writeFile } from "node:fs/promises";
+import { lstat, mkdir, readFile, readdir, rename, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 
 export interface Storage {
@@ -21,14 +21,24 @@ export async function readText(path: string): Promise<string> {
 export function storage(location: Location): Storage {
   if (typeof location !== "string") return location;
   const root = location;
+  // Only an absent directory entry means empty. A missing mount, dangling
+  // link or an entry disappearing after inspection is a failed observation.
+  async function exists(path: string, directory = false): Promise<boolean> {
+    let entry;
+    try {
+      entry = await lstat(path);
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code !== "ENOENT") throw err;
+      if (!(await lstat(dirname(path))).isDirectory()) throw new Error("missing state directory");
+      return false;
+    }
+    if (directory ? !entry.isDirectory() : !entry.isFile()) throw new Error("unexpected state entry");
+    return true;
+  }
   return {
     async read(name) {
-      try {
-        return await readText(join(root, name));
-      } catch (err) {
-        if ((err as NodeJS.ErrnoException).code === "ENOENT") return null;
-        throw err;
-      }
+      const path = join(root, name);
+      return await exists(path) ? readText(path) : null;
     },
     async write(name, text) {
       const path = join(root, name);
@@ -46,11 +56,9 @@ export function storage(location: Location): Storage {
       await rm(join(root, name), { force: true });
     },
     async *listShares() {
-      try {
-        for (const name of await readdir(join(root, "shares"))) yield { name };
-      } catch (err) {
-        if ((err as NodeJS.ErrnoException).code === "ENOENT") return;
-        throw err;
+      const path = join(root, "shares");
+      if (await exists(path, true)) {
+        for (const name of await readdir(path)) yield { name };
       }
     },
     async retire(id, marker) {

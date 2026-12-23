@@ -232,7 +232,7 @@ interface Job {
 }
 
 export interface EventsStatus {
-  subscriptions: number;
+  subscriptions: number | null;
   delivered: number;
   failed: number;
   dropped: number;
@@ -253,7 +253,6 @@ export class EventsHub {
   private subs = new Map<string, Subscription>();
   private seen: Set<number> | null = null;
   private readonly file: Storage | null;
-  private readonly strict: boolean;
   private readonly send: WebhookSender;
   private readonly now: () => number;
   private readonly schedule: (fn: () => void, ms: number) => void;
@@ -270,7 +269,6 @@ export class EventsHub {
   private readonly goodHosts = new Set<string>();
 
   constructor(opts: HubOptions) {
-    this.strict = !!opts.stateDir && typeof opts.stateDir !== "string";
     this.file = opts.stateDir ? storage(opts.stateDir) : null;
     this.send = opts.send ?? safePost;
     this.now = opts.now ?? Date.now;
@@ -304,11 +302,11 @@ export class EventsHub {
       text = saved;
     } catch (err) {
       this.stateUnreadable = true;
-      log("warn", "events state unreadable; starting empty", {});
+      log("warn", "events state unreadable; events disabled", {});
       return;
     }
     try {
-      if (this.strict) EventsHub.validateState(text);
+      EventsHub.validateState(text);
       const s = JSON.parse(text) as StateFile;
       const now = this.now();
       for (const sub of s.subscriptions ?? []) {
@@ -319,13 +317,13 @@ export class EventsHub {
       this.seen = Array.isArray(s.seen) ? new Set(s.seen) : null;
     } catch (err) {
       this.stateUnreadable = true;
-      log("warn", "events state unreadable; starting empty", {});
+      log("warn", "events state unreadable; events disabled", {});
     }
   }
 
   status(): EventsStatus {
     this.expire();
-    return { subscriptions: this.subs.size, ...this.counters, stateUnreadable: this.stateUnreadable };
+    return { subscriptions: this.stateUnreadable ? null : this.subs.size, ...this.counters, stateUnreadable: this.stateUnreadable };
   }
 
   private expire(): void {
@@ -366,6 +364,7 @@ export class EventsHub {
   }
 
   private checkName(params: Record<string, unknown>): void {
+    if (this.stateUnreadable) throw new EventsError(-32000, "event state unavailable");
     if (params.name !== EVENT_NAME) throw new EventsError(-32602, `unknown event ${String(params.name)}`, { events: [EVENT_NAME] });
   }
 
@@ -493,6 +492,7 @@ export class EventsHub {
    * the first readable one only records what is already there.
    */
   onSnapshot(snap: FeedSnapshot): void {
+    if (this.stateUnreadable) return;
     if (snap.status !== "ok" && snap.status !== "stale") return;
     const now = this.now();
     // Seen bookkeeping covers archived roles as well; only the announcement skips them,

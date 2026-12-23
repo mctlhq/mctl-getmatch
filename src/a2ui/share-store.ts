@@ -197,7 +197,7 @@ export class ShareStore {
       if (at > since) this.noteCreated(m.authorSub, at);
       else await this.store.remove("shares/" + name).catch(() => undefined);
     }
-    return this.index.size;
+    return this.loadFailed ? null : this.index.size;
   }
 
   private file(id: string): string {

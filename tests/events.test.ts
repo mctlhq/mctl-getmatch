@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createHmac } from "node:crypto";
-import { mkdtemp, readFile, stat } from "node:fs/promises";
+import { mkdtemp, readFile, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createServer } from "node:http";
@@ -321,4 +321,19 @@ test("an archived role is never announced, and stays seen when it comes back unk
   again.onSnapshot(snap([vac(1, { listing: "unknown" }), vac(2, { listing: "unknown" })]));
   await new Promise((res) => setImmediate(res));
   assert.deepEqual(r.deliveries().map((x) => x.body.data.id), [1], "neither is announced again");
+});
+
+test("invalid file state cannot reset subscriptions or the seen baseline", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "gm-events-"));
+  const path = join(dir, "event-subscriptions.json");
+  await writeFile(path, "{}");
+  const hub = new EventsHub({ stateDir: dir, publicUrl: "https://gm.example", send: receiver().send });
+  await hub.load();
+  assert.equal(hub.status().stateUnreadable, true);
+  assert.equal(hub.status().subscriptions, null);
+  await assert.rejects(hub.subscribe(sub()), /unavailable/);
+  await assert.rejects(hub.unsubscribe(sub()), /unavailable/);
+  hub.onSnapshot(snap([vac(1)]));
+  await hub.flush();
+  assert.equal(await readFile(path, "utf8"), "{}");
 });
