@@ -257,7 +257,9 @@ test("a directory restored after a false empty listing cannot establish absence"
   const { syncBuiltinESMExports } = await import("node:module");
   const { storage } = await import("../src/state/storage.ts");
   for (const target of ["event-subscriptions.json", "shares"]) {
-    const dir = await mkdtemp(join(tmpdir(), "gm-swap-"));
+    const parent = await mkdtemp(join(tmpdir(), "gm-ancestor-"));
+    const dir = join(parent, "state");
+    await mkdir(dir);
     const state = storage(dir);
     await state.write("event-subscriptions.json", "{}");
     await state.write("shares/example", "{}");
@@ -266,8 +268,8 @@ test("a directory restored after a false empty listing cannot establish absence"
     let swapped = false;
     const missing = t.mock.method(fs, "lstat", async (path, opts) => {
       if (!swapped && path === join(dir, target)) {
-        await rename(dir, dir + "-offline");
-        await mkdir(dir);
+        await rename(parent, parent + "-offline");
+        await mkdir(dir, { recursive: true });
         swapped = true;
       }
       return stat(path, opts);
@@ -275,8 +277,8 @@ test("a directory restored after a false empty listing cannot establish absence"
     const empty = t.mock.method(fs, "readdir", async (path, opts) => {
       const names = await list(path, opts);
       if (swapped && path === dir) {
-        await rename(dir, dir + "-empty");
-        await rename(dir + "-offline", dir);
+        await rename(parent, parent + "-empty");
+        await rename(parent + "-offline", parent);
         swapped = false;
       }
       return names;

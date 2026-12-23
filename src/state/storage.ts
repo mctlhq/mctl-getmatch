@@ -1,7 +1,7 @@
 // Logical names match the portable on-disk format, including quota markers.
 import { randomBytes } from "node:crypto";
 import { constants } from "node:fs";
-import { lstat, mkdir, open, readdir, rename, rm, unlink, writeFile } from "node:fs/promises";
+import { lstat, mkdir, open, opendir, readdir, rename, rm, unlink, writeFile } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 
 export interface Storage {
@@ -50,23 +50,35 @@ export function storage(location: Location, initial?: { dev: bigint; ino: bigint
     const s = await lstat(path, { bigint: true });
     return [s.dev, s.ino, s.ctimeNs, s.mtimeNs].join(":");
   }
-  async function verifyMissing(path: string, before: string) {
-    if ((await readdir(dirname(path))).includes(basename(path))) throw new Error("inconsistent state inventory");
-    await verifyParent(path);
-    if (before !== await version(dirname(path))) throw new Error("parent changed during lookup");
+  // Hold the parent open across the lookup. If a containing directory is
+  // renamed and restored, a second path lookup alone can miss the old entry.
+  async function probe(path: string, allowMissing: boolean) {
+    if (!allowMissing) return lstat(path, { bigint: true });
+    const parent = dirname(path);
+    const before = await version(parent);
+    const pinned = await opendir(parent);
+    try {
+      await verifyParent(path);
+      try {
+        return await lstat(path, { bigint: true });
+      } catch (err) {
+        if ((err as NodeJS.ErrnoException).code !== "ENOENT") throw err;
+      }
+      const name = basename(path);
+      if ((await readdir(parent)).includes(name)) throw new Error("inconsistent state inventory");
+      for (let entry = await pinned.read(); entry; entry = await pinned.read()) {
+        if (entry.name === name) throw new Error("inconsistent pinned inventory");
+      }
+      await verifyParent(path);
+      if (before !== await version(parent)) throw new Error("parent changed during lookup");
+      return null;
+    } finally {
+      await pinned.close();
+    }
   }
   async function directory(path: string, allowMissing = false): Promise<boolean> {
-    const before = allowMissing ? await version(dirname(path)) : "";
-    let info;
-    try {
-      info = await lstat(path, { bigint: true });
-    } catch (err) {
-      if (allowMissing && !directories.has(path) && (err as NodeJS.ErrnoException).code === "ENOENT") {
-        await verifyMissing(path, before);
-        return false;
-      }
-      throw err;
-    }
+    const info = await probe(path, allowMissing && !directories.has(path));
+    if (!info) return false;
     const identity = info.dev + ":" + info.ino;
     if (!info.isDirectory() || (directories.has(path) && directories.get(path) !== identity)) {
       throw new Error("state directory changed");
@@ -81,15 +93,8 @@ export function storage(location: Location, initial?: { dev: bigint; ino: bigint
   // Only an absent directory entry means empty. A missing mount, dangling
   // link or an entry disappearing after inspection is a failed observation.
   async function exists(path: string): Promise<boolean> {
-    const before = await version(dirname(path));
-    let entry;
-    try {
-      entry = await lstat(path);
-    } catch (err) {
-      if ((err as NodeJS.ErrnoException).code !== "ENOENT") throw err;
-      await verifyMissing(path, before);
-      return false;
-    }
+    const entry = await probe(path, true);
+    if (!entry) return false;
     if (!entry.isFile()) throw new Error("unexpected state entry");
     return true;
   }

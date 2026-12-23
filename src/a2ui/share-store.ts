@@ -269,6 +269,8 @@ export class ShareStore {
 
   /** Reads one share. A malformed id is absent; an indexed id that cannot be read is an error. */
   async get(id: string): Promise<ShareRead> {
+    const retiring = this.retiring.get(id);
+    if (retiring) await retiring;
     const err = this.error;
     if (err) return { kind: "error", message: err };
     if (!SHARE_ID.test(id)) return { kind: "absent" };

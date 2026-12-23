@@ -562,3 +562,17 @@ test("concurrent deletes of different shares keep the store healthy", async () =
   assert.ok(results.every(r => r.kind === "ok"));
   assert.equal(store.loadFailed, false);
 });
+
+test("a read queued behind a successful delete sees absence", async () => {
+  const store = new ShareStore(await tempDir());
+  await store.load();
+  const result = await store.create("alice", arranged());
+  assert.equal(result.kind, "ok");
+  const [removed, read] = await Promise.all([
+    store.delete(result.share.id, "alice"),
+    store.get(result.share.id),
+  ]);
+  assert.equal(removed.kind, "ok");
+  assert.equal(read.kind, "absent");
+  assert.equal(store.loadFailed, false);
+});
