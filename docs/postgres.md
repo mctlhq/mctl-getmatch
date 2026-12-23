@@ -7,7 +7,11 @@ a separate, reviewed rollout.
 
 In file mode the configured state directory must exist. Invalid event state
 disables subscriptions and event delivery until repair and restart, preserving
-the original file. Partial share inventories have no healthy startup count.
+the original file. Monitor
+`/healthz` for `events.stateUnreadable: true` even when HTTP returns 200.
+A failed write also freezes changes and deliveries. Repair storage, verify
+the last durable state, restart and retry any unacknowledged requests.
+Partial share inventories have no healthy startup count.
 
 ## State and access
 

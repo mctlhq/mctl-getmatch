@@ -15,8 +15,7 @@ export function validate(records: Map<string, string>): void {
     if (name === "tg-worker-token") {
       if (!parseToken(text)) throw new Error("invalid worker token");
     } else if (name === "shared-layout.json") {
-      const layout = parseLayout(text);
-      if (!Number.isFinite(Date.parse(layout.publishedAt))) throw new Error("invalid publication time");
+      parseLayout(text);
     } else if (name === "event-subscriptions.json") {
       EventsHub.validateState(text);
     } else {

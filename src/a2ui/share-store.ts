@@ -298,7 +298,7 @@ export class ShareStore {
 
   /** Deletes a share; only its author may. */
   async delete(id: string, authorSub: string): Promise<ShareDelete> {
-    const err = this.error;
+    const err = this.error ?? this.budgetUnknown;
     if (err) return { kind: "error", message: err };
     if (!SHARE_ID.test(id)) return { kind: "absent" };
     const entry = this.index.get(id);

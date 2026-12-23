@@ -37,6 +37,10 @@ export function storage(location: Location): Storage {
     directories.set(path, identity);
     return true;
   }
+  async function verifyParent(path: string): Promise<void> {
+    if (dirname(path) !== root) await directory(dirname(path));
+    await directory(root);
+  }
   // Only an absent directory entry means empty. A missing mount, dangling
   // link or an entry disappearing after inspection is a failed observation.
   async function exists(path: string): Promise<boolean> {
@@ -45,7 +49,7 @@ export function storage(location: Location): Storage {
       entry = await lstat(path);
     } catch (err) {
       if ((err as NodeJS.ErrnoException).code !== "ENOENT") throw err;
-      if (!(await lstat(dirname(path))).isDirectory()) throw new Error("missing state directory");
+      await verifyParent(path);
       return false;
     }
     if (!entry.isFile()) throw new Error("unexpected state entry");
@@ -55,8 +59,11 @@ export function storage(location: Location): Storage {
     async read(name) {
       await directory(root);
       const path = join(root, name);
-      if (dirname(path) !== root) await directory(dirname(path));
-      return await exists(path) ? readText(path) : null;
+      await verifyParent(path);
+      if (!await exists(path)) return null;
+      const text = await readText(path);
+      await verifyParent(path);
+      return text;
     },
     async write(name, text) {
       const path = join(root, name);
@@ -73,7 +80,9 @@ export function storage(location: Location): Storage {
       const tmp = path + "." + randomBytes(6).toString("hex") + ".tmp";
       try {
         await writeFile(tmp, text, { mode: 0o600 });
+        await verifyParent(path);
         await rename(tmp, path);
+        await verifyParent(path);
       } catch (err) {
         await rm(tmp, { force: true }).catch(() => undefined);
         throw err;
@@ -84,13 +93,16 @@ export function storage(location: Location): Storage {
       const path = join(root, name);
       if (dirname(path) !== root) await directory(dirname(path));
       if (await exists(path)) await unlink(path);
+      await verifyParent(path);
     },
     async *listShares() {
       const path = join(root, "shares");
       await directory(root);
       if (await directory(path, true)) {
         for (const name of await readdir(path)) yield { name };
+        await directory(path);
       }
+      await directory(root);
     },
     async retire(id, marker) {
       // A failed unlink must never refund a share creation.
@@ -98,8 +110,13 @@ export function storage(location: Location): Storage {
       await directory(root);
       await directory(dirname(path));
       if (!await exists(path)) throw new Error("missing indexed share");
-      await this.write("shares/" + id + ".deleted", marker);
+      const markerName = "shares/" + id + ".deleted";
+      const prior = await this.read(markerName);
+      if (prior !== null && prior !== marker) throw new Error("conflicting deletion marker");
+      if (prior === null) await this.write(markerName, marker);
+      await verifyParent(path);
       await unlink(path);
+      await verifyParent(path);
     },
   };
 }

@@ -475,6 +475,21 @@ test("a live share does not hide a corrupt deletion marker", async () => {
   await writeFile(join(dir, "shares", r.share.id + ".deleted"), "{}");
   const b = new ShareStore(dir);
   assert.equal(await b.load(quiet), null);
+  assert.equal((await b.delete(r.share.id, "alice")).kind, "error");
+  assert.equal(await readFile(join(dir, "shares", r.share.id + ".deleted"), "utf8"), "{}");
   assert.equal((await b.create("alice", arranged())).kind, "error");
   assert.equal((await b.get(r.share.id)).kind, "ok");
+});
+
+test("changing the root during enumeration invalidates the inventory", async () => {
+  const dir = await tempDir();
+  await mkdir(join(dir, "shares"));
+  await writeFile(join(dir, "shares", "example.tmp"), "");
+  const { storage } = await import("../src/state/storage.ts");
+  const scan = storage(dir).listShares()[Symbol.asyncIterator]();
+  assert.equal((await scan.next()).done, false);
+  await rename(dir, dir + "-offline");
+  await mkdir(dir);
+  await mkdir(join(dir, "shares"));
+  await assert.rejects(scan.next(), /directory changed/);
 });

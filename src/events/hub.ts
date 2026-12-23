@@ -302,7 +302,7 @@ export class EventsHub {
       text = saved;
     } catch (err) {
       this.stateUnreadable = true;
-      log("warn", "events state unreadable; events disabled", {});
+      log("error", "events state unreadable; events disabled", {});
       return;
     }
     try {
@@ -317,7 +317,7 @@ export class EventsHub {
       this.seen = Array.isArray(s.seen) ? new Set(s.seen) : null;
     } catch (err) {
       this.stateUnreadable = true;
-      log("warn", "events state unreadable; events disabled", {});
+      log("error", "events state unreadable; events disabled", {});
     }
   }
 
@@ -344,7 +344,7 @@ export class EventsHub {
         // Memory can no longer be assumed to match disk. Freeze requests,
         // snapshots and pending deliveries until a restart reloads the file.
         this.stateUnreadable = true;
-        log("warn", "events state not saved; events disabled", {});
+        log("error", "events state not saved; events disabled", {});
       }
     };
     this.saving = this.saving.then(run, run);
@@ -599,6 +599,6 @@ export function siteOf(hostname: string): string {
   return hostname.toLowerCase().split(".").slice(-2).join(".");
 }
 
-function log(level: "info" | "warn", msg: string, fields: Record<string, unknown>): void {
-  (level === "warn" ? console.error : console.log)(JSON.stringify({ level, msg, ...fields }));
+function log(level: "info" | "warn" | "error", msg: string, fields: Record<string, unknown>): void {
+  (level === "info" ? console.log : console.error)(JSON.stringify({ level, msg, ...fields }));
 }
