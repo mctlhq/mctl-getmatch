@@ -1,7 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
-import { mkdir, readFile, stat, symlink, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { mkdir, mkdtemp, readFile, stat, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { Client } from "pg";
 import { defaultSurface } from "../src/a2ui/catalog.ts";
@@ -28,6 +29,31 @@ test("bad records fail offline validation before transfer", () => {
   for (const name of ["tg-worker-token", "shared-layout.json", "event-subscriptions.json", "shares/" + "a".repeat(22) + ".json",
       "shares/" + "b".repeat(22) + ".deleted", "shares/../unexpected", "extra.tmp"]) {
     assert.throws(() => validate(new Map([[name, "{}"]])));
+  }
+});
+
+test("an invalid UTF-8 author cannot silently become a different identity", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "gm-marker-"));
+  await mkdir(join(dir, "shares"));
+  const bytes = Buffer.from(JSON.stringify({ authorSub: "bad", createdAt: new Date().toISOString() }));
+  bytes[bytes.indexOf("bad")] = 255;
+  await writeFile(join(dir, "shares", "a".repeat(22) + ".deleted"), bytes);
+  await assert.rejects(inventory(dir));
+});
+
+test("lost+found must be verifiably empty", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "gm-recovered-"));
+  const recovered = join(dir, "lost+found");
+  await mkdir(recovered);
+  await writeFile(join(dir, "event-subscriptions.json"), '{"subscriptions":[],"seen":null}');
+  assert.equal((await inventory(dir)).size, 1);
+  await writeFile(join(recovered, "orphan"), "unknown");
+  await assert.rejects(inventory(dir));
+});
+
+test("duplicate connection options cannot weaken the selected transport", async () => {
+  for (const query of ["sslmode=verify-full&sslmode=disable", "host=/tmp&host=localhost"]) {
+    await assert.rejects(PgState.open("postgres://localhost:1/db?" + query, randomBytes(32), () => {}), /configuration/);
   }
 });
 
@@ -62,10 +88,10 @@ test("offline round trip, encrypted records, exclusion, restart, budgets and rol
   assert.equal(initial.size, 5);
   const key = randomBytes(32);
   const lost = () => assert.fail("unexpected lost session");
-  await assert.rejects(PgState.open(url, key, lost));
+  await assert.rejects(PgState.open(url, key, lost), /schema/);
   const db = await PgState.open(url, key, lost, initial);
   t.after(() => db.close());
-  await assert.rejects(PgState.open(url, key, lost));
+  await assert.rejects(PgState.open(url, key, lost), /lock/);
   assert.deepEqual(await db.snapshot(), initial);
   const raw = await admin.query("SELECT id, sealed FROM public.getmatch_state_v1");
   assert.equal(raw.rowCount, 6);
@@ -75,11 +101,21 @@ test("offline round trip, encrypted records, exclusion, restart, budgets and rol
     }
   }
   const shares = new ShareStore(db, { perUserDay: 2 });
+  const read = db.read;
+  db.read = async () => assert.fail("startup should consume the scan directly");
   assert.equal(await shares.load(), 1);
+  assert.equal(shares.loadFailed, false);
+  db.read = read;
   assert.equal((await shares.get(two.share.id)).kind, "ok");
   assert.equal((await shares.create("synthetic", surface)).kind, "user-limit");
   assert.equal((await shares.delete(two.share.id, "someone-else")).kind, "forbidden");
-  assert.equal((await shares.delete(two.share.id, "synthetic")).kind, "ok");
+  let notifications = 0;
+  shares.onRemoved(two.share.id, () => notifications++);
+  const removing = shares.delete(two.share.id, "synthetic");
+  const denied = shares.delete(two.share.id, "someone-else");
+  const repeated = shares.delete(two.share.id, "synthetic");
+  assert.deepEqual((await Promise.all([removing, denied, repeated])).map(r => r.kind), ["ok", "forbidden", "ok"]);
+  assert.equal(notifications, 1);
   const added = await shares.create("new", surface);
   assert.equal(added.kind, "ok");
   assert.deepEqual(await new SharedLayoutFile(db).load(), layout);
@@ -92,7 +128,7 @@ test("offline round trip, encrypted records, exclusion, restart, budgets and rol
   assert.equal(events.status().subscriptions, 1);
   await events.unsubscribe({ name: EVENT_NAME, delivery: { mode: "webhook", url: callback } });
   await db.close();
-  await assert.rejects(PgState.open(url, randomBytes(32), lost));
+  await assert.rejects(PgState.open(url, randomBytes(32), lost), /key or integrity/);
   await assert.rejects(PgState.open(url, key, lost, initial));
   const again = await PgState.open(url, key, lost);
   t.after(() => again.close());

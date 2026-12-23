@@ -779,7 +779,9 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
     throw new Error("cannot restore PostgreSQL state");
   }
   keeper?.start();
-  console.log(JSON.stringify({ level: "info", msg: "shared links loaded", count: shareCount, persistent: shares.persistent, available: shares.error === null }));
+  if (shareCount !== null) {
+    console.log(JSON.stringify({ level: "info", msg: "shared links loaded", count: shareCount, persistent: shares.persistent, available: true }));
+  }
   if (sharedPublishedAt) console.log(JSON.stringify({ level: "info", msg: "shared layout restored", publishedAt: sharedPublishedAt }));
   else if (sharedFile && !restored.unreadable) console.log(JSON.stringify({ level: "info", msg: "no shared layout saved, serving the default", backend: state instanceof PgState ? "postgres" : "file" }));
   // Nebius first when both are configured: the demo runs on it, Claude is the fallback option.

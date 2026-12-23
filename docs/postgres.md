@@ -18,6 +18,14 @@ the advisory lock must survive between transactions. Keep one replica and
 stop the old writer before starting another. A lost session or failed query
 terminates the runtime so a replacement rebuilds all in-memory indexes.
 
+Postgres startup deliberately fails if even one share or deletion marker
+cannot be validated. Otherwise author quotas could be silently reset. A
+catalog change can also invalidate older shares. Before rollout validate a
+restored copy with the candidate release. If validation fails, keep the
+previous compatible image and state together and plan a separate repair.
+Open errors report the stage (connect, lock, schema, import or key/integrity)
+without printing the database URL or record contents.
+
 The table stores encrypted documents by a digest of the logical name.
 This preserves the existing file formats, including the subscription list
 and seen IDs together, without changing delivery semantics. Each write uses

@@ -106,6 +106,7 @@ export class ShareStore {
   private readonly memory = new Map<string, ShareRecord>();
   /** Creation times per author, deleted shares included: deleting does not refund the daily budget. */
   private readonly created = new Map<string, number[]>();
+  private readonly retiring = new Map<string, Promise<ShareDelete>>();
   private readonly removedListeners = new Map<string, Set<() => void>>();
   /** Set when the share directory could not be listed: nothing about shares is known. */
   private unavailable: string | null = null;
@@ -138,55 +139,54 @@ export class ShareStore {
   }
 
   /**
-   * Startup: build the index from persistent storage. Returns the number of shares found.
+   * Startup: build the index from persistent storage. Returns null when the inventory is unknown.
    * Never throws: a directory that cannot be listed marks the store
    * unavailable, and an unreadable file becomes a broken entry.
    */
-  async load(log: (line: string) => void = console.error): Promise<number> {
+  async load(log: (line: string) => void = console.error): Promise<number | null> {
     this.index.clear();
     this.created.clear();
     this.unavailable = null;
     this.budgetUnknown = null;
     this.loaded = true;
     if (!this.store) return 0;
-    let names: string[];
+    const markers: { name: string; text?: string }[] = [];
     try {
-      names = await this.store.listShares();
+      for await (const { name, text } of this.store.listShares()) {
+        if (name.endsWith(".deleted")) markers.push({ name, text });
+        if (!name.endsWith(".json")) continue; // temp files of an interrupted write
+        const id = name.slice(0, -".json".length);
+        if (!SHARE_ID.test(id)) continue;
+        let parsed: ShareRecord | string;
+        try {
+          parsed = parseRecord(id, text ?? await required(this.store, "shares/" + name));
+        } catch (err) {
+          parsed = `cannot read: ${(err as Error).message}`;
+        }
+        if (typeof parsed === "string") {
+          // Kept in the index: the id exists, its content is unknown. It counts
+          // against the total and reads as an error, never as "no such link".
+          this.index.set(id, { authorSub: null, createdAt: null, broken: parsed });
+          log(JSON.stringify({ level: "error", msg: "shared layout unreadable", id, error: parsed }));
+          continue;
+        }
+        this.index.set(id, { authorSub: parsed.authorSub, createdAt: parsed.createdAt });
+        this.noteCreated(parsed.authorSub, Date.parse(parsed.createdAt));
+      }
     } catch (err) {
       this.unavailable = `cannot list shares: ${(err as Error).message}`;
       log(JSON.stringify({ level: "error", msg: "share store unavailable", error: this.unavailable }));
-      return 0;
-    }
-    for (const name of names) {
-      if (!name.endsWith(".json")) continue; // temp files of an interrupted write
-      const id = name.slice(0, -".json".length);
-      if (!SHARE_ID.test(id)) continue;
-      let parsed: ShareRecord | string;
-      try {
-        parsed = parseRecord(id, await required(this.store, "shares/" + name));
-      } catch (err) {
-        parsed = `cannot read: ${(err as Error).message}`;
-      }
-      if (typeof parsed === "string") {
-        // Kept in the index: the id exists, its content is unknown. It counts
-        // against the total and reads as an error, never as "no such link".
-        this.index.set(id, { authorSub: null, createdAt: null, broken: parsed });
-        log(JSON.stringify({ level: "error", msg: "shared layout unreadable", id, error: parsed }));
-        continue;
-      }
-      this.index.set(id, { authorSub: parsed.authorSub, createdAt: parsed.createdAt });
-      this.noteCreated(parsed.authorSub, Date.parse(parsed.createdAt));
+      return null;
     }
     // Second pass, so a marker next to a share that is still there (a delete
     // that wrote the marker but failed to remove the file) is not counted twice.
     const since = this.now() - DAY_MS;
-    for (const name of names) {
-      if (!name.endsWith(".deleted")) continue;
+    for (const { name, text } of markers) {
       const id = name.slice(0, -".deleted".length);
       if (!SHARE_ID.test(id) || this.index.has(id)) continue;
       let m: { authorSub?: unknown; createdAt?: unknown };
       try {
-        m = JSON.parse(await required(this.store, "shares/" + name)) as typeof m;
+        m = JSON.parse(text ?? await required(this.store, "shares/" + name)) as typeof m;
         if (!m || typeof m.authorSub !== "string" || typeof m.createdAt !== "string" || Number.isNaN(Date.parse(m.createdAt))) throw new Error("malformed");
       } catch (err) {
         this.budgetUnknown = `deletion marker ${name} is unreadable: ${(err as Error).message}`;
@@ -301,6 +301,15 @@ export class ShareStore {
     // A broken entry has no known author, so nobody can prove ownership.
     if (entry.broken || entry.authorSub === null) return { kind: "error", message: `shared layout ${id} is unreadable; its author cannot be verified` };
     if (entry.authorSub !== authorSub) return { kind: "forbidden" };
+    // Only an authorized request can join an already pending deletion.
+    const pending = this.retiring.get(id);
+    if (pending) return pending;
+    const result = this.retire(id, entry).finally(() => this.retiring.delete(id));
+    this.retiring.set(id, result);
+    return result;
+  }
+
+  private async retire(id: string, entry: IndexEntry): Promise<ShareDelete> {
     if (this.store) {
       try {
         await this.store.retire(id, JSON.stringify({ authorSub: entry.authorSub, createdAt: entry.createdAt }));

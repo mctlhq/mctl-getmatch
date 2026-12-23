@@ -1,13 +1,14 @@
 // Offline only. Read the original mount without instantiating ShareStore:
 // normal startup garbage-collects old quota markers.
-import { mkdir, readdir, readFile, writeFile, rename, mkdtemp, lstat } from "node:fs/promises";
+import { mkdir, readdir, writeFile, rename, mkdtemp, lstat } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseRecord, SHARE_ID } from "../a2ui/share-store.ts";
 import { parseLayout } from "../a2ui/shared-file.ts";
 import { EventsHub } from "../events/hub.ts";
 import { parseToken } from "../feed/worker-token.ts";
-import { PgState, stateKey } from "./postgres.ts";
+import { readText } from "./storage.ts";
+import { StateOpenError, PgState, stateKey } from "./postgres.ts";
 
 export function validate(records: Map<string, string>): void {
   for (const [name, text] of records) {
@@ -39,15 +40,18 @@ export async function inventory(dir: string): Promise<Map<string, string>> {
   if (!(await lstat(dir)).isDirectory()) throw new Error("expected a directory");
   const records = new Map<string, string>();
   for (const entry of await readdir(dir, { withFileTypes: true })) {
-    if (entry.name === "lost+found" && entry.isDirectory()) continue;
+    if (entry.name === "lost+found" && entry.isDirectory()) {
+      if ((await readdir(join(dir, entry.name))).length !== 0) throw new Error("inspect recovered entries before import");
+      continue;
+    }
     if (entry.name === "shares" && entry.isDirectory()) {
       for (const share of await readdir(join(dir, "shares"), { withFileTypes: true })) {
         if (!share.isFile()) throw new Error("unexpected share entry");
-        records.set("shares/" + share.name, await readFile(join(dir, "shares", share.name), "utf8"));
+        records.set("shares/" + share.name, await readText(join(dir, "shares", share.name)));
       }
     } else {
       if (!entry.isFile()) throw new Error("unexpected entry");
-      records.set(entry.name, await readFile(join(dir, entry.name), "utf8"));
+      records.set(entry.name, await readText(join(dir, entry.name)));
     }
   }
   validate(records);
@@ -87,7 +91,8 @@ async function main() {
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  main().catch(() => {
+  main().catch((error) => {
+    if (error instanceof StateOpenError) console.error(error.message);
     console.error("State transfer failed. Check source inventory, database, writer lock and key. Do not switch storage.");
     process.exitCode = 1;
   });

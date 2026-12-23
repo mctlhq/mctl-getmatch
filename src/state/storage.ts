@@ -7,11 +7,16 @@ export interface Storage {
   read(name: string): Promise<string | null>;
   write(name: string, text: string): Promise<void>;
   remove(name: string): Promise<void>;
-  listShares(): Promise<string[]>;
+  listShares(): AsyncIterable<{ name: string; text?: string }>;
   retire(id: string, marker: string): Promise<void>;
 }
 
 export type Location = string | Storage;
+
+// Preserve a leading BOM as data and never replace malformed bytes on import.
+export async function readText(path: string): Promise<string> {
+  return new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(await readFile(path));
+}
 
 export function storage(location: Location): Storage {
   if (typeof location !== "string") return location;
@@ -19,7 +24,7 @@ export function storage(location: Location): Storage {
   return {
     async read(name) {
       try {
-        return await readFile(join(root, name), "utf8");
+        return await readText(join(root, name));
       } catch (err) {
         if ((err as NodeJS.ErrnoException).code === "ENOENT") return null;
         throw err;
@@ -40,11 +45,11 @@ export function storage(location: Location): Storage {
     async remove(name) {
       await rm(join(root, name), { force: true });
     },
-    async listShares() {
+    async *listShares() {
       try {
-        return await readdir(join(root, "shares"));
+        for (const name of await readdir(join(root, "shares"))) yield { name };
       } catch (err) {
-        if ((err as NodeJS.ErrnoException).code === "ENOENT") return [];
+        if ((err as NodeJS.ErrnoException).code === "ENOENT") return;
         throw err;
       }
     },

@@ -158,7 +158,7 @@ test("ShareStore: an unreadable store is an error, never an empty one", async ()
     await writeFile(join(dir, "shares"), "not a directory");
     const logs: string[] = [];
     const s = new ShareStore(dir);
-    assert.equal(await s.load((l) => logs.push(l)), 0);
+    assert.equal(await s.load((l) => logs.push(l)), null);
     assert.ok(s.error, "the store knows it could not read");
     assert.match(logs.join("\n"), /share store unavailable/);
     assert.equal((await s.get("AAAAAAAAAAAAAAAAAAAAAA")).kind, "error", "not absent: we could not look");

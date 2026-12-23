@@ -14,10 +14,12 @@ export function stateKey(encoded: string | undefined): Buffer {
   return Buffer.from(encoded, "hex");
 }
 
+export class StateOpenError extends Error {}
+
 export class PgState implements Storage {
   private readonly client: Client;
   private readonly key: Buffer;
-  private readonly onLost: () => void;
+  private onLost?: () => void;
   private closed = false;
   private pending: Promise<void> = Promise.resolve();
 
@@ -41,15 +43,16 @@ export class PgState implements Storage {
     return this.run(() => this.client.query<Row>(sql, values));
   }
 
-  private constructor(url: string, key: Buffer, onLost: () => void) {
+  private constructor(url: string, key: Buffer) {
     const target = new URL(url);
     if (!["postgres:", "postgresql:"].includes(target.protocol)) throw new Error("expected PostgreSQL");
+    // URLSearchParams.get uses the first occurrence, pg uses the last.
+    if (new Set(target.searchParams.keys()).size !== target.searchParams.size) throw new Error("duplicate database option");
     const host = target.searchParams.get("host") ?? target.hostname;
     if (!host.startsWith("/") && target.searchParams.get("sslmode") !== "verify-full") {
       throw new Error("require verified TLS for remote PostgreSQL");
     }
     this.key = key;
-    this.onLost = onLost;
     this.client = new Client({ connectionString: url, connectionTimeoutMillis: 5000, statement_timeout: 10000, query_timeout: 15000 });
     this.client.on("error", () => this.lost());
     this.client.on("end", () => this.lost());
@@ -58,26 +61,30 @@ export class PgState implements Storage {
   private lost(): void {
     if (this.closed) return;
     this.closed = true;
-    this.onLost();
+    this.onLost?.();
   }
 
   static async open(url: string, key: Buffer, onLost: () => void, initial?: Map<string, string>): Promise<PgState> {
     if (!url || key.length !== 32) throw new Error("invalid state configuration");
     let db: PgState;
     try {
-      db = new PgState(url, key, onLost);
+      db = new PgState(url, key);
     } catch {
       throw new Error("invalid state database configuration");
     }
     const c = db.client;
+    let stage = "connect";
     try {
       await c.connect();
+      stage = "lock";
       const lock = await c.query("SELECT pg_try_advisory_lock(21471, 1) AS held");
       if (lock.rows[0]?.held !== true) throw new Error("state in use");
+      stage = "schema";
       if (initial) {
         // No IF NOT EXISTS: an import into any existing store must fail.
         await c.query("BEGIN");
         await c.query("CREATE TABLE public.getmatch_state_v1 (id text PRIMARY KEY, sealed bytea NOT NULL)");
+        stage = "import";
         await db.write(header, header);
         for (const [name, text] of initial) {
           if (name === header) throw new Error("reserved name");
@@ -87,11 +94,18 @@ export class PgState implements Storage {
         if (restored.size !== initial.size || [...initial].some(([k, v]) => restored.get(k) !== v)) throw new Error("import mismatch");
         await c.query("COMMIT");
       }
-      if (await db.read(header) !== header) throw new Error("missing state header");
+      stage = "schema";
+      const { rows } = await db.query("SELECT id, sealed FROM public.getmatch_state_v1 WHERE id=$1", [digest(header)]);
+      if (!rows[0]) throw new Error("missing state header");
+      stage = "key or integrity";
+      if (db.decode(rows[0]).text !== header) throw new Error("invalid header");
+      stage = "connect";
+      if (db.closed) throw new Error("session ended");
+      db.onLost = onLost;
       return db;
     } catch {
       await db.close();
-      throw new Error("cannot open state (connection, lock, schema, import or key)");
+      throw new StateOpenError("cannot open state: " + stage);
     }
   }
 
@@ -167,12 +181,10 @@ export class PgState implements Storage {
     return records;
   }
 
-  async listShares(): Promise<string[]> {
-    const names: string[] = [];
+  async *listShares() {
     for await (const doc of this.documents()) {
-      if (doc.name.startsWith("shares/")) names.push(doc.name.slice(7));
+      if (doc.name.startsWith("shares/")) yield { name: doc.name.slice(7), text: doc.text };
     }
-    return names;
   }
 }
 
