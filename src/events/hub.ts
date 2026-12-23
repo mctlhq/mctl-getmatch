@@ -335,11 +335,16 @@ export class EventsHub {
     if (!this.file) return Promise.resolve();
     const file = this.file;
     const state: StateFile = { subscriptions: [...this.subs.values()], seen: this.seen ? [...this.seen] : null };
+    const text = JSON.stringify(state);
     const run = async () => {
       try {
-        await file.write("event-subscriptions.json", JSON.stringify(state));
-      } catch (err) {
-        log("warn", "events state not saved", { error: (err as Error).message });
+        if (this.stateUnreadable) return;
+        await file.write("event-subscriptions.json", text);
+      } catch {
+        // Memory can no longer be assumed to match disk. Freeze requests,
+        // snapshots and pending deliveries until a restart reloads the file.
+        this.stateUnreadable = true;
+        log("warn", "events state not saved; events disabled", {});
       }
     };
     this.saving = this.saving.then(run, run);
@@ -363,8 +368,12 @@ export class EventsHub {
     return { url, secret: d.secret as string, key };
   }
 
-  private checkName(params: Record<string, unknown>): void {
+  private requireState(): void {
     if (this.stateUnreadable) throw new EventsError(-32000, "event state unavailable");
+  }
+
+  private checkName(params: Record<string, unknown>): void {
+    this.requireState();
     if (params.name !== EVENT_NAME) throw new EventsError(-32602, `unknown event ${String(params.name)}`, { events: [EVENT_NAME] });
   }
 
@@ -396,6 +405,7 @@ export class EventsHub {
         throw new EventsError(dialect === "sep" ? CALLBACK_ERROR_SEP : CALLBACK_ERROR_OPENAI, "callback verification failed", { reason: failure });
       }
     }
+    this.requireState();
     if (!existing || existing.secret !== secret) this.trustHost(url.host);
     // Checked again: other subscribes may have completed while this one was verifying.
     if (!this.subs.has(id)) this.checkCaps(url);
@@ -413,6 +423,7 @@ export class EventsHub {
       delivered: existing?.delivered ?? 0,
     });
     await this.persist();
+    this.requireState();
     log("info", existing ? "events: subscription refreshed" : "events: subscribed", { id, host: url.host, filters: Object.keys(args) });
     // No replay: a subscription hears about roles posted after it starts.
     return { resultType: "complete", id, refreshBefore: new Date(refreshBefore).toISOString(), cursor: null, truncated: false };
@@ -481,7 +492,11 @@ export class EventsHub {
     const id = EventsHub.idFor(args, url.href);
     if (this.subs.delete(id)) {
       await this.persist();
+      this.requireState();
       log("info", "events: unsubscribed", { id, host: url.host });
+    } else {
+      await this.saving;
+      this.requireState();
     }
     return { resultType: "complete" };
   }
@@ -533,6 +548,7 @@ export class EventsHub {
   }
 
   private async deliver(job: Job): Promise<void> {
+    if (this.stateUnreadable) return;
     const sub = this.subs.get(job.sub);
     if (!sub || sub.refreshBefore <= this.now()) return;
     if (job.attempt === 0 && !this.allowDelivery(sub.id)) {
@@ -555,7 +571,7 @@ export class EventsHub {
       log("info", "events: delivered", { id: sub.id, eventId: job.eventId, attempt: job.attempt });
       return;
     }
-    if (status === 410) {
+    if (status === 410 && this.subs.get(sub.id) === sub && !this.stateUnreadable) {
       // The receiver says the subscription is gone: stop for good.
       this.subs.delete(sub.id);
       void this.persist();

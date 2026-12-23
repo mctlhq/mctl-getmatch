@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createHmac } from "node:crypto";
-import { mkdtemp, readFile, stat, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, rename, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createServer } from "node:http";
@@ -336,4 +336,18 @@ test("invalid file state cannot reset subscriptions or the seen baseline", async
   hub.onSnapshot(snap([vac(1)]));
   await hub.flush();
   assert.equal(await readFile(path, "utf8"), "{}");
+});
+
+test("an unavailable volume cannot acknowledge subscription changes", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "gm-ev-"));
+  const options = { stateDir: dir, publicUrl: "https://gm.example", send: receiver().send, now: () => NOW };
+  await new EventsHub(options).subscribe(sub());
+  const hub = new EventsHub(options);
+  await hub.load();
+  await rename(dir, dir + "-offline");
+  const results = await Promise.allSettled([hub.unsubscribe(sub()), hub.unsubscribe(sub())]);
+  assert.deepEqual(results.map(r => r.status), ["rejected", "rejected"]);
+  assert.equal(hub.status().stateUnreadable, true);
+  await assert.rejects(hub.subscribe(sub()), /unavailable/);
+  await assert.rejects(stat(dir), { code: "ENOENT" });
 });

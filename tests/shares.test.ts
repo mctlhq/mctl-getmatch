@@ -465,3 +465,16 @@ test("removing an indexed share requires its backing file", async () => {
   await rename(join(dir, "offline"), join(dir, "shares"));
   assert.equal((await store.get(r.share.id)).kind, "ok");
 });
+
+test("a live share does not hide a corrupt deletion marker", async () => {
+  const dir = await tempDir();
+  const a = new ShareStore(dir);
+  await a.load(quiet);
+  const r = await a.create("alice", arranged());
+  assert.equal(r.kind, "ok");
+  await writeFile(join(dir, "shares", r.share.id + ".deleted"), "{}");
+  const b = new ShareStore(dir);
+  assert.equal(await b.load(quiet), null);
+  assert.equal((await b.create("alice", arranged())).kind, "error");
+  assert.equal((await b.get(r.share.id)).kind, "ok");
+});

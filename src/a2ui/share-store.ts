@@ -183,11 +183,16 @@ export class ShareStore {
     const since = this.now() - DAY_MS;
     for (const { name, text } of markers) {
       const id = name.slice(0, -".deleted".length);
-      if (!SHARE_ID.test(id) || this.index.has(id)) continue;
+      if (!SHARE_ID.test(id)) continue;
       let m: { authorSub?: unknown; createdAt?: unknown };
       try {
         m = JSON.parse(text ?? await required(this.store, "shares/" + name)) as typeof m;
-        if (!m || typeof m.authorSub !== "string" || typeof m.createdAt !== "string" || Number.isNaN(Date.parse(m.createdAt))) throw new Error("malformed");
+        if (!m || typeof m.authorSub !== "string" || !m.authorSub || typeof m.createdAt !== "string" || Number.isNaN(Date.parse(m.createdAt))) throw new Error("malformed");
+        const live = this.index.get(id);
+        if (live) {
+          if (live.authorSub !== m.authorSub || live.createdAt !== m.createdAt) throw new Error("conflicting marker");
+          continue;
+        }
       } catch (err) {
         this.budgetUnknown = `deletion marker ${name} is unreadable: ${(err as Error).message}`;
         log(JSON.stringify({ level: "error", msg: "share budgets unknown, new shares refused", error: this.budgetUnknown }));
@@ -220,7 +225,7 @@ export class ShareStore {
 
   /** Snapshots a surface for an author. The surface is validated and size-capped. */
   async create(authorSub: string, surface: Surface): Promise<ShareCreate> {
-    const err = this.error ?? this.budgetUnknown;
+    const err = this.error ?? this.budgetUnknown ?? (this.loadFailed ? "incomplete share inventory" : null);
     if (err) return { kind: "error", message: err };
     const problems = validateSurface(surface);
     if (problems.length) return { kind: "invalid", problems };
