@@ -251,3 +251,52 @@ test("transient false absence cannot reset a file or a directory listing", async
     syncBuiltinESMExports();
   }
 });
+
+test("a directory restored after a false empty listing cannot establish absence", async (t) => {
+  const { default: fs } = await import("node:fs/promises");
+  const { syncBuiltinESMExports } = await import("node:module");
+  const { storage } = await import("../src/state/storage.ts");
+  for (const target of ["event-subscriptions.json", "shares"]) {
+    const dir = await mkdtemp(join(tmpdir(), "gm-swap-"));
+    const state = storage(dir);
+    await state.write("event-subscriptions.json", "{}");
+    await state.write("shares/example", "{}");
+    const stat = fs.lstat.bind(fs);
+    const list = fs.readdir.bind(fs);
+    let swapped = false;
+    const missing = t.mock.method(fs, "lstat", async (path, opts) => {
+      if (!swapped && path === join(dir, target)) {
+        await rename(dir, dir + "-offline");
+        await mkdir(dir);
+        swapped = true;
+      }
+      return stat(path, opts);
+    });
+    const empty = t.mock.method(fs, "readdir", async (path, opts) => {
+      const names = await list(path, opts);
+      if (swapped && path === dir) {
+        await rename(dir, dir + "-empty");
+        await rename(dir + "-offline", dir);
+        swapped = false;
+      }
+      return names;
+    });
+    syncBuiltinESMExports();
+    try {
+      await assert.rejects(target === "shares" ? Array.fromAsync(state.listShares()) : state.read(target));
+    } finally {
+      missing.mock.restore();
+      empty.mock.restore();
+      syncBuiltinESMExports();
+    }
+  }
+});
+
+test("concurrent writers initialize one shares directory", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "gm-create-"));
+  const store = new ShareStore(dir);
+  await store.load();
+  const results = await Promise.all(Array.from({ length: 8 }, (_, i) => store.create(String(i), defaultSurface("main"))));
+  assert.ok(results.every(r => r.kind === "ok"));
+  assert.equal(await new ShareStore(dir).load(), 8);
+});

@@ -534,3 +534,16 @@ test("an interrupted delete accepts the same marker in another JSON format", asy
   assert.equal(await b.load(quiet), 1);
   assert.equal((await b.delete(r.share.id, "alice")).kind, "ok");
 });
+
+test("reserved capacity stays private until publication succeeds", async () => {
+  const dir = await tempDir();
+  const store = new ShareStore(dir);
+  await store.load();
+  const pending = store.create("alice", arranged());
+  const during = store.listBy("alice");
+  const result = await pending;
+  assert.deepEqual(during, []);
+  assert.equal(result.kind, "ok");
+  assert.equal((await store.get(result.share.id)).kind, "ok");
+  assert.equal(store.loadFailed, false);
+});

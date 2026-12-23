@@ -46,17 +46,23 @@ export function storage(location: Location, initial?: { dev: bigint; ino: bigint
   const root = location;
   const directories = new Map<string, string>();
   if (initial) directories.set(root, initial.dev + ":" + initial.ino);
-  async function verifyMissing(path: string) {
+  async function version(path: string) {
+    const s = await lstat(path, { bigint: true });
+    return [s.dev, s.ino, s.ctimeNs, s.mtimeNs].join(":");
+  }
+  async function verifyMissing(path: string, before: string) {
     if ((await readdir(dirname(path))).includes(basename(path))) throw new Error("inconsistent state inventory");
     await verifyParent(path);
+    if (before !== await version(dirname(path))) throw new Error("parent changed during lookup");
   }
   async function directory(path: string, allowMissing = false): Promise<boolean> {
+    const before = allowMissing ? await version(dirname(path)) : "";
     let info;
     try {
       info = await lstat(path, { bigint: true });
     } catch (err) {
       if (allowMissing && !directories.has(path) && (err as NodeJS.ErrnoException).code === "ENOENT") {
-        await verifyMissing(path);
+        await verifyMissing(path, before);
         return false;
       }
       throw err;
@@ -75,12 +81,13 @@ export function storage(location: Location, initial?: { dev: bigint; ino: bigint
   // Only an absent directory entry means empty. A missing mount, dangling
   // link or an entry disappearing after inspection is a failed observation.
   async function exists(path: string): Promise<boolean> {
+    const before = await version(dirname(path));
     let entry;
     try {
       entry = await lstat(path);
     } catch (err) {
       if ((err as NodeJS.ErrnoException).code !== "ENOENT") throw err;
-      await verifyMissing(path);
+      await verifyMissing(path, before);
       return false;
     }
     if (!entry.isFile()) throw new Error("unexpected state entry");
@@ -101,15 +108,15 @@ export function storage(location: Location, initial?: { dev: bigint; ino: bigint
       const path = join(root, name);
       await directory(root);
       const parent = dirname(path);
-      if (parent !== root && !await directory(parent, true)) {
+      if (parent !== root && !directories.has(parent)) {
         try {
           await mkdir(parent, { mode: 0o700 });
-          await syncDirectory(root);
         } catch (err) {
           if ((err as NodeJS.ErrnoException).code !== "EEXIST") throw err;
         }
-        await directory(parent);
+        await syncDirectory(root);
       }
+      await verifyParent(path);
       const tmp = path + "." + randomBytes(6).toString("hex") + ".tmp";
       try {
         await writeFile(tmp, text, { mode: 0o600, flag: "wx", flush: true });
@@ -126,10 +133,8 @@ export function storage(location: Location, initial?: { dev: bigint; ino: bigint
       await directory(root);
       const path = join(root, name);
       if (dirname(path) !== root) await directory(dirname(path));
-      if (await exists(path)) {
-        await unlink(path);
-        await syncDirectory(dirname(path));
-      }
+      if (await exists(path)) await unlink(path);
+      await syncDirectory(dirname(path));
       await verifyParent(path);
     },
     async *listShares() {

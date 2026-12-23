@@ -114,6 +114,7 @@ export class ShareStore {
   private budgetUnknown: string | null = null;
   /** A persistent store knows nothing until load() has listed the directory. */
   private loaded: boolean;
+  private publishing = 0;
 
   constructor(stateDir: Location | null, opts: ShareStoreOptions = {}) {
     this.store = stateDir ? storage(stateDir) : null;
@@ -242,22 +243,26 @@ export class ShareStore {
     const bytes = Buffer.byteLength(text, "utf8");
     if (bytes > this.maxBytes) return { kind: "too-large", bytes };
     if (this.recentBy(authorSub) >= this.perUserDay) return { kind: "user-limit" };
-    if (this.index.size >= this.maxTotal) return { kind: "full" };
+    if (this.index.size + this.publishing >= this.maxTotal) return { kind: "full" };
     // Reserve the slot before the first await so overlapping requests cannot
     // both pass the caps. An uncertain write requires reloading the index.
     const at = this.now();
-    this.index.set(id, { authorSub, createdAt: share.createdAt });
     this.noteCreated(authorSub, at);
     if (!this.store) {
+      this.index.set(id, { authorSub, createdAt: share.createdAt });
       this.memory.set(id, structuredClone(share));
       return { kind: "ok", share: structuredClone(share) };
     }
+    this.publishing++;
     try {
       await this.store.write(this.file(id), text);
+      this.index.set(id, { authorSub, createdAt: share.createdAt });
     } catch (e) {
       this.unavailable = "share write outcome unknown; reload required";
       console.error(JSON.stringify({ level: "error", msg: this.unavailable }));
       return { kind: "error", message: this.unavailable };
+    } finally {
+      this.publishing--;
     }
     return { kind: "ok", share: structuredClone(share) };
   }
