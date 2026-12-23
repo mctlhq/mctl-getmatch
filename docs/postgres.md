@@ -16,7 +16,9 @@ Partial share inventories have no healthy startup count. Alert on
 links until the volume is checked and the process restarted. Only one
 writer may access the state tree. Use a stable read-only snapshot for
 transfer, with no concurrent restores, mount changes or path rewrites.
-Require file and directory sync support. Do not use a staging directory
+The Linux runtime requires procfs for directory-relative I/O. Non-Linux
+development requires a stable private directory without concurrent path
+changes. Require file and directory sync support. Do not use a staging directory
 after a failed export, even if a ready subdirectory is present.
 
 ## State and access

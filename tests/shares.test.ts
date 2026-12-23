@@ -576,3 +576,13 @@ test("a read queued behind a successful delete sees absence", async () => {
   assert.equal(read.kind, "absent");
   assert.equal(store.loadFailed, false);
 });
+
+test("a failed quota marker prune leaves inventory degraded", async () => {
+  const { storage } = await import("../src/state/storage.ts");
+  const files = storage(await tempDir());
+  await files.write("shares/AAAAAAAAAAAAAAAAAAAAAA.deleted", JSON.stringify({ authorSub: "alice", createdAt: new Date(0).toISOString() }));
+  const store = new ShareStore({ ...files, async remove() { throw new Error("offline"); } });
+  assert.equal(await store.load(quiet), null);
+  assert.equal(store.loadFailed, true);
+  assert.equal((await store.create("alice", arranged())).kind, "error");
+});

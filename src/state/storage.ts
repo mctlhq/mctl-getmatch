@@ -98,13 +98,31 @@ export function storage(location: Location, initial?: { dev: bigint; ino: bigint
     if (!entry.isFile()) throw new Error("unexpected state entry");
     return true;
   }
-  async function removeChecked(path: string) {
-    const file = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+  // Linux containers have procfs. Resolve the basename under a held
+  // directory descriptor, even when an ancestor is renamed mid-operation.
+  // On development hosts without procfs require an exclusive, stable tree.
+  async function pinned<T>(path: string, operation: (target: string) => Promise<T>): Promise<T> {
+    await verifyParent(path);
+    const parent = dirname(path);
+    const handle = await open(parent, constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW);
+    try {
+      const s = await handle.stat({ bigint: true });
+      if (directories.get(parent) !== s.dev + ":" + s.ino) throw new Error("unexpected directory");
+      const target = process.platform === "linux" ? join("/proc/self/fd", String(handle.fd), basename(path)) : path;
+      const result = await operation(target);
+      await verifyParent(path);
+      return result;
+    } finally {
+      await handle.close();
+    }
+  }
+  async function removeChecked(path: string, target: string) {
+    const file = await open(target, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
     try {
       const before = await file.stat({ bigint: true });
       if (!before.isFile() || before.nlink !== 1n) throw new Error("unexpected file identity");
       await verifyParent(path);
-      await unlink(path);
+      await unlink(target);
       if ((await file.stat({ bigint: true })).nlink !== 0n) throw new Error("removal outcome unknown");
     } finally {
       await file.close();
@@ -118,8 +136,13 @@ export function storage(location: Location, initial?: { dev: bigint; ino: bigint
       await verifyParent(path);
       const before = await version(dirname(path));
       if (!await exists(path)) return null;
-      const text = await readText(path);
-      await verifyParent(path);
+      const record = await version(path);
+      const text = await pinned(path, async target => {
+        if (await version(target) !== record) throw new Error("record changed before read");
+        const result = await readText(target);
+        if (await version(target) !== record) throw new Error("record changed during read");
+        return result;
+      });
       if (before !== await version(dirname(path))) throw new Error("state changed during read");
       return text;
     },
@@ -136,23 +159,24 @@ export function storage(location: Location, initial?: { dev: bigint; ino: bigint
         await syncDirectory(root);
       }
       await verifyParent(path);
-      const tmp = path + "." + randomBytes(6).toString("hex") + ".tmp";
-      try {
-        await writeFile(tmp, text, { mode: 0o600, flag: "wx", flush: true });
-        await verifyParent(path);
-        await rename(tmp, path);
-        await syncDirectory(parent);
-        await verifyParent(path);
-      } catch (err) {
-        if ((err as NodeJS.ErrnoException).code !== "EEXIST") await rm(tmp, { force: true }).catch(() => undefined);
-        throw err;
-      }
+      await pinned(path, async target => {
+        const tmp = target + "." + randomBytes(6).toString("hex") + ".tmp";
+        try {
+          await writeFile(tmp, text, { mode: 0o600, flag: "wx", flush: true });
+          await verifyParent(path);
+          await rename(tmp, target);
+          await syncDirectory(parent);
+        } catch (err) {
+          if ((err as NodeJS.ErrnoException).code !== "EEXIST") await rm(tmp, { force: true }).catch(() => undefined);
+          throw err;
+        }
+      });
     },
     async remove(name) {
       await directory(root);
       const path = join(root, name);
       if (dirname(path) !== root) await directory(dirname(path));
-      if (await exists(path)) await removeChecked(path);
+      if (await exists(path)) await pinned(path, target => removeChecked(path, target));
       await syncDirectory(dirname(path));
       await verifyParent(path);
       if (await exists(path)) throw new Error("removal not confirmed");
@@ -189,7 +213,7 @@ export function storage(location: Location, initial?: { dev: bigint; ino: bigint
         if (a.authorSub !== b.authorSub || a.createdAt !== b.createdAt) throw new Error("conflicting deletion marker");
       }
       await verifyParent(path);
-      await removeChecked(path);
+      await pinned(path, target => removeChecked(path, target));
       await syncDirectory(dirname(path));
       await verifyParent(path);
       if (await exists(path)) throw new Error("removal not confirmed");

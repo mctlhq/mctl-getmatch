@@ -203,7 +203,15 @@ export class ShareStore {
       }
       const at = Date.parse(m.createdAt);
       if (at > since) this.noteCreated(m.authorSub, at);
-      else await this.store.remove("shares/" + name).catch(() => undefined);
+      else {
+        try {
+          await this.store.remove("shares/" + name);
+        } catch {
+          this.unavailable = "cannot retire expired marker; verify storage before reloading";
+          log(JSON.stringify({ level: "error", msg: this.unavailable }));
+          return null;
+        }
+      }
     }
     return this.loadFailed ? null : this.index.size;
   }

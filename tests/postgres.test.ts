@@ -328,12 +328,12 @@ test("a transient replacement cannot supply a read or acknowledge a clear", asyn
     let switched = false;
     const hooks = [
       t.mock.method(fs, "open", async (path, flags) => {
-        if (operation === "read" && path === join(dir, name)) { await swap(); switched = true; }
+        if (operation === "read" && String(path).endsWith("/" + name)) { await swap(); switched = true; }
         return open(path, flags);
       }),
       t.mock.method(fs, "lstat", async (path, opts) => {
         const info = await stat(path, opts);
-        if (switched && path === join(dir, name)) { await restore(); switched = false; }
+        if (switched && String(path).endsWith("/" + name)) { await restore(); switched = false; }
         return info;
       }),
       t.mock.method(fs, "unlink", async path => {
@@ -344,7 +344,13 @@ test("a transient replacement cannot supply a read or acknowledge a clear", asyn
     ];
     syncBuiltinESMExports();
     try {
-      await assert.rejects(state[operation](name));
+      if (process.platform === "linux" && operation === "remove") {
+        await state.remove(name);
+        assert.equal(await readFile(join(dir + "-other", name), "utf8"), "other");
+        assert.equal(await state.read(name), null);
+      } else {
+        await assert.rejects(state[operation](name));
+      }
     } finally {
       for (const hook of hooks) hook.mock.restore();
       syncBuiltinESMExports();
