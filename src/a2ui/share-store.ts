@@ -27,8 +27,7 @@
 // read leaves the budget unknown, so new shares are refused (reads still work).
 
 import { randomBytes } from "node:crypto";
-import { mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { required, storage, type Location, type Storage } from "../state/storage.ts";
 import { validateSurface, type Surface } from "./catalog.ts";
 
 export const SHARE_ID = /^[A-Za-z0-9_-]{22}$/;
@@ -78,7 +77,7 @@ export function newShareId(): string {
   return randomBytes(16).toString("base64url");
 }
 
-function parseRecord(id: string, text: string): ShareRecord | string {
+export function parseRecord(id: string, text: string): ShareRecord | string {
   let v: unknown;
   try {
     v = JSON.parse(text);
@@ -96,8 +95,8 @@ function parseRecord(id: string, text: string): ShareRecord | string {
 }
 
 export class ShareStore {
-  /** Directory holding one file per share; null keeps shares in memory only. */
-  private readonly dir: string | null;
+  /** Backing store for share documents and quota markers; null keeps shares in memory only. */
+  private readonly store: Storage | null;
   private readonly maxBytes: number;
   private readonly maxTotal: number;
   private readonly perUserDay: number;
@@ -112,20 +111,24 @@ export class ShareStore {
   private unavailable: string | null = null;
   /** Set when a deletion marker could not be read: the daily budgets are unknown. */
   private budgetUnknown: string | null = null;
-  /** A disk-backed store knows nothing until load() has listed the directory. */
+  /** A persistent store knows nothing until load() has listed the directory. */
   private loaded: boolean;
 
-  constructor(stateDir: string | null, opts: ShareStoreOptions = {}) {
-    this.dir = stateDir ? join(stateDir, "shares") : null;
+  constructor(stateDir: Location | null, opts: ShareStoreOptions = {}) {
+    this.store = stateDir ? storage(stateDir) : null;
     this.maxBytes = opts.maxBytes ?? MAX_SHARE_BYTES;
     this.maxTotal = opts.maxTotal ?? MAX_SHARES;
     this.perUserDay = opts.perUserDay ?? MAX_SHARES_PER_USER_DAY;
     this.now = opts.now ?? Date.now;
-    this.loaded = this.dir === null;
+    this.loaded = this.store === null;
+  }
+
+  get loadFailed(): boolean {
+    return !!(this.error || this.budgetUnknown || [...this.index.values()].some(e => e.broken));
   }
 
   get persistent(): boolean {
-    return this.dir !== null;
+    return this.store !== null;
   }
 
   /** Why the store cannot answer, or null when it can. */
@@ -135,7 +138,7 @@ export class ShareStore {
   }
 
   /**
-   * Startup: build the index from disk. Returns the number of shares found.
+   * Startup: build the index from persistent storage. Returns the number of shares found.
    * Never throws: a directory that cannot be listed marks the store
    * unavailable, and an unreadable file becomes a broken entry.
    */
@@ -145,13 +148,12 @@ export class ShareStore {
     this.unavailable = null;
     this.budgetUnknown = null;
     this.loaded = true;
-    if (!this.dir) return 0;
+    if (!this.store) return 0;
     let names: string[];
     try {
-      names = await readdir(this.dir);
+      names = await this.store.listShares();
     } catch (err) {
-      if ((err as NodeJS.ErrnoException).code === "ENOENT") return 0;
-      this.unavailable = `cannot list ${this.dir}: ${(err as Error).message}`;
+      this.unavailable = `cannot list shares: ${(err as Error).message}`;
       log(JSON.stringify({ level: "error", msg: "share store unavailable", error: this.unavailable }));
       return 0;
     }
@@ -161,7 +163,7 @@ export class ShareStore {
       if (!SHARE_ID.test(id)) continue;
       let parsed: ShareRecord | string;
       try {
-        parsed = parseRecord(id, await readFile(join(this.dir, name), "utf8"));
+        parsed = parseRecord(id, await required(this.store, "shares/" + name));
       } catch (err) {
         parsed = `cannot read: ${(err as Error).message}`;
       }
@@ -184,7 +186,7 @@ export class ShareStore {
       if (!SHARE_ID.test(id) || this.index.has(id)) continue;
       let m: { authorSub?: unknown; createdAt?: unknown };
       try {
-        m = JSON.parse(await readFile(join(this.dir, name), "utf8")) as typeof m;
+        m = JSON.parse(await required(this.store, "shares/" + name)) as typeof m;
         if (!m || typeof m.authorSub !== "string" || typeof m.createdAt !== "string" || Number.isNaN(Date.parse(m.createdAt))) throw new Error("malformed");
       } catch (err) {
         this.budgetUnknown = `deletion marker ${name} is unreadable: ${(err as Error).message}`;
@@ -193,13 +195,13 @@ export class ShareStore {
       }
       const at = Date.parse(m.createdAt);
       if (at > since) this.noteCreated(m.authorSub, at);
-      else await rm(join(this.dir, name), { force: true }).catch(() => undefined);
+      else await this.store.remove("shares/" + name).catch(() => undefined);
     }
     return this.index.size;
   }
 
   private file(id: string): string {
-    return join(this.dir!, `${id}.json`);
+    return "shares/" + id + ".json";
   }
 
   private noteCreated(sub: string, at: number): void {
@@ -239,17 +241,13 @@ export class ShareStore {
     const at = this.now();
     this.index.set(id, { authorSub, createdAt: share.createdAt });
     this.noteCreated(authorSub, at);
-    if (!this.dir) {
+    if (!this.store) {
       this.memory.set(id, structuredClone(share));
       return { kind: "ok", share: structuredClone(share) };
     }
-    const tmp = `${this.file(id)}.${randomBytes(6).toString("hex")}.tmp`;
     try {
-      await mkdir(this.dir, { recursive: true });
-      await writeFile(tmp, text, { mode: 0o600 });
-      await rename(tmp, this.file(id));
+      await this.store.write(this.file(id), text);
     } catch (e) {
-      await rm(tmp, { force: true }).catch(() => undefined);
       this.index.delete(id);
       const list = this.created.get(authorSub);
       const i = list?.lastIndexOf(at) ?? -1;
@@ -267,14 +265,14 @@ export class ShareStore {
     const entry = this.index.get(id);
     if (!entry) return { kind: "absent" };
     if (entry.broken) return { kind: "error", message: `shared layout ${id} is unreadable: ${entry.broken}` };
-    if (!this.dir) {
+    if (!this.store) {
       const rec = this.memory.get(id);
       if (!rec) return { kind: "error", message: `shared layout ${id} is indexed but missing from memory` };
       return { kind: "ok", share: structuredClone(rec) };
     }
     let text: string;
     try {
-      text = await readFile(this.file(id), "utf8");
+      text = await required(this.store, this.file(id));
     } catch (e) {
       // The index says it exists, so even ENOENT here is "could not observe".
       return { kind: "error", message: `cannot read shared layout ${id}: ${(e as Error).message}` };
@@ -303,23 +301,11 @@ export class ShareStore {
     // A broken entry has no known author, so nobody can prove ownership.
     if (entry.broken || entry.authorSub === null) return { kind: "error", message: `shared layout ${id} is unreadable; its author cannot be verified` };
     if (entry.authorSub !== authorSub) return { kind: "forbidden" };
-    if (this.dir) {
-      // The marker first: if it cannot be written, the share stays and the
-      // delete reports an error, rather than refunding the budget on restart.
-      const marker = join(this.dir, `${id}.deleted`);
-      const tmp = `${marker}.${randomBytes(6).toString("hex")}.tmp`;
+    if (this.store) {
       try {
-        await writeFile(tmp, JSON.stringify({ authorSub: entry.authorSub, createdAt: entry.createdAt }), { mode: 0o600 });
-        await rename(tmp, marker);
+        await this.store.retire(id, JSON.stringify({ authorSub: entry.authorSub, createdAt: entry.createdAt }));
       } catch (e) {
-        await rm(tmp, { force: true }).catch(() => undefined);
         return { kind: "error", message: `not removed: ${(e as Error).message}` };
-      }
-      try {
-        await rm(this.file(id));
-      } catch (e) {
-        // ENOENT: the file is already gone, which is the state we wanted.
-        if ((e as NodeJS.ErrnoException).code !== "ENOENT") return { kind: "error", message: `not removed: ${(e as Error).message}` };
       }
     }
     this.index.delete(id);

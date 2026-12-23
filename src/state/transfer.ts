@@ -1,0 +1,94 @@
+// Offline only. Read the original mount without instantiating ShareStore:
+// normal startup garbage-collects old quota markers.
+import { mkdir, readdir, readFile, writeFile, rename, mkdtemp, lstat } from "node:fs/promises";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { parseRecord, SHARE_ID } from "../a2ui/share-store.ts";
+import { parseLayout } from "../a2ui/shared-file.ts";
+import { EventsHub } from "../events/hub.ts";
+import { parseToken } from "../feed/worker-token.ts";
+import { PgState, stateKey } from "./postgres.ts";
+
+export function validate(records: Map<string, string>): void {
+  for (const [name, text] of records) {
+    if (name === "tg-worker-token") {
+      if (!parseToken(text)) throw new Error("invalid worker token");
+    } else if (name === "shared-layout.json") {
+      const layout = parseLayout(text);
+      if (!Number.isFinite(Date.parse(layout.publishedAt))) throw new Error("invalid publication time");
+    } else if (name === "event-subscriptions.json") {
+      EventsHub.validateState(text);
+    } else {
+      const match = /^shares\/([A-Za-z0-9_-]+)\.(json|deleted)$/.exec(name);
+      const id = match?.[1];
+      if (!id || !SHARE_ID.test(id)) throw new Error("unexpected state entry");
+      if (name.endsWith(".json")) {
+        if (typeof parseRecord(id, text) === "string") throw new Error("invalid share");
+      } else {
+        const m = JSON.parse(text);
+        if (!m || typeof m.authorSub !== "string" || !m.authorSub || typeof m.createdAt !== "string" ||
+            !Number.isFinite(Date.parse(m.createdAt)) || records.has("shares/" + id + ".json")) {
+          throw new Error("invalid or ambiguous deletion marker");
+        }
+      }
+    }
+  }
+}
+
+export async function inventory(dir: string): Promise<Map<string, string>> {
+  if (!(await lstat(dir)).isDirectory()) throw new Error("expected a directory");
+  const records = new Map<string, string>();
+  for (const entry of await readdir(dir, { withFileTypes: true })) {
+    if (entry.name === "lost+found" && entry.isDirectory()) continue;
+    if (entry.name === "shares" && entry.isDirectory()) {
+      for (const share of await readdir(join(dir, "shares"), { withFileTypes: true })) {
+        if (!share.isFile()) throw new Error("unexpected share entry");
+        records.set("shares/" + share.name, await readFile(join(dir, "shares", share.name), "utf8"));
+      }
+    } else {
+      if (!entry.isFile()) throw new Error("unexpected entry");
+      records.set(entry.name, await readFile(join(dir, entry.name), "utf8"));
+    }
+  }
+  validate(records);
+  return records;
+}
+
+export async function exportState(db: PgState, parent: string): Promise<string> {
+  const records = await db.snapshot();
+  validate(records);
+  // A new private staging directory. Only publish the ready child after verification.
+  const root = await mkdtemp(join(parent, "getmatch-"));
+  const stage = join(root, "partial");
+  await mkdir(stage, { mode: 0o700 });
+  await mkdir(join(stage, "shares"), { mode: 0o700 });
+  for (const [name, text] of records) {
+    await writeFile(join(stage, name), text, { flag: "wx", mode: 0o600 });
+  }
+  const copy = await inventory(stage);
+  if (copy.size !== records.size || [...records].some(([k, v]) => copy.get(k) !== v)) throw new Error("export mismatch");
+  const ready = join(root, "ready");
+  await rename(stage, ready);
+  return ready;
+}
+
+async function main() {
+  const [action, dir, ...extra] = process.argv.slice(2);
+  if (extra.length || !dir || (action !== "import" && action !== "export")) throw new Error("expected import or export");
+  const initial = action === "import" ? await inventory(dir) : undefined;
+  if (initial?.size === 0) throw new Error("refuse empty source");
+  const db = await PgState.open(process.env.DATABASE_URL ?? "", stateKey(process.env.STATE_KEY_HEX), () => process.exit(1), initial);
+  try {
+    if (initial) console.log("Verified imported records", initial.size);
+    else console.log("Verified export", await exportState(db, dir));
+  } finally {
+    await db.close();
+  }
+}
+
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  main().catch(() => {
+    console.error("State transfer failed. Check source inventory, database, writer lock and key. Do not switch storage.");
+    process.exitCode = 1;
+  });
+}

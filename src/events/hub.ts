@@ -15,9 +15,8 @@
 // signed challenge before anything is delivered, only public HTTPS hosts are
 // reached (src/events/webhook.ts), and subscriptions and deliveries are capped.
 
-import { createHash, randomBytes } from "node:crypto";
-import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { createHash } from "node:crypto";
+import { storage, type Location, type Storage } from "../state/storage.ts";
 import type { Filters } from "../a2ui/catalog.ts";
 import type { Vacancy } from "../feed/parse.ts";
 import type { FeedSnapshot } from "../feed/store.ts";
@@ -242,7 +241,7 @@ export interface EventsStatus {
 }
 
 export interface HubOptions {
-  stateDir: string | null;
+  stateDir: Location | null;
   publicUrl: string;
   send?: WebhookSender;
   now?: () => number;
@@ -253,7 +252,8 @@ export interface HubOptions {
 export class EventsHub {
   private subs = new Map<string, Subscription>();
   private seen: Set<number> | null = null;
-  private readonly file: string | null;
+  private readonly file: Storage | null;
+  private readonly strict: boolean;
   private readonly send: WebhookSender;
   private readonly now: () => number;
   private readonly schedule: (fn: () => void, ms: number) => void;
@@ -270,25 +270,45 @@ export class EventsHub {
   private readonly goodHosts = new Set<string>();
 
   constructor(opts: HubOptions) {
-    this.file = opts.stateDir ? join(opts.stateDir, "event-subscriptions.json") : null;
+    this.strict = !!opts.stateDir && typeof opts.stateDir !== "string";
+    this.file = opts.stateDir ? storage(opts.stateDir) : null;
     this.send = opts.send ?? safePost;
     this.now = opts.now ?? Date.now;
     this.schedule = opts.schedule ?? ((fn, ms) => void setTimeout(fn, ms).unref());
     this.publicUrl = opts.publicUrl;
   }
 
+  static validateState(text: string): void {
+    const s = JSON.parse(text) as StateFile;
+    if (!Array.isArray(s.subscriptions) || s.subscriptions.length > MAX_SUBSCRIPTIONS ||
+        !(s.seen === null || (Array.isArray(s.seen) && s.seen.every(Number.isSafeInteger)))) throw new Error("invalid event state");
+    const ids = new Set<string>();
+    for (const sub of s.subscriptions) {
+      if (sub.name !== EVENT_NAME || typeof sub.secret !== "string" || !decodeSecret(sub.secret) ||
+          typeof sub.url !== "string" || checkCallbackUrl(sub.url).href !== sub.url ||
+          !Number.isFinite(sub.refreshBefore) || !Number.isSafeInteger(sub.delivered) ||
+          typeof sub.createdAt !== "string" || !Number.isFinite(Date.parse(sub.createdAt)) ||
+          !sub.args || sub.id !== EventsHub.idFor(parseFilter(sub.args), sub.url) || ids.has(sub.id)) {
+        throw new Error("invalid subscription");
+      }
+      ids.add(sub.id);
+    }
+  }
+
   async load(): Promise<void> {
     if (!this.file) return;
     let text: string;
     try {
-      text = await readFile(this.file, "utf8");
+      const saved = await this.file.read("event-subscriptions.json");
+      if (saved === null) return;
+      text = saved;
     } catch (err) {
-      if ((err as NodeJS.ErrnoException).code === "ENOENT") return;
       this.stateUnreadable = true;
-      log("warn", "events state unreadable; starting empty", { error: (err as Error).message });
+      log("warn", "events state unreadable; starting empty", {});
       return;
     }
     try {
+      if (this.strict) EventsHub.validateState(text);
       const s = JSON.parse(text) as StateFile;
       const now = this.now();
       for (const sub of s.subscriptions ?? []) {
@@ -299,7 +319,7 @@ export class EventsHub {
       this.seen = Array.isArray(s.seen) ? new Set(s.seen) : null;
     } catch (err) {
       this.stateUnreadable = true;
-      log("warn", "events state unreadable; starting empty", { error: (err as Error).message });
+      log("warn", "events state unreadable; starting empty", {});
     }
   }
 
@@ -318,13 +338,9 @@ export class EventsHub {
     const file = this.file;
     const state: StateFile = { subscriptions: [...this.subs.values()], seen: this.seen ? [...this.seen] : null };
     const run = async () => {
-      const tmp = `${file}.${randomBytes(6).toString("hex")}.tmp`;
       try {
-        await mkdir(join(file, ".."), { recursive: true });
-        await writeFile(tmp, JSON.stringify(state), { mode: 0o600 });
-        await rename(tmp, file);
+        await file.write("event-subscriptions.json", JSON.stringify(state));
       } catch (err) {
-        await rm(tmp, { force: true }).catch(() => undefined);
         log("warn", "events state not saved", { error: (err as Error).message });
       }
     };
@@ -353,7 +369,7 @@ export class EventsHub {
     if (params.name !== EVENT_NAME) throw new EventsError(-32602, `unknown event ${String(params.name)}`, { events: [EVENT_NAME] });
   }
 
-  private idFor(args: VacancyFilter, url: string): string {
+  static idFor(args: VacancyFilter, url: string): string {
     return "sub_" + createHash("sha256").update(`anonymous|${EVENT_NAME}|${canonical(args)}|${url}`).digest("hex").slice(0, 32);
   }
 
@@ -361,7 +377,7 @@ export class EventsHub {
     this.checkName(params);
     const args = parseFilter(params.arguments);
     const { url, secret, key } = this.parseDelivery(params, true);
-    const id = this.idFor(args, url.href);
+    const id = EventsHub.idFor(args, url.href);
     this.expire();
     const existing = this.subs.get(id);
     if (!existing) this.checkCaps(url);
@@ -463,7 +479,7 @@ export class EventsHub {
     this.checkName(params);
     const args = parseFilter(params.arguments);
     const { url } = this.parseDelivery(params, false);
-    const id = this.idFor(args, url.href);
+    const id = EventsHub.idFor(args, url.href);
     if (this.subs.delete(id)) {
       await this.persist();
       log("info", "events: unsubscribed", { id, host: url.host });
@@ -556,7 +572,7 @@ export class EventsHub {
     this.counters.failed++;
   }
 
-  /** For tests. */
+  /** Finish queued state writes before closing the database. */
   async flush(): Promise<void> {
     await this.saving;
   }

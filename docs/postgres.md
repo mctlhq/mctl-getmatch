@@ -1,0 +1,75 @@
+# Moving job feed state to shared-pg
+
+This release adds an opt-in backend. Deploying the image with the current
+settings keeps the file backend. The application never provisions a database
+or imports on startup. The transfer commands are offline operations requiring
+a separate, reviewed rollout.
+
+## State and access
+
+One database per application, one direct session per process. Use
+`labs-mctl-getmatch` on `shared-pg-rw.platform-db.svc.cluster.local:5432`.
+Use sslmode=verify-full and configure the cluster CA for TCP connections. Restrict the role to this database
+in pg_hba and test that it cannot connect to a neighboring database.
+Use a migration role with CREATE on the target schema for import. Grant the
+runtime login CONNECT, schema USAGE and SELECT, INSERT, UPDATE and DELETE on
+`public.getmatch_state_v1`. It needs no DDL. Use a session connection, since
+the advisory lock must survive between transactions. Keep one replica and
+stop the old writer before starting another. A lost session or failed query
+terminates the runtime so a replacement rebuilds all in-memory indexes.
+
+The table stores encrypted documents by a digest of the logical name.
+This preserves the existing file formats, including the subscription list
+and seen IDs together, without changing delivery semantics. Each write uses
+AES-256-GCM with a fresh random nonce. The authenticated document contains
+its name and the reader checks the row ID. The header detects a wrong key
+even with no shares. Encryption does not detect a deleted row or an older
+valid snapshot. Protect write access and verify backup inventories.
+
+Inject DATABASE_URL and STATE_KEY_HEX (32 random bytes as 64 hex digits) via
+scoped secret references. Keep the key in Vault independently of the database
+and its backups. Retain access to each required key version through backup
+expiry. Changing the key requires a fenced export and fresh import. Do not
+print connection strings, subscription secrets, renewals or export contents.
+The original worker seed remains a separate secret. Personal layouts, undo,
+delivery retries and live connections retain their existing in-memory lifetime.
+
+## Rehearsal and switch
+
+1. Run `bash scripts/test-postgres.sh` as a non-root user with PostgreSQL
+   server tools installed. It uses a new Unix-socket-only cluster with synthetic
+   data. Rehearse separately with the production role grants and TLS. Verify
+   a restored copy in isolation before scheduling a switch. Never restore
+   over other databases in the shared cluster.
+2. Keep the source PVC declared and protected from pruning. Check the bound
+   PV reclaim policy. Removing the chart's persistence entry under automated
+   prune could destroy the disk. Keep a separate recoverable source copy.
+   Account for the source and destination during overlap.
+3. Stop all writers, including pollers and token renewal. Confirm termination.
+   Mount the source read-only. Check the expected volume and inventory with
+   the owner. Investigate unexpected files, duplicate markers, invalid records
+   or an empty source before continuing. Never discard unmatched files.
+4. With the migration login and key, run
+   `node dist/state/transfer.js import /data`. Creation, insertion and
+   read-back verification run in one transaction. An existing table aborts
+   the import. If the connection fails during commit, verify the destination
+   before deciding whether to retry. Compare an offline export against the
+   frozen source. Ensure the migration job has sufficient memory for both copies.
+5. Set STATE_BACKEND=postgres, unset STATE_DIR, supply the runtime URL and
+   the same key, and keep the old PVC unmodified. Verify readiness, the
+   published layout, old links, author restrictions, rolling quotas,
+   subscription deduplication and token expiry. Test a restart with synthetic
+   writes. Confirm backup coverage and restore with the matching key.
+   Retiring the PVC is a later, separately approved operation.
+
+## Rollback
+
+Before any destination writes, stop the new instance and restore the original
+file configuration. After writes (including background renewals), fence all
+writers and run `node dist/state/transfer.js export /protected-target` with
+the current database credentials and key. Use an isolated encrypted volume.
+The command creates a new private directory and prints the verified
+`ready` path. It contains plaintext credentials. Never use a partial export.
+Point STATE_DIR at that verified directory, unset STATE_KEY_HEX and the
+database URL, select file mode and repeat the checks. If export fails, keep
+writers stopped and recover the latest database state before switching.
