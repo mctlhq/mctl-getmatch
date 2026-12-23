@@ -6,8 +6,8 @@
 :root:not([data-lang="ru"]) .l.ru { display: none; }
 :root[data-lang="ru"] .l.en { display: none; }
 
-/* Vendored subset of MCTL design tokens. Source: https://ui.mctl.ai/0.21.0/mctl.css
-   (@mctlhq/css 0.21.0 — raw tokens + semantic theme layer.). Re-vendor from a newer pinned version; do not edit values. */
+/* Vendored subset of MCTL design tokens. Source: https://ui.mctl.ai/0.28.0/mctl.css
+   (@mctlhq/css 0.28.0 — raw tokens + semantic theme layer.). Re-vendor from a newer pinned version; do not edit values. */
 :root {
   --mctl-surface-dark-bg: #0a0b0d;
   --mctl-surface-dark-elevated: #0f1114;
@@ -79,8 +79,8 @@
   --bg: var(--mctl-surface-light-bg); --surface: var(--mctl-surface-light-card); --surface-2: var(--mctl-surface-light-elevated);
   --border: var(--mctl-surface-light-line); --border-strong: var(--mctl-surface-light-line-strong);
   --text: var(--mctl-surface-light-fg); --text-2: var(--mctl-surface-light-fg-muted); --text-3: var(--mctl-surface-light-fg-subtle);
-  --accent: var(--mctl-accent-terracotta-light-primary); --accent-soft: var(--mctl-accent-terracotta-light-soft);
-  --accent-ink: var(--mctl-accent-terracotta-light-text); --accent-fg: var(--mctl-accent-terracotta-light-fg);
+  --accent: var(--text); --accent-soft: var(--surface-2);
+  --accent-ink: var(--text); --accent-fg: var(--bg);
   --warn-ink: var(--mctl-status-text-light-warn); --danger-ink: var(--mctl-status-text-light-bad);
   --warn-bg: color-mix(in srgb, var(--mctl-status-light-warn) 14%, var(--surface));
   --danger-bg: color-mix(in srgb, var(--mctl-status-light-bad) 14%, var(--surface));
@@ -95,8 +95,8 @@
     --bg: var(--mctl-surface-dark-bg); --surface: var(--mctl-surface-dark-card); --surface-2: var(--mctl-surface-dark-elevated);
     --border: var(--mctl-surface-dark-line); --border-strong: var(--mctl-surface-dark-line-strong);
     --text: var(--mctl-surface-dark-fg); --text-2: var(--mctl-surface-dark-fg-muted); --text-3: var(--mctl-surface-dark-fg-subtle);
-    --accent: var(--mctl-accent-terracotta-dark-primary); --accent-soft: var(--mctl-accent-terracotta-dark-soft);
-    --accent-ink: var(--mctl-accent-terracotta-dark-text); --accent-fg: var(--mctl-accent-terracotta-dark-fg);
+    --accent: var(--text); --accent-soft: var(--surface-2);
+    --accent-ink: var(--text); --accent-fg: var(--bg);
     --warn-ink: var(--mctl-status-text-dark-warn); --danger-ink: var(--mctl-status-text-dark-bad);
     --warn-bg: color-mix(in srgb, var(--mctl-status-dark-warn) 14%, var(--surface));
     --danger-bg: color-mix(in srgb, var(--mctl-status-dark-bad) 14%, var(--surface));
@@ -112,8 +112,8 @@
   --bg: var(--mctl-surface-dark-bg); --surface: var(--mctl-surface-dark-card); --surface-2: var(--mctl-surface-dark-elevated);
   --border: var(--mctl-surface-dark-line); --border-strong: var(--mctl-surface-dark-line-strong);
   --text: var(--mctl-surface-dark-fg); --text-2: var(--mctl-surface-dark-fg-muted); --text-3: var(--mctl-surface-dark-fg-subtle);
-  --accent: var(--mctl-accent-terracotta-dark-primary); --accent-soft: var(--mctl-accent-terracotta-dark-soft);
-  --accent-ink: var(--mctl-accent-terracotta-dark-text); --accent-fg: var(--mctl-accent-terracotta-dark-fg);
+  --accent: var(--text); --accent-soft: var(--surface-2);
+  --accent-ink: var(--text); --accent-fg: var(--bg);
   --warn-ink: var(--mctl-status-text-dark-warn); --danger-ink: var(--mctl-status-text-dark-bad);
   --warn-bg: color-mix(in srgb, var(--mctl-status-dark-warn) 14%, var(--surface));
   --danger-bg: color-mix(in srgb, var(--mctl-status-dark-bad) 14%, var(--surface));
@@ -126,8 +126,8 @@
   --bg: var(--mctl-surface-light-bg); --surface: var(--mctl-surface-light-card); --surface-2: var(--mctl-surface-light-elevated);
   --border: var(--mctl-surface-light-line); --border-strong: var(--mctl-surface-light-line-strong);
   --text: var(--mctl-surface-light-fg); --text-2: var(--mctl-surface-light-fg-muted); --text-3: var(--mctl-surface-light-fg-subtle);
-  --accent: var(--mctl-accent-terracotta-light-primary); --accent-soft: var(--mctl-accent-terracotta-light-soft);
-  --accent-ink: var(--mctl-accent-terracotta-light-text); --accent-fg: var(--mctl-accent-terracotta-light-fg);
+  --accent: var(--text); --accent-soft: var(--surface-2);
+  --accent-ink: var(--text); --accent-fg: var(--bg);
   --warn-ink: var(--mctl-status-text-light-warn); --danger-ink: var(--mctl-status-text-light-bad);
   --warn-bg: color-mix(in srgb, var(--mctl-status-light-warn) 14%, var(--surface));
   --danger-bg: color-mix(in srgb, var(--mctl-status-light-bad) 14%, var(--surface));
@@ -440,8 +440,8 @@ figure { margin: 0; }
 .gm-older { display: block; margin: 12px auto 0; }
 .gm-vac { display: flex; flex-direction: column; }
 .gm-vac-foot { margin-top: auto; padding-top: 8px; font-size: 0.85em; }
-.gm-cta { color: var(--accent-ink); text-decoration: none; font-weight: 600; }
-.gm-cta:hover { text-decoration: underline; }
+.gm-cta { color: var(--accent-ink); text-decoration: underline 1px; text-decoration-color: var(--border-strong); text-underline-offset: 0.25em; font-weight: 600; }
+.gm-cta:hover { text-decoration-color: currentColor; }
 .gm-ctas { display: inline-flex; flex-wrap: wrap; gap: 4px 16px; align-items: baseline; }
 .gm-role .gm-flag { margin-left: 6px; font-size: 0.8em; }
 .match-when { font-size: 0.82em; color: var(--text-3); margin: 2px 0 4px; }
