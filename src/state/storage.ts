@@ -4,6 +4,7 @@ import { lstat, mkdir, readFile, readdir, rename, rm, unlink, writeFile } from "
 import { dirname, join } from "node:path";
 
 export interface Storage {
+  readonly backend: "file" | "postgres";
   read(name: string): Promise<string | null>;
   write(name: string, text: string): Promise<void>;
   remove(name: string): Promise<void>;
@@ -18,10 +19,11 @@ export async function readText(path: string): Promise<string> {
   return new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(await readFile(path));
 }
 
-export function storage(location: Location): Storage {
+export function storage(location: Location, initial?: { dev: bigint; ino: bigint }): Storage {
   if (typeof location !== "string") return location;
   const root = location;
   const directories = new Map<string, string>();
+  if (initial) directories.set(root, initial.dev + ":" + initial.ino);
   async function directory(path: string, allowMissing = false): Promise<boolean> {
     let info;
     try {
@@ -56,6 +58,7 @@ export function storage(location: Location): Storage {
     return true;
   }
   return {
+    backend: "file",
     async read(name) {
       await directory(root);
       const path = join(root, name);

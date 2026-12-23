@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { tmpdir } from "node:os";
-import { mkdir, mkdtemp, readFile, stat, symlink, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rename, readFile, stat, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { Client } from "pg";
 import { defaultSurface } from "../src/a2ui/catalog.ts";
@@ -18,7 +18,7 @@ test("Postgres requires deliberate selection, unambiguous storage and a valid ke
   const link = join(parent, "state");
   await assert.rejects(runtimeState(link, {}), /STATE_DIR/);
   await symlink(parent, link);
-  assert.equal(await runtimeState(link, {}), await runtimeState(parent, {}));
+  assert.equal((await runtimeState(link, {}))?.backend, "file");
   assert.equal(await runtimeState(null, {}), null);
   await assert.rejects(runtimeState(null, { STATE_BACKEND: "other" }));
   await assert.rejects(runtimeState("/data", { STATE_BACKEND: "postgres" }));
@@ -157,4 +157,37 @@ test("offline round trip, encrypted records, exclusion, restart, budgets and rol
   await admin.query("INSERT INTO public.getmatch_state_v1 SELECT '',sealed FROM public.getmatch_state_v1 LIMIT 1");
   await assert.rejects(again.snapshot());
   assert.equal(await new ShareStore(again).load(() => {}), null);
+});
+
+test("all file consumers use the mount pinned at startup", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "gm-root-"));
+  const state = await runtimeState(dir, {});
+  const keeper = new WorkerTokenKeeper({ seed: null, stateDir: state, mcpUrl: "https://example.org" });
+  await keeper.load();
+  await rename(dir, dir + "-offline");
+  await mkdir(dir);
+  const hub = new EventsHub({ stateDir: state, publicUrl: "https://example.org" });
+  await hub.load();
+  assert.equal(hub.status().stateUnreadable, true);
+});
+
+test("offline inventory fails if the source is replaced before enumeration", async (t) => {
+  const { default: fs } = await import("node:fs/promises");
+  const { syncBuiltinESMExports } = await import("node:module");
+  const dir = await mkdtemp(join(tmpdir(), "gm-transfer-"));
+  const list = fs.readdir.bind(fs);
+  const hook = t.mock.method(fs, "readdir", async (path, opts) => {
+    if (path === dir) {
+      await rename(dir, dir + "-offline");
+      await mkdir(dir);
+    }
+    return list(path, opts);
+  });
+  syncBuiltinESMExports();
+  try {
+    await assert.rejects(inventory(dir), /source changed/);
+  } finally {
+    hook.mock.restore();
+    syncBuiltinESMExports();
+  }
 });

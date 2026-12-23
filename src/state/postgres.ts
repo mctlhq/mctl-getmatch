@@ -3,7 +3,7 @@
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from "node:crypto";
 import { realpath, stat } from "node:fs/promises";
 import { Client } from "pg";
-import type { Storage } from "./storage.ts";
+import { storage, type Storage } from "./storage.ts";
 
 const header = "getmatch-state-v1";
 const digest = (name: string) => createHash("sha256").update(name).digest("hex");
@@ -18,6 +18,7 @@ export function stateKey(encoded: string | undefined): Buffer {
 export class StateOpenError extends Error {}
 
 export class PgState implements Storage {
+  readonly backend = "postgres";
   private readonly client: Client;
   private readonly key: Buffer;
   private onLost?: () => void;
@@ -196,7 +197,8 @@ export async function runtimeState(dir: string | null, env: NodeJS.ProcessEnv) {
     if (!dir) return null;
     try {
       const root = await realpath(dir);
-      if ((await stat(root)).isDirectory()) return root;
+      const initial = await stat(root, { bigint: true });
+      if (initial.isDirectory()) return storage(root, initial);
     } catch {
       // Keep the configured path out of logs.
     }

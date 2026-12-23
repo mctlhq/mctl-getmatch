@@ -463,6 +463,8 @@ test("removing an indexed share requires its backing file", async () => {
   assert.equal((await store.delete(r.share.id, "alice")).kind, "error");
   assert.deepEqual(await readdir(dir), ["offline"]);
   await rename(join(dir, "offline"), join(dir, "shares"));
+  assert.ok(store.error);
+  assert.equal(await store.load(quiet), 1);
   assert.equal((await store.get(r.share.id)).kind, "ok");
 });
 
@@ -492,4 +494,29 @@ test("changing the root during enumeration invalidates the inventory", async () 
   await mkdir(dir);
   await mkdir(join(dir, "shares"));
   await assert.rejects(scan.next(), /directory changed/);
+});
+
+test("a truncated quota marker cannot be ignored", async () => {
+  const dir = await tempDir();
+  await mkdir(join(dir, "shares"));
+  await writeFile(join(dir, "shares", "short.deleted"), JSON.stringify({ authorSub: "alice", createdAt: new Date().toISOString() }));
+  const store = new ShareStore(dir);
+  assert.equal(await store.load(quiet), null);
+  assert.equal((await store.create("alice", arranged())).kind, "error");
+});
+
+test("an ambiguous write disables the index instead of refunding capacity", async () => {
+  const dir = await tempDir();
+  const { storage } = await import("../src/state/storage.ts");
+  const files = storage(dir);
+  const store = new ShareStore({ ...files, async write(name, text) {
+    await files.write(name, text);
+    throw new Error("uncertain");
+  } });
+  await store.load(quiet);
+  assert.equal((await store.create("alice", arranged())).kind, "error");
+  assert.ok(store.error);
+  assert.throws(() => store.listBy("alice"));
+  assert.equal((await store.create("alice", arranged())).kind, "error");
+  assert.equal(await new ShareStore(dir).load(quiet), 1);
 });

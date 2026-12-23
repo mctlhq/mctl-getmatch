@@ -95,8 +95,8 @@ export class WorkerTokenKeeper {
     this.tok = parseToken(opts.seed);
     this.opaqueSeed = !this.tok && opts.seed?.trim() ? opts.seed.trim() : null;
     if (this.opaqueSeed) warn("TG_WORKER_TOKEN is not a readable JWT; it is used as-is and not renewed");
-    this.strict = !!opts.stateDir && typeof opts.stateDir !== "string";
     this.file = opts.stateDir ? storage(opts.stateDir) : null;
+    this.strict = this.file?.backend === "postgres";
     const u = new URL(opts.mcpUrl);
     this.renewUrl = `${u.protocol}//${u.host}/api/mcp/worker-token/renew`;
     this.fetchFn = opts.fetch ?? (globalThis.fetch as unknown as RenewFetch);

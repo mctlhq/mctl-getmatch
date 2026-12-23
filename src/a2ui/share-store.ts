@@ -153,10 +153,13 @@ export class ShareStore {
     const markers: { name: string; text?: string }[] = [];
     try {
       for await (const { name, text } of this.store.listShares()) {
-        if (name.endsWith(".deleted")) markers.push({ name, text });
-        if (!name.endsWith(".json")) continue; // temp files of an interrupted write
+        if (/^[A-Za-z0-9_-]{22}\.(json|deleted)\.[a-f0-9]{12}\.tmp$/.test(name)) continue;
+        if (!/^[A-Za-z0-9_-]{22}\.(json|deleted)$/.test(name)) throw new Error("unexpected share entry");
+        if (name.endsWith(".deleted")) {
+          markers.push({ name, text });
+          continue;
+        }
         const id = name.slice(0, -".json".length);
-        if (!SHARE_ID.test(id)) continue;
         let parsed: ShareRecord | string;
         try {
           parsed = parseRecord(id, text ?? await required(this.store, "shares/" + name));
@@ -183,7 +186,6 @@ export class ShareStore {
     const since = this.now() - DAY_MS;
     for (const { name, text } of markers) {
       const id = name.slice(0, -".deleted".length);
-      if (!SHARE_ID.test(id)) continue;
       let m: { authorSub?: unknown; createdAt?: unknown };
       try {
         m = JSON.parse(text ?? await required(this.store, "shares/" + name)) as typeof m;
@@ -242,7 +244,7 @@ export class ShareStore {
     if (this.recentBy(authorSub) >= this.perUserDay) return { kind: "user-limit" };
     if (this.index.size >= this.maxTotal) return { kind: "full" };
     // Reserve the slot before the first await so overlapping requests cannot
-    // both pass the caps; released again if the write fails.
+    // both pass the caps. An uncertain write requires reloading the index.
     const at = this.now();
     this.index.set(id, { authorSub, createdAt: share.createdAt });
     this.noteCreated(authorSub, at);
@@ -253,11 +255,8 @@ export class ShareStore {
     try {
       await this.store.write(this.file(id), text);
     } catch (e) {
-      this.index.delete(id);
-      const list = this.created.get(authorSub);
-      const i = list?.lastIndexOf(at) ?? -1;
-      if (list && i >= 0) list.splice(i, 1);
-      return { kind: "error", message: `not saved: ${(e as Error).message}` };
+      this.unavailable = "share write outcome unknown; reload required";
+      return { kind: "error", message: this.unavailable };
     }
     return { kind: "ok", share: structuredClone(share) };
   }
@@ -319,7 +318,8 @@ export class ShareStore {
       try {
         await this.store.retire(id, JSON.stringify({ authorSub: entry.authorSub, createdAt: entry.createdAt }));
       } catch (e) {
-        return { kind: "error", message: `not removed: ${(e as Error).message}` };
+        this.unavailable = "share removal outcome unknown; reload required";
+        return { kind: "error", message: this.unavailable };
       }
     }
     this.index.delete(id);

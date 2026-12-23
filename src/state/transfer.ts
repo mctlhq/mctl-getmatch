@@ -36,9 +36,21 @@ export function validate(records: Map<string, string>): void {
 }
 
 export async function inventory(dir: string): Promise<Map<string, string>> {
-  if (!(await lstat(dir)).isDirectory()) throw new Error("expected a directory");
+  // The source must remain fenced and mounted read-only. Recheck the
+  // identity and change times of every observed entry before accepting it.
+  const observed = new Map<string, string>();
+  async function inspect(path: string, directory: boolean): Promise<string> {
+    const s = await lstat(path, { bigint: true });
+    if (directory ? !s.isDirectory() : !s.isFile()) throw new Error("unexpected source entry");
+    return [s.dev, s.ino, s.size, s.mtimeNs, s.ctimeNs].join(":");
+  }
+  async function record(path: string, directory: boolean) {
+    observed.set(path, await inspect(path, directory));
+  }
+  await record(dir, true);
   const records = new Map<string, string>();
   for (const entry of await readdir(dir, { withFileTypes: true })) {
+    await record(join(dir, entry.name), entry.isDirectory());
     if (entry.name === "lost+found" && entry.isDirectory()) {
       if ((await readdir(join(dir, entry.name))).length !== 0) throw new Error("inspect recovered entries before import");
       continue;
@@ -46,6 +58,7 @@ export async function inventory(dir: string): Promise<Map<string, string>> {
     if (entry.name === "shares" && entry.isDirectory()) {
       for (const share of await readdir(join(dir, "shares"), { withFileTypes: true })) {
         if (!share.isFile()) throw new Error("unexpected share entry");
+        await record(join(dir, "shares", share.name), false);
         records.set("shares/" + share.name, await readText(join(dir, "shares", share.name)));
       }
     } else {
@@ -54,6 +67,10 @@ export async function inventory(dir: string): Promise<Map<string, string>> {
     }
   }
   validate(records);
+  for (const [path, before] of [...observed].reverse()) {
+    const s = await lstat(path, { bigint: true });
+    if ([s.dev, s.ino, s.size, s.mtimeNs, s.ctimeNs].join(":") !== before) throw new Error("source changed during inventory");
+  }
   return records;
 }
 
