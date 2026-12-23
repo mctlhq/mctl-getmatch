@@ -340,6 +340,40 @@ test("invalid file state cannot reset subscriptions or the seen baseline", async
   assert.equal(await readFile(path, "utf8"), "{}");
 });
 
+test("a damaged time or counter is unreadable state, never an expired subscription", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "gm-events-"));
+  const path = join(dir, "event-subscriptions.json");
+  const options = { stateDir: dir, publicUrl: "https://gm.example", send: receiver().send, now: () => NOW };
+  await new EventsHub(options).subscribe(sub());
+  const good = JSON.parse(await readFile(path, "utf8"));
+  assert.doesNotThrow(() => EventsHub.validateState(JSON.stringify(good)), "the saved state is valid before it is damaged");
+  const created = Date.parse(good.subscriptions[0].createdAt);
+  const damage: Array<[string, unknown]> = [
+    ["refreshBefore", -1e20], // finite, but no Date can hold it
+    ["refreshBefore", 1e20],
+    ["refreshBefore", -1],
+    ["refreshBefore", created], // a subscription lapses after it was made
+    ["refreshBefore", String(NOW + 86_400_000)],
+    ["delivered", -1],
+  ];
+  for (const [field, value] of damage) {
+    const bad = structuredClone(good);
+    bad.subscriptions[0][field] = value;
+    const text = JSON.stringify(bad);
+    const label = `${field}=${JSON.stringify(value)}`;
+    assert.throws(() => EventsHub.validateState(text), /invalid subscription/, label);
+    await writeFile(path, text);
+    const hub = new EventsHub(options);
+    await hub.load();
+    assert.equal(hub.status().stateUnreadable, true, label);
+    assert.equal(hub.status().subscriptions, null, `${label}: not reported as zero subscriptions`);
+    await assert.rejects(hub.subscribe(sub()), /unavailable/, label);
+    hub.onSnapshot(snap([vac(1)]));
+    await hub.flush();
+    assert.equal(await readFile(path, "utf8"), text, `${label}: the damaged file is kept for repair`);
+  }
+});
+
 test("an unavailable volume cannot acknowledge subscription changes", async () => {
   const dir = await mkdtemp(join(tmpdir(), "gm-ev-"));
   const options = { stateDir: dir, publicUrl: "https://gm.example", send: receiver().send, now: () => NOW };

@@ -36,6 +36,8 @@ const DAY = 24 * HOUR;
 const DEFAULT_TTL = 7 * DAY;
 const MAX_TTL = 30 * DAY;
 const MIN_TTL = HOUR;
+/** The last time value a Date can hold (ECMAScript time range). */
+const MAX_TIME = 8.64e15;
 const MAX_SUBSCRIPTIONS = 200;
 const MAX_PER_HOST = 50;
 const MAX_DELIVERIES_PER_HOUR = 60;
@@ -284,10 +286,15 @@ export class EventsHub {
         !(s.seen === null || (Array.isArray(s.seen) && s.seen.every(Number.isSafeInteger)))) throw new Error("invalid event state");
     const ids = new Set<string>();
     for (const sub of s.subscriptions) {
+      const created = typeof sub.createdAt === "string" ? Date.parse(sub.createdAt) : NaN;
+      // A subscription lapses after it was made, at a time a Date can hold.
+      // Any other number is damage: load() would drop it as expired and
+      // the next save would erase it.
+      const lapses = typeof sub.refreshBefore === "number" && sub.refreshBefore > created && sub.refreshBefore <= MAX_TIME;
       if (sub.name !== EVENT_NAME || typeof sub.secret !== "string" || !decodeSecret(sub.secret) ||
           typeof sub.url !== "string" || checkCallbackUrl(sub.url).href !== sub.url ||
-          !Number.isFinite(sub.refreshBefore) || !Number.isSafeInteger(sub.delivered) ||
-          typeof sub.createdAt !== "string" || !Number.isFinite(Date.parse(sub.createdAt)) ||
+          !lapses || !Number.isSafeInteger(sub.delivered) || sub.delivered < 0 ||
+          !Number.isFinite(created) ||
           !sub.args || sub.id !== EventsHub.idFor(parseFilter(sub.args), sub.url) || ids.has(sub.id)) {
         throw new Error("invalid subscription");
       }
