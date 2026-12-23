@@ -399,6 +399,21 @@ test("what subscribe() saves always loads again, whatever the clock did", async 
   assert.ok(Date.parse(saved.createdAt) + 3_600_000 <= saved.refreshBefore, "the expiry is at least the shortest TTL after createdAt");
 });
 
+test("a subscription saved by an earlier release still loads after the upgrade", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "gm-events-"));
+  const path = join(dir, "event-subscriptions.json");
+  const options = { stateDir: dir, publicUrl: "https://gm.example", send: receiver().send, now: () => NOW };
+  await new EventsHub(options).subscribe({ ...sub(), ttlMs: 3_600_000 });
+  const state = JSON.parse(await readFile(path, "utf8"));
+  // Earlier releases read the clock for the expiry first and for createdAt a millisecond later.
+  state.subscriptions[0].createdAt = new Date(NOW + 1).toISOString();
+  assert.equal(state.subscriptions[0].refreshBefore, NOW + 3_600_000);
+  await writeFile(path, JSON.stringify(state));
+  const hub = new EventsHub(options);
+  await hub.load();
+  assert.deepEqual(hub.status(), { subscriptions: 1, delivered: 0, failed: 0, dropped: 0, stateUnreadable: false });
+});
+
 test("a damaged time or counter is unreadable state, never an expired subscription", async () => {
   const dir = await mkdtemp(join(tmpdir(), "gm-events-"));
   const path = join(dir, "event-subscriptions.json");
@@ -412,8 +427,9 @@ test("a damaged time or counter is unreadable state, never an expired subscripti
     state.subscriptions[0][field] = value;
     return JSON.stringify(state);
   };
-  // The window a writer can produce, edges included.
-  for (const edge of [good.subscriptions[0].refreshBefore, created + 3_600_000, NOW + 31 * 86_400_000]) {
+  // The window a writer can produce, edges included. Earlier releases
+  // read the clock twice, so their shortest expiry can sit just under one hour.
+  for (const edge of [good.subscriptions[0].refreshBefore, created + 3_600_000, created + 3_599_999, created + 3_540_000, NOW + 31 * 86_400_000]) {
     assert.doesNotThrow(() => EventsHub.validateState(withField("refreshBefore", edge), NOW), `refreshBefore=${edge} is valid`);
   }
   const damage: Array<[string, unknown]> = [
@@ -421,7 +437,7 @@ test("a damaged time or counter is unreadable state, never an expired subscripti
     ["refreshBefore", 1e20],
     ["refreshBefore", -1],
     ["refreshBefore", created + 1], // a valid time, but under the shortest TTL
-    ["refreshBefore", created + 3_599_999],
+    ["refreshBefore", created + 3_539_999], // further under it than two clock readings can be
     ["refreshBefore", NOW + 31 * 86_400_000 + 1], // past the longest TTL and the clock slack
     ["refreshBefore", String(NOW + 86_400_000)],
     ["createdAt", "1"], // Date.parse() reads these two as 2001 and 2026

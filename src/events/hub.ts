@@ -38,6 +38,12 @@ const MAX_TTL = 30 * DAY;
 const MIN_TTL = HOUR;
 /** Clock difference allowed between the writer of a state file and its reader. */
 const CLOCK_SLACK = DAY;
+/**
+ * Earlier releases read the clock twice in subscribe(): once for the
+ * expiry, then for createdAt. A subscription with the shortest TTL could be
+ * saved a few milliseconds under createdAt + MIN_TTL. A minute covers it.
+ */
+const WRITE_GAP = 60_000;
 const MAX_SUBSCRIPTIONS = 200;
 const MAX_PER_HOST = 50;
 const MAX_DELIVERIES_PER_HOUR = 60;
@@ -290,8 +296,9 @@ export class EventsHub {
       // subscribe() sets the expiry to its clock plus a TTL between MIN_TTL
       // and MAX_TTL. A number outside that window is damage, not an expiry:
       // load() would drop the subscription as expired, or keep it for good.
+      // The window is as wide as any release could save, WRITE_GAP included.
       const lapses = created !== null && typeof sub.refreshBefore === "number" &&
-        sub.refreshBefore >= created + MIN_TTL && sub.refreshBefore <= now + MAX_TTL + CLOCK_SLACK;
+        sub.refreshBefore >= created + MIN_TTL - WRITE_GAP && sub.refreshBefore <= now + MAX_TTL + CLOCK_SLACK;
       if (sub.name !== EVENT_NAME || typeof sub.secret !== "string" || !decodeSecret(sub.secret) ||
           typeof sub.url !== "string" || checkCallbackUrl(sub.url).href !== sub.url ||
           !lapses || !Number.isSafeInteger(sub.delivered) || sub.delivered < 0 ||
@@ -423,8 +430,8 @@ export class EventsHub {
     if (!current) this.checkCaps(url);
     const ttlRaw = params.ttlMs;
     const ttl = typeof ttlRaw === "number" && Number.isFinite(ttlRaw) ? Math.min(Math.max(ttlRaw, MIN_TTL), MAX_TTL) : ttlRaw === null ? MAX_TTL : DEFAULT_TTL;
-    // One clock reading for both times: validateState() holds what is saved
-    // here to refreshBefore >= createdAt + MIN_TTL.
+    // One clock reading for both times, so that what is saved here always
+    // has refreshBefore >= createdAt + MIN_TTL and passes validateState().
     const now = this.now();
     const refreshBefore = now + ttl;
     const made = new Date(now).toISOString();
