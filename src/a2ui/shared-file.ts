@@ -7,7 +7,7 @@
 // default layout, says so in the log and in the owner's status, and the next
 // /share overwrites it.
 
-import { storage, type Location, type Storage } from "../state/storage.ts";
+import { savedTime, storage, type Location, type Storage } from "../state/storage.ts";
 import { validateSurface, type Surface } from "./catalog.ts";
 import type { SurfaceStore } from "./surfaces.ts";
 
@@ -65,7 +65,7 @@ export function parseLayout(text: string): SharedLayout {
     throw new SharedLayoutError(`shared-layout.json is not JSON`);
   }
   const o = v as Partial<SharedLayout> | null;
-  if (!o || typeof o !== "object" || typeof o.publishedAt !== "string" || !Number.isFinite(Date.parse(o.publishedAt))) throw new SharedLayoutError(`shared-layout.json has invalid publishedAt`);
+  if (!o || typeof o !== "object" || typeof o.publishedAt !== "string" || savedTime(o.publishedAt) === null) throw new SharedLayoutError(`shared-layout.json has invalid publishedAt`);
   const problems = validateSurface(o.surface);
   if (problems.length) throw new SharedLayoutError(`shared-layout.json holds an invalid layout: ${problems.slice(0, 3).join("; ")}`);
   return { surface: o.surface as Surface, publishedAt: o.publishedAt };

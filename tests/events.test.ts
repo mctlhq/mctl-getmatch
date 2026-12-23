@@ -247,6 +247,41 @@ test("failed deliveries retry with the same eventId; 410 ends the subscription",
   assert.equal(hub.status().subscriptions, 0, "410 removes the subscription");
 });
 
+test("a twin subscribe that verifies later keeps the retry already scheduled", async () => {
+  let status = 503;
+  const got: string[] = [];
+  const challenges: Array<() => void> = [];
+  const send: WebhookSender = (_u, headers, body) => {
+    const p = JSON.parse(body);
+    if (p.type === "verification") {
+      return new Promise((resolve) => challenges.push(() => resolve({ status: 200, body: JSON.stringify({ challenge: p.challenge }) })));
+    }
+    got.push(headers["webhook-id"]);
+    return Promise.resolve({ status, body: "" });
+  };
+  const later: Array<() => void> = [];
+  const hub = new EventsHub({ stateDir: null, publicUrl: "https://gm.example", send, now: () => NOW, schedule: (fn) => later.push(fn) });
+  // Same callback, filters and secret: neither request sees the other yet.
+  const first = hub.subscribe(sub());
+  const second = hub.subscribe(sub());
+  assert.equal(challenges.length, 2, "both are verifying");
+  challenges[0]();
+  await first;
+  hub.onSnapshot(snap([]));
+  hub.onSnapshot(snap([vac(5)]));
+  await new Promise((res) => setImmediate(res));
+  assert.equal(later.length, 1, "a 503 is retried");
+  challenges[1]();
+  await second;
+  status = 200;
+  later.shift()!();
+  await new Promise((res) => setImmediate(res));
+  assert.equal(got.length, 2, "the retry is sent after the twin commits");
+  assert.equal(got[0], got[1], "same eventId on retry");
+  assert.equal(hub.status().subscriptions, 1);
+  assert.equal(hub.status().delivered, 1);
+});
+
 test("subscriptions and the seen set survive a restart; the file is 0600", async () => {
   const dir = await mkdtemp(join(tmpdir(), "gm-ev-"));
   const r = receiver();
@@ -346,22 +381,34 @@ test("a damaged time or counter is unreadable state, never an expired subscripti
   const options = { stateDir: dir, publicUrl: "https://gm.example", send: receiver().send, now: () => NOW };
   await new EventsHub(options).subscribe(sub());
   const good = JSON.parse(await readFile(path, "utf8"));
-  assert.doesNotThrow(() => EventsHub.validateState(JSON.stringify(good)), "the saved state is valid before it is damaged");
-  const created = Date.parse(good.subscriptions[0].createdAt);
+  const createdAt: string = good.subscriptions[0].createdAt;
+  const created = Date.parse(createdAt);
+  const withField = (field: string, value: unknown) => {
+    const state = structuredClone(good);
+    state.subscriptions[0][field] = value;
+    return JSON.stringify(state);
+  };
+  // The window a writer can produce, edges included.
+  for (const edge of [good.subscriptions[0].refreshBefore, created + 3_600_000, NOW + 31 * 86_400_000]) {
+    assert.doesNotThrow(() => EventsHub.validateState(withField("refreshBefore", edge), NOW), `refreshBefore=${edge} is valid`);
+  }
   const damage: Array<[string, unknown]> = [
     ["refreshBefore", -1e20], // finite, but no Date can hold it
     ["refreshBefore", 1e20],
     ["refreshBefore", -1],
-    ["refreshBefore", created], // a subscription lapses after it was made
+    ["refreshBefore", created + 1], // a valid time, but under the shortest TTL
+    ["refreshBefore", created + 3_599_999],
+    ["refreshBefore", NOW + 31 * 86_400_000 + 1], // past the longest TTL and the clock slack
     ["refreshBefore", String(NOW + 86_400_000)],
+    ["createdAt", "1"], // Date.parse() reads these two as 2001 and 2026
+    ["createdAt", "2026"],
+    ["createdAt", createdAt.replace(".000Z", "Z")],
     ["delivered", -1],
   ];
   for (const [field, value] of damage) {
-    const bad = structuredClone(good);
-    bad.subscriptions[0][field] = value;
-    const text = JSON.stringify(bad);
+    const text = withField(field, value);
     const label = `${field}=${JSON.stringify(value)}`;
-    assert.throws(() => EventsHub.validateState(text), /invalid subscription/, label);
+    assert.throws(() => EventsHub.validateState(text, NOW), /invalid subscription/, label);
     await writeFile(path, text);
     const hub = new EventsHub(options);
     await hub.load();

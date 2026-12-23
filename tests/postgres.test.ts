@@ -36,6 +36,18 @@ test("bad records fail offline validation before transfer", () => {
   }
 });
 
+test("offline validation rejects a time this service could not have saved", () => {
+  const marker = "shares/" + "c".repeat(22) + ".deleted";
+  const surface = defaultSurface("main");
+  const saved = "2026-11-29T10:00:00.000Z";
+  assert.doesNotThrow(() => validate(new Map([[marker, JSON.stringify({ authorSub: "alice", createdAt: saved })]])));
+  assert.doesNotThrow(() => validate(new Map([["shared-layout.json", JSON.stringify({ publishedAt: saved, surface })]])));
+  for (const time of ["1", "2026", "2026-11-29T10:00:00Z", 1]) {
+    assert.throws(() => validate(new Map([[marker, JSON.stringify({ authorSub: "alice", createdAt: time })]])), /deletion marker/, String(time));
+    assert.throws(() => validate(new Map([["shared-layout.json", JSON.stringify({ publishedAt: time, surface })]])), /publishedAt/, String(time));
+  }
+});
+
 test("an invalid UTF-8 author cannot silently become a different identity", async () => {
   const dir = await mkdtemp(join(tmpdir(), "gm-marker-"));
   await mkdir(join(dir, "shares"));

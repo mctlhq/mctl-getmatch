@@ -27,7 +27,7 @@
 // read leaves the budget unknown, so new shares are refused (reads still work).
 
 import { randomBytes } from "node:crypto";
-import { required, storage, type Location, type Storage } from "../state/storage.ts";
+import { required, savedTime, storage, type Location, type Storage } from "../state/storage.ts";
 import { validateSurface, type Surface } from "./catalog.ts";
 
 export const SHARE_ID = /^[A-Za-z0-9_-]{22}$/;
@@ -88,7 +88,7 @@ export function parseRecord(id: string, text: string): ShareRecord | string {
   if (!o || typeof o !== "object" || Array.isArray(o)) return "not an object";
   if (o.id !== id) return "id does not match the file name";
   if (typeof o.authorSub !== "string" || !o.authorSub) return "no author";
-  if (typeof o.createdAt !== "string" || Number.isNaN(Date.parse(o.createdAt))) return "no createdAt";
+  if (typeof o.createdAt !== "string" || savedTime(o.createdAt) === null) return "no createdAt";
   const problems = validateSurface(o.surface);
   if (problems.length) return `invalid layout: ${problems.slice(0, 3).join("; ")}`;
   return { id, surface: o.surface as Surface, authorSub: o.authorSub, createdAt: o.createdAt };
@@ -206,7 +206,7 @@ export class ShareStore {
       let m: { authorSub?: unknown; createdAt?: unknown };
       try {
         m = JSON.parse(text ?? await required(this.store, "shares/" + name)) as typeof m;
-        if (!m || typeof m.authorSub !== "string" || !m.authorSub || typeof m.createdAt !== "string" || Number.isNaN(Date.parse(m.createdAt))) throw new Error("malformed");
+        if (!m || typeof m.authorSub !== "string" || !m.authorSub || typeof m.createdAt !== "string" || savedTime(m.createdAt) === null) throw new Error("malformed");
         const live = this.index.get(id);
         if (live) {
           if (live.authorSub !== m.authorSub || live.createdAt !== m.createdAt) throw new Error("conflicting marker");

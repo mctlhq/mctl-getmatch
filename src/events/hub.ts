@@ -16,7 +16,7 @@
 // reached (src/events/webhook.ts), and subscriptions and deliveries are capped.
 
 import { createHash } from "node:crypto";
-import { storage, type Location, type Storage } from "../state/storage.ts";
+import { savedTime, storage, type Location, type Storage } from "../state/storage.ts";
 import type { Filters } from "../a2ui/catalog.ts";
 import type { Vacancy } from "../feed/parse.ts";
 import type { FeedSnapshot } from "../feed/store.ts";
@@ -36,8 +36,8 @@ const DAY = 24 * HOUR;
 const DEFAULT_TTL = 7 * DAY;
 const MAX_TTL = 30 * DAY;
 const MIN_TTL = HOUR;
-/** The last time value a Date can hold (ECMAScript time range). */
-const MAX_TIME = 8.64e15;
+/** Clock difference allowed between the writer of a state file and its reader. */
+const CLOCK_SLACK = DAY;
 const MAX_SUBSCRIPTIONS = 200;
 const MAX_PER_HOST = 50;
 const MAX_DELIVERIES_PER_HOUR = 60;
@@ -280,21 +280,21 @@ export class EventsHub {
     this.publicUrl = opts.publicUrl;
   }
 
-  static validateState(text: string): void {
+  static validateState(text: string, now = Date.now()): void {
     const s = JSON.parse(text) as StateFile;
     if (!Array.isArray(s.subscriptions) || s.subscriptions.length > MAX_SUBSCRIPTIONS ||
         !(s.seen === null || (Array.isArray(s.seen) && s.seen.every(Number.isSafeInteger)))) throw new Error("invalid event state");
     const ids = new Set<string>();
     for (const sub of s.subscriptions) {
-      const created = typeof sub.createdAt === "string" ? Date.parse(sub.createdAt) : NaN;
-      // A subscription lapses after it was made, at a time a Date can hold.
-      // Any other number is damage: load() would drop it as expired and
-      // the next save would erase it.
-      const lapses = typeof sub.refreshBefore === "number" && sub.refreshBefore > created && sub.refreshBefore <= MAX_TIME;
+      const created = savedTime(sub.createdAt);
+      // subscribe() sets the expiry to its clock plus a TTL between MIN_TTL
+      // and MAX_TTL. A number outside that window is damage, not an expiry:
+      // load() would drop the subscription as expired, or keep it for good.
+      const lapses = created !== null && typeof sub.refreshBefore === "number" &&
+        sub.refreshBefore >= created + MIN_TTL && sub.refreshBefore <= now + MAX_TTL + CLOCK_SLACK;
       if (sub.name !== EVENT_NAME || typeof sub.secret !== "string" || !decodeSecret(sub.secret) ||
           typeof sub.url !== "string" || checkCallbackUrl(sub.url).href !== sub.url ||
           !lapses || !Number.isSafeInteger(sub.delivered) || sub.delivered < 0 ||
-          !Number.isFinite(created) ||
           !sub.args || sub.id !== EventsHub.idFor(parseFilter(sub.args), sub.url) || ids.has(sub.id)) {
         throw new Error("invalid subscription");
       }
@@ -315,9 +315,9 @@ export class EventsHub {
       return;
     }
     try {
-      EventsHub.validateState(text);
-      const s = JSON.parse(text) as StateFile;
       const now = this.now();
+      EventsHub.validateState(text, now);
+      const s = JSON.parse(text) as StateFile;
       for (const sub of s.subscriptions ?? []) {
         if (sub.refreshBefore <= now) continue;
         this.subs.set(sub.id, sub);
@@ -416,22 +416,25 @@ export class EventsHub {
     }
     this.requireState();
     if (!existing || existing.secret !== secret) this.trustHost(url.host);
-    // Checked again: other subscribes may have completed while this one was verifying.
-    if (!this.subs.has(id)) this.checkCaps(url);
+    // Read again: other subscribes, this one's twin included, may have
+    // completed while this one was verifying.
+    this.expire();
+    const current = this.subs.get(id);
+    if (!current) this.checkCaps(url);
     const ttlRaw = params.ttlMs;
     const ttl = typeof ttlRaw === "number" && Number.isFinite(ttlRaw) ? Math.min(Math.max(ttlRaw, MIN_TTL), MAX_TTL) : ttlRaw === null ? MAX_TTL : DEFAULT_TTL;
     const refreshBefore = this.now() + ttl;
     // Keep outstanding deliveries tied to the same registration on a
     // simple TTL refresh. Rotation or unsubscribe starts a new lifetime.
-    const registration: Subscription = existing && existing.secret === secret ? existing : {
+    const registration: Subscription = current && current.secret === secret ? current : {
       id,
       name: EVENT_NAME,
       args,
       url: url.href,
       secret,
-      createdAt: existing?.createdAt ?? new Date(this.now()).toISOString(),
+      createdAt: current?.createdAt ?? new Date(this.now()).toISOString(),
       refreshBefore,
-      delivered: existing?.delivered ?? 0,
+      delivered: current?.delivered ?? 0,
     };
     registration.refreshBefore = refreshBefore;
     this.subs.set(id, registration);
@@ -440,7 +443,7 @@ export class EventsHub {
     await committed;
     if (this.committing.get(registration) === committed) this.committing.delete(registration);
     this.requireState();
-    log("info", existing ? "events: subscription refreshed" : "events: subscribed", { id, host: url.host, filters: Object.keys(args) });
+    log("info", current ? "events: subscription refreshed" : "events: subscribed", { id, host: url.host, filters: Object.keys(args) });
     // No replay: a subscription hears about roles posted after it starts.
     return { resultType: "complete", id, refreshBefore: new Date(refreshBefore).toISOString(), cursor: null, truncated: false };
   }

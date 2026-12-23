@@ -244,6 +244,39 @@ test("ShareStore: an unreadable deletion marker refuses new shares but keeps lin
   }
 });
 
+test("ShareStore: a deletion marker with a damaged time is unreadable, never expired", async () => {
+  const dir = await tempDir();
+  try {
+    const a = new ShareStore(dir);
+    await a.load(quiet);
+    const r = await a.create("alice", arranged());
+    assert.equal(r.kind, "ok");
+    if (r.kind !== "ok") return;
+    const marker = join(dir, "shares", "BBBBBBBBBBBBBBBBBBBBBB.deleted");
+    // Date.parse() reads all three as dates more than a day old.
+    for (const createdAt of ["1", "2026", "2026-11-29T10:00:00Z"]) {
+      const text = JSON.stringify({ authorSub: "alice", createdAt });
+      await writeFile(marker, text);
+      const logs: string[] = [];
+      const b = new ShareStore(dir);
+      assert.equal(await b.load((l) => logs.push(l)), null, createdAt);
+      assert.match(logs.join("\n"), /budgets unknown/, createdAt);
+      assert.equal((await b.create("alice", arranged())).kind, "error", `${createdAt}: the budget is not refunded`);
+      assert.equal(await readFile(marker, "utf8"), text, `${createdAt}: the marker is kept, not retired as expired`);
+      assert.equal((await b.get(r.share.id)).kind, "ok");
+    }
+    // A share file with such a time is broken, not a share from 2001.
+    const file = join(dir, "shares", r.share.id + ".json");
+    await writeFile(file, (await readFile(file, "utf8")).replace(r.share.createdAt, "1"));
+    await rm(marker);
+    const c = new ShareStore(dir);
+    await c.load(quiet);
+    assert.equal((await c.get(r.share.id)).kind, "error", "not a readable share with a date from 2001");
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
 async function withApp(shares: ShareStore, fn: (ctx: { base: string; cookie: string; surfaces: SurfaceStore }) => Promise<void>): Promise<void> {
   const keys = ["SESSION_SECRET", "DEV_LOGIN", "ADMIN_GOOGLE_SUB", "PUBLIC_URL"];
   const saved = Object.fromEntries(keys.map((k) => [k, process.env[k]]));

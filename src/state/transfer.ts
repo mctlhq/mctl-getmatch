@@ -7,7 +7,7 @@ import { parseRecord, SHARE_ID } from "../a2ui/share-store.ts";
 import { parseLayout } from "../a2ui/shared-file.ts";
 import { EventsHub } from "../events/hub.ts";
 import { parseToken } from "../feed/worker-token.ts";
-import { readText, syncDirectory } from "./storage.ts";
+import { readText, savedTime, syncDirectory } from "./storage.ts";
 import { StateOpenError, PgState, stateKey } from "./postgres.ts";
 
 export function validate(records: Map<string, string>): void {
@@ -26,8 +26,8 @@ export function validate(records: Map<string, string>): void {
         if (typeof parseRecord(id, text) === "string") throw new Error("invalid share");
       } else {
         const m = JSON.parse(text);
-        if (!m || typeof m.authorSub !== "string" || !m.authorSub || typeof m.createdAt !== "string" ||
-            !Number.isFinite(Date.parse(m.createdAt)) || records.has("shares/" + id + ".json")) {
+        if (!m || typeof m.authorSub !== "string" || !m.authorSub || savedTime(m.createdAt) === null ||
+            records.has("shares/" + id + ".json")) {
           throw new Error("invalid or ambiguous deletion marker");
         }
       }

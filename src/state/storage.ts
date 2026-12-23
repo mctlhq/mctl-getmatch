@@ -279,6 +279,17 @@ export function storage(location: Location, initial?: { dev: bigint; ino: bigint
   };
 }
 
+/**
+ * A time this service saved, in milliseconds, or null. Every writer uses
+ * toISOString(), so only that exact form is read back. Date.parse() alone also
+ * takes "1" or "2026", and a damaged value would then pass for an old date.
+ */
+export function savedTime(value: unknown): number | null {
+  if (typeof value !== "string") return null;
+  const at = Date.parse(value);
+  return Number.isFinite(at) && new Date(at).toISOString() === value ? at : null;
+}
+
 export async function required(store: Storage, name: string): Promise<string> {
   const text = await store.read(name);
   if (text === null) throw new Error("indexed state record missing");
