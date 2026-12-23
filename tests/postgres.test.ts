@@ -235,7 +235,7 @@ test("transient false absence cannot reset a file or a directory listing", async
   });
   let hidden = true;
   const empty = t.mock.method(fs, "readdir", async (path, opts) => {
-    if (hidden && path === join(dir, "shares")) {
+    if (hidden && (path === join(dir, "shares") || String(path).startsWith("/proc/self/fd/"))) {
       hidden = false;
       return [];
     }
@@ -355,5 +355,29 @@ test("a transient replacement cannot supply a read or acknowledge a clear", asyn
       for (const hook of hooks) hook.mock.restore();
       syncBuiltinESMExports();
     }
+  }
+});
+
+test("removal preserves a replacement that appears after the identity check", async (t) => {
+  const { default: fs } = await import("node:fs/promises");
+  const { syncBuiltinESMExports } = await import("node:module");
+  const { storage } = await import("../src/state/storage.ts");
+  const dir = await mkdtemp(join(tmpdir(), "gm-retire-"));
+  const store = storage(dir);
+  await store.write("shared-layout.json", "original");
+  await writeFile(join(dir, "new"), "replacement");
+  const move = fs.rename.bind(fs);
+  const hook = t.mock.method(fs, "rename", async (from, to) => {
+    await move(join(dir, "new"), from);
+    await move(from, to);
+  });
+  syncBuiltinESMExports();
+  try {
+    await assert.rejects(store.remove("shared-layout.json"), /identity mismatch/);
+    const [retired] = await fs.readdir(dir);
+    assert.equal(await readFile(join(dir, retired), "utf8"), "replacement");
+  } finally {
+    hook.mock.restore();
+    syncBuiltinESMExports();
   }
 });

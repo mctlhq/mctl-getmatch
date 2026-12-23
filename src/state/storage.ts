@@ -1,7 +1,7 @@
 // Logical names match the portable on-disk format, including quota markers.
 import { randomBytes } from "node:crypto";
 import { constants } from "node:fs";
-import { lstat, mkdir, open, opendir, readdir, rename, rm, unlink, writeFile } from "node:fs/promises";
+import { type FileHandle, lstat, mkdir, open, opendir, readdir, rename, rm, unlink, writeFile } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 
 export interface Storage {
@@ -101,7 +101,7 @@ export function storage(location: Location, initial?: { dev: bigint; ino: bigint
   // Linux containers have procfs. Resolve the basename under a held
   // directory descriptor, even when an ancestor is renamed mid-operation.
   // On development hosts without procfs require an exclusive, stable tree.
-  async function pinned<T>(path: string, operation: (target: string) => Promise<T>): Promise<T> {
+  async function pinned<T>(path: string, operation: (target: string, handle: FileHandle) => Promise<T>): Promise<T> {
     await verifyParent(path);
     const parent = dirname(path);
     const handle = await open(parent, constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW);
@@ -109,7 +109,7 @@ export function storage(location: Location, initial?: { dev: bigint; ino: bigint
       const s = await handle.stat({ bigint: true });
       if (directories.get(parent) !== s.dev + ":" + s.ino) throw new Error("unexpected directory");
       const target = process.platform === "linux" ? join("/proc/self/fd", String(handle.fd), basename(path)) : path;
-      const result = await operation(target);
+      const result = await operation(target, handle);
       await verifyParent(path);
       return result;
     } finally {
@@ -122,7 +122,13 @@ export function storage(location: Location, initial?: { dev: bigint; ino: bigint
       const before = await file.stat({ bigint: true });
       if (!before.isFile() || before.nlink !== 1n) throw new Error("unexpected file identity");
       await verifyParent(path);
-      await unlink(target);
+      // Move the entry out of the public name first. Preserve a mismatched
+      // entry for recovery instead of unlinking a concurrently restored file.
+      const retired = target + "." + randomBytes(16).toString("hex") + ".retiring";
+      await rename(target, retired);
+      const moved = await lstat(retired, { bigint: true });
+      if (moved.dev !== before.dev || moved.ino !== before.ino) throw new Error("retirement identity mismatch");
+      await unlink(retired);
       if ((await file.stat({ bigint: true })).nlink !== 0n) throw new Error("removal outcome unknown");
     } finally {
       await file.close();
@@ -151,21 +157,23 @@ export function storage(location: Location, initial?: { dev: bigint; ino: bigint
       await directory(root);
       const parent = dirname(path);
       if (parent !== root && !directories.has(parent)) {
-        try {
-          await mkdir(parent, { mode: 0o700 });
-        } catch (err) {
-          if ((err as NodeJS.ErrnoException).code !== "EEXIST") throw err;
-        }
-        await syncDirectory(root);
+        await pinned(parent, async (target, handle) => {
+          try {
+            await mkdir(target, { mode: 0o700 });
+          } catch (err) {
+            if ((err as NodeJS.ErrnoException).code !== "EEXIST") throw err;
+          }
+          await handle.sync();
+        });
       }
       await verifyParent(path);
-      await pinned(path, async target => {
+      await pinned(path, async (target, handle) => {
         const tmp = target + "." + randomBytes(6).toString("hex") + ".tmp";
         try {
           await writeFile(tmp, text, { mode: 0o600, flag: "wx", flush: true });
           await verifyParent(path);
           await rename(tmp, target);
-          await syncDirectory(parent);
+          await handle.sync();
         } catch (err) {
           if ((err as NodeJS.ErrnoException).code !== "EEXIST") await rm(tmp, { force: true }).catch(() => undefined);
           throw err;
@@ -176,8 +184,11 @@ export function storage(location: Location, initial?: { dev: bigint; ino: bigint
       await directory(root);
       const path = join(root, name);
       if (dirname(path) !== root) await directory(dirname(path));
-      if (await exists(path)) await pinned(path, target => removeChecked(path, target));
-      await syncDirectory(dirname(path));
+      const present = await exists(path);
+      await pinned(path, async (target, handle) => {
+        if (present) await removeChecked(path, target);
+        await handle.sync();
+      });
       await verifyParent(path);
       if (await exists(path)) throw new Error("removal not confirmed");
     },
@@ -186,10 +197,12 @@ export function storage(location: Location, initial?: { dev: bigint; ino: bigint
       await directory(root);
       if (await directory(path, true)) {
         const before = await lstat(path, { bigint: true });
-        const names = (await readdir(path)).sort();
+        const inventory = () => pinned(join(path, ".inventory"), async target =>
+          (await readdir(dirname(target))).sort());
+        const names = await inventory();
         for (const name of names) yield { name };
         await directory(path);
-        const after = (await readdir(path)).sort();
+        const after = await inventory();
         if (before.ctimeNs !== (await lstat(path, { bigint: true })).ctimeNs ||
             names.length !== after.length || names.some((name, i) => name !== after[i])) {
           throw new Error("share inventory changed during enumeration");
@@ -213,8 +226,10 @@ export function storage(location: Location, initial?: { dev: bigint; ino: bigint
         if (a.authorSub !== b.authorSub || a.createdAt !== b.createdAt) throw new Error("conflicting deletion marker");
       }
       await verifyParent(path);
-      await pinned(path, target => removeChecked(path, target));
-      await syncDirectory(dirname(path));
+      await pinned(path, async (target, handle) => {
+        await removeChecked(path, target);
+        await handle.sync();
+      });
       await verifyParent(path);
       if (await exists(path)) throw new Error("removal not confirmed");
     },

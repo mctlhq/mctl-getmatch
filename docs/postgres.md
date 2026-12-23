@@ -18,7 +18,9 @@ writer may access the state tree. Use a stable read-only snapshot for
 transfer, with no concurrent restores, mount changes or path rewrites.
 The Linux runtime requires procfs for directory-relative I/O. Non-Linux
 development requires a stable private directory without concurrent path
-changes. Require file and directory sync support. Do not use a staging directory
+changes. Require file and directory sync support. If an interrupted removal leaves
+a `.retiring` file, fence writers and reconcile the retained entry with the
+last verified backup before restarting. Never discard it automatically. Do not use a staging directory
 after a failed export, even if a ready subdirectory is present.
 
 ## State and access
