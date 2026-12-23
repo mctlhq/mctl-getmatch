@@ -613,3 +613,27 @@ test("a failed create blocks queued mutations before touching storage", async ()
   assert.deepEqual(results.map(r => r.kind), ["error", "error"]);
   assert.equal(writes, 1);
 });
+
+test("a broken indexed read blocks queued creates", async () => {
+  const { storage } = await import("../src/state/storage.ts");
+  const files = storage(await tempDir());
+  const gate = Promise.withResolvers<void>();
+  const started = Promise.withResolvers<void>();
+  let calls = 0;
+  const store = new ShareStore({ ...files, async write(name, text) {
+    if (++calls === 2) { started.resolve(); await gate.promise; }
+    return files.write(name, text);
+  } });
+  await store.load();
+  const initial = await store.create("alice", arranged());
+  assert.equal(initial.kind, "ok");
+  const first = store.create("alice", arranged());
+  await started.promise;
+  const second = store.create("alice", arranged());
+  await files.write("shares/" + initial.share.id + ".json", "{}");
+  assert.equal((await store.get(initial.share.id)).kind, "error");
+  gate.resolve();
+  await first;
+  assert.equal((await second).kind, "error");
+  assert.equal(calls, 2);
+});

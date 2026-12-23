@@ -145,7 +145,10 @@ export function storage(location: Location, initial?: { dev: bigint; ino: bigint
         throw new Error("retired content changed");
       }
       await unlink(retired);
-      if ((await file.stat({ bigint: true })).nlink !== 0n) throw new Error("removal outcome unknown");
+      const after = await file.stat({ bigint: true });
+      if (after.nlink !== 0n || after.mtimeNs !== before.mtimeNs || after.size !== before.size) {
+        throw new Error("removal outcome unknown");
+      }
     } finally {
       await file.close();
     }

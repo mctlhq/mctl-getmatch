@@ -226,6 +226,7 @@ export function payloadFor(v: Vacancy, publicUrl: string) {
 
 interface Job {
   sub: string;
+  registration: Subscription;
   eventId: string;
   body: string;
   attempt: number;
@@ -250,6 +251,7 @@ export interface HubOptions {
 }
 
 export class EventsHub {
+  private readonly committing = new WeakMap<Subscription, Promise<void>>();
   private subs = new Map<string, Subscription>();
   private seen: Set<number> | null = null;
   private readonly file: Storage | null;
@@ -412,7 +414,7 @@ export class EventsHub {
     const ttlRaw = params.ttlMs;
     const ttl = typeof ttlRaw === "number" && Number.isFinite(ttlRaw) ? Math.min(Math.max(ttlRaw, MIN_TTL), MAX_TTL) : ttlRaw === null ? MAX_TTL : DEFAULT_TTL;
     const refreshBefore = this.now() + ttl;
-    this.subs.set(id, {
+    const registration: Subscription = {
       id,
       name: EVENT_NAME,
       args,
@@ -421,8 +423,12 @@ export class EventsHub {
       createdAt: existing?.createdAt ?? new Date(this.now()).toISOString(),
       refreshBefore,
       delivered: existing?.delivered ?? 0,
-    });
-    await this.persist();
+    };
+    this.subs.set(id, registration);
+    const committed = this.persist();
+    this.committing.set(registration, committed);
+    await committed;
+    this.committing.delete(registration);
     this.requireState();
     log("info", existing ? "events: subscription refreshed" : "events: subscribed", { id, host: url.host, filters: Object.keys(args) });
     // No replay: a subscription hears about roles posted after it starts.
@@ -530,7 +536,7 @@ export class EventsHub {
         if (!matchesFilters(v, sub.args as Filters)) continue;
         const eventId = "evt_" + createHash("sha256").update(`${sub.id}|${v.id}`).digest("hex").slice(0, 32);
         const msg = JSON.stringify({ eventId, name: EVENT_NAME, timestamp: new Date(now).toISOString(), data: body, cursor: null });
-        void this.deliver({ sub: sub.id, eventId, body: msg, attempt: 0 });
+        void this.deliver({ sub: sub.id, registration: sub, eventId, body: msg, attempt: 0 });
       }
     }
   }
@@ -548,8 +554,11 @@ export class EventsHub {
   }
 
   private async deliver(job: Job): Promise<void> {
+    const pending = this.committing.get(job.registration);
+    if (pending) await pending;
     if (this.stateUnreadable) return;
     const sub = this.subs.get(job.sub);
+    if (sub !== job.registration) return;
     if (!sub || sub.refreshBefore <= this.now()) return;
     if (job.attempt === 0 && !this.allowDelivery(sub.id)) {
       this.counters.dropped++;

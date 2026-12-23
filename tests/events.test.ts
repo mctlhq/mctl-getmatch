@@ -352,3 +352,31 @@ test("an unavailable volume cannot acknowledge subscription changes", async () =
   await assert.rejects(hub.subscribe(sub()), /unavailable/);
   await assert.rejects(stat(dir), { code: "ENOENT" });
 });
+
+test("no delivery escapes an uncommitted subscription", async () => {
+  const { storage } = await import("../src/state/storage.ts");
+  const files = storage(await mkdtemp(join(tmpdir(), "gm-commit-")));
+  const started = Promise.withResolvers<void>();
+  const finish = Promise.withResolvers<void>();
+  const r = receiver();
+  let fail = false;
+  const hub = new EventsHub({
+    stateDir: { ...files, async write(name, text) {
+      if (!fail) return files.write(name, text);
+      started.resolve();
+      await finish.promise;
+      throw new Error("not committed");
+    } },
+    publicUrl: "https://gm.example", send: r.send, now: () => NOW,
+  });
+  hub.onSnapshot(snap([]));
+  await hub.flush();
+  fail = true;
+  const pending = hub.subscribe(sub());
+  await started.promise;
+  hub.onSnapshot(snap([vac(1)]));
+  finish.resolve();
+  await assert.rejects(pending);
+  await hub.flush();
+  assert.equal(r.deliveries().length, 0);
+});

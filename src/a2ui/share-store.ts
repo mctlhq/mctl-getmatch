@@ -119,7 +119,7 @@ export class ShareStore {
 
   private mutate(operation: (store: Storage) => Promise<void>): Promise<void> {
     const next = this.mutations.then(async () => {
-      if (!this.store || this.unavailable) throw new Error("share store unavailable");
+      if (!this.store || this.loadFailed) throw new Error("share store unavailable");
       try {
         await operation(this.store);
       } catch (error) {
