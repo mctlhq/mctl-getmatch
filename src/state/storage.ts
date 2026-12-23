@@ -1,7 +1,7 @@
 // Logical names match the portable on-disk format, including quota markers.
 import { randomBytes } from "node:crypto";
 import { constants } from "node:fs";
-import { type FileHandle, lstat, mkdir, open, opendir, readdir, rename, rm, unlink, writeFile } from "node:fs/promises";
+import { type FileHandle, lstat, mkdir, open, opendir, readFile, readdir, rename, rm, unlink, writeFile } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 
 export interface Storage {
@@ -133,6 +133,7 @@ export function storage(location: Location, initial?: { dev: bigint; ino: bigint
       const before = await file.stat({ bigint: true });
       if (expected !== undefined && before.dev + ":" + before.ino + ":" + before.ctimeNs + ":" + before.mtimeNs !== expected) throw new Error("share changed during retirement");
       if (!before.isFile() || before.nlink !== 1n) throw new Error("unexpected file identity");
+      const content = await file.readFile();
       await verifyParent(path);
       // Move the entry out of the public name first. Preserve a mismatched
       // entry for recovery instead of unlinking a concurrently restored file.
@@ -140,6 +141,9 @@ export function storage(location: Location, initial?: { dev: bigint; ino: bigint
       await rename(target, retired);
       const moved = await lstat(retired, { bigint: true });
       if (moved.dev !== before.dev || moved.ino !== before.ino) throw new Error("retirement identity mismatch");
+      if (moved.mtimeNs !== before.mtimeNs || !content.equals(await readFile(retired))) {
+        throw new Error("retired content changed");
+      }
       await unlink(retired);
       if ((await file.stat({ bigint: true })).nlink !== 0n) throw new Error("removal outcome unknown");
     } finally {

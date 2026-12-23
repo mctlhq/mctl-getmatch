@@ -155,6 +155,14 @@ test("offline round trip, encrypted records, exclusion, restart, budgets and rol
     failSync.mock.restore();
     syncBuiltinESMExports();
   }
+  const currentName = "shares/" + added.share.id + ".json";
+  const original = await again.read(currentName);
+  assert.ok(original);
+  const replacement = JSON.stringify({ ...JSON.parse(original), authorSub: "restored-owner" });
+  await again.write(currentName, replacement);
+  assert.equal((await restored.delete(added.share.id, "new")).kind, "error");
+  assert.equal(await again.read(currentName), replacement);
+  await again.write(currentName, original);
   const output = await exportState(again, socket!);
   const copy = await inventory(output);
   assert.deepEqual(await inventory(dir), initial);

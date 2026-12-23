@@ -24,7 +24,7 @@ jobs:
       - run: npx tsc -p tsconfig.json --noEmit
       - run: npm test
       - name: Test offline transfer on an isolated PostgreSQL cluster
-        run: bash scripts/test-postgres.sh
+        run: GETMATCH_CLEAN_TEST_CLUSTER=1 bash scripts/test-postgres.sh
       - run: npm audit --omit=dev --audit-level=moderate
       - run: npm run build
 

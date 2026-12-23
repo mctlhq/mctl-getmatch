@@ -115,6 +115,22 @@ export class ShareStore {
   /** A persistent store knows nothing until load() has listed the directory. */
   private loaded: boolean;
   private publishing = 0;
+  private mutations = Promise.resolve();
+
+  private mutate(operation: (store: Storage) => Promise<void>): Promise<void> {
+    const next = this.mutations.then(async () => {
+      if (!this.store || this.unavailable) throw new Error("share store unavailable");
+      try {
+        await operation(this.store);
+      } catch (error) {
+        this.unavailable = "share mutation outcome unknown; reload required";
+        console.error(JSON.stringify({ level: "error", msg: this.unavailable }));
+        throw error;
+      }
+    });
+    this.mutations = next.catch(() => undefined);
+    return next;
+  }
 
   constructor(stateDir: Location | null, opts: ShareStoreOptions = {}) {
     this.store = stateDir ? storage(stateDir) : null;
@@ -263,12 +279,10 @@ export class ShareStore {
     }
     this.publishing++;
     try {
-      await this.store.write(this.file(id), text);
+      await this.mutate(store => store.write(this.file(id), text));
       this.index.set(id, { authorSub, createdAt: share.createdAt });
     } catch (e) {
-      this.unavailable = "share write outcome unknown; reload required";
-      console.error(JSON.stringify({ level: "error", msg: this.unavailable }));
-      return { kind: "error", message: this.unavailable };
+      return { kind: "error", message: this.unavailable ?? "share store unavailable" };
     } finally {
       this.publishing--;
     }
@@ -336,11 +350,9 @@ export class ShareStore {
   private async retire(id: string, entry: IndexEntry): Promise<ShareDelete> {
     if (this.store) {
       try {
-        await this.store.retire(id, JSON.stringify({ authorSub: entry.authorSub, createdAt: entry.createdAt }));
+        await this.mutate(store => store.retire(id, JSON.stringify({ authorSub: entry.authorSub, createdAt: entry.createdAt })));
       } catch (e) {
-        this.unavailable = "share removal outcome unknown; reload required";
-        console.error(JSON.stringify({ level: "error", msg: this.unavailable }));
-        return { kind: "error", message: this.unavailable };
+        return { kind: "error", message: this.unavailable ?? "share store unavailable" };
       }
     }
     this.index.delete(id);

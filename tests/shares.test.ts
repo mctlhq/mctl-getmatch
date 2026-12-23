@@ -599,3 +599,17 @@ test("a restored share with a different owner cannot be retired by the indexed o
   assert.equal((await store.delete(saved.share.id, "alice")).kind, "error");
   assert.equal(await readFile(path, "utf8"), changed);
 });
+
+test("a failed create blocks queued mutations before touching storage", async () => {
+  const { storage } = await import("../src/state/storage.ts");
+  const files = storage(await tempDir());
+  let writes = 0;
+  const store = new ShareStore({ ...files, async write(name, text) {
+    await files.write(name, text);
+    if (++writes === 1) throw new Error("ambiguous");
+  } });
+  await store.load(quiet);
+  const results = await Promise.all(["alice", "bob"].map(sub => store.create(sub, arranged())));
+  assert.deepEqual(results.map(r => r.kind), ["error", "error"]);
+  assert.equal(writes, 1);
+});
