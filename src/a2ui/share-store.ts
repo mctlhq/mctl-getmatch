@@ -280,10 +280,14 @@ export class ShareStore {
       text = await required(this.store, this.file(id));
     } catch (e) {
       // The index says it exists, so even ENOENT here is "could not observe".
+      entry.broken = "cannot read indexed share";
       return { kind: "error", message: `cannot read shared layout ${id}: ${(e as Error).message}` };
     }
     const parsed = parseRecord(id, text);
-    if (typeof parsed === "string") return { kind: "error", message: `shared layout ${id} is unreadable: ${parsed}` };
+    if (typeof parsed === "string" || parsed.authorSub !== entry.authorSub || parsed.createdAt !== entry.createdAt) {
+      entry.broken = typeof parsed === "string" ? parsed : "share identity changed";
+      return { kind: "error", message: `shared layout ${id} is unreadable: ${entry.broken}` };
+    }
     return { kind: "ok", share: parsed };
   }
 

@@ -2,7 +2,7 @@
 import { randomBytes } from "node:crypto";
 import { constants } from "node:fs";
 import { lstat, mkdir, open, readdir, rename, rm, unlink, writeFile } from "node:fs/promises";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 
 export interface Storage {
   readonly backend: "file" | "postgres";
@@ -46,12 +46,19 @@ export function storage(location: Location, initial?: { dev: bigint; ino: bigint
   const root = location;
   const directories = new Map<string, string>();
   if (initial) directories.set(root, initial.dev + ":" + initial.ino);
+  async function verifyMissing(path: string) {
+    if ((await readdir(dirname(path))).includes(basename(path))) throw new Error("inconsistent state inventory");
+    await verifyParent(path);
+  }
   async function directory(path: string, allowMissing = false): Promise<boolean> {
     let info;
     try {
       info = await lstat(path, { bigint: true });
     } catch (err) {
-      if (allowMissing && !directories.has(path) && (err as NodeJS.ErrnoException).code === "ENOENT") return false;
+      if (allowMissing && !directories.has(path) && (err as NodeJS.ErrnoException).code === "ENOENT") {
+        await verifyMissing(path);
+        return false;
+      }
       throw err;
     }
     const identity = info.dev + ":" + info.ino;
@@ -73,7 +80,7 @@ export function storage(location: Location, initial?: { dev: bigint; ino: bigint
       entry = await lstat(path);
     } catch (err) {
       if ((err as NodeJS.ErrnoException).code !== "ENOENT") throw err;
-      await verifyParent(path);
+      await verifyMissing(path);
       return false;
     }
     if (!entry.isFile()) throw new Error("unexpected state entry");
@@ -129,8 +136,15 @@ export function storage(location: Location, initial?: { dev: bigint; ino: bigint
       const path = join(root, "shares");
       await directory(root);
       if (await directory(path, true)) {
-        for (const name of await readdir(path)) yield { name };
+        const before = await lstat(path, { bigint: true });
+        const names = (await readdir(path)).sort();
+        for (const name of names) yield { name };
         await directory(path);
+        const after = (await readdir(path)).sort();
+        if (before.ctimeNs !== (await lstat(path, { bigint: true })).ctimeNs ||
+            names.length !== after.length || names.some((name, i) => name !== after[i])) {
+          throw new Error("share inventory changed during enumeration");
+        }
       }
       await directory(root);
     },

@@ -179,6 +179,7 @@ test("ShareStore: an unreadable store is an error, never an empty one", async ()
     if (r.kind !== "ok") return;
     await rm(join(dir, "shares", `${r.share.id}.json`));
     assert.equal((await t.get(r.share.id)).kind, "error");
+    assert.equal(t.loadFailed, true);
     await writeFile(join(dir, "shares", `${r.share.id}.json`), "{not json");
     assert.equal((await t.get(r.share.id)).kind, "error");
   } finally {

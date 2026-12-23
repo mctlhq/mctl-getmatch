@@ -214,3 +214,40 @@ test("a state reader never follows a final symbolic link", async () => {
   await symlink("valid", join(dir, "alias"));
   await assert.rejects(readText(join(dir, "alias")));
 });
+
+test("transient false absence cannot reset a file or a directory listing", async (t) => {
+  const { default: fs } = await import("node:fs/promises");
+  const { syncBuiltinESMExports } = await import("node:module");
+  const { storage } = await import("../src/state/storage.ts");
+  const dir = await mkdtemp(join(tmpdir(), "gm-swap-"));
+  const state = storage(dir);
+  await state.write("event-subscriptions.json", "saved");
+  await state.write("shares/example", "saved");
+  const stat = fs.lstat.bind(fs);
+  const list = fs.readdir.bind(fs);
+  let first = true;
+  const missing = t.mock.method(fs, "lstat", async (path, opts) => {
+    if (first && path === join(dir, "event-subscriptions.json")) {
+      first = false;
+      throw Object.assign(new Error("transient"), { code: "ENOENT" });
+    }
+    return stat(path, opts);
+  });
+  let hidden = true;
+  const empty = t.mock.method(fs, "readdir", async (path, opts) => {
+    if (hidden && path === join(dir, "shares")) {
+      hidden = false;
+      return [];
+    }
+    return list(path, opts);
+  });
+  syncBuiltinESMExports();
+  try {
+    await assert.rejects(state.read("event-subscriptions.json"));
+    await assert.rejects(Array.fromAsync(state.listShares()));
+  } finally {
+    missing.mock.restore();
+    empty.mock.restore();
+    syncBuiltinESMExports();
+  }
+});
