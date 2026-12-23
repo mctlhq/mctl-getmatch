@@ -145,7 +145,7 @@ export interface AppDeps {
 function tokenHealth(keeper: WorkerTokenKeeper | null | undefined) {
   if (!keeper) return null;
   const t = keeper.status();
-  return { expiresAt: t.expiresAt, chainEndsAt: t.chainEndsAt, lastRenewedAt: t.lastRenewedAt, renewalFailing: t.lastError !== null };
+  return { expiresAt: t.expiresAt, chainEndsAt: t.chainEndsAt, lastRenewedAt: t.lastRenewedAt, stateUnreadable: t.stateUnreadable, renewalFailing: t.lastError !== null };
 }
 
 const SHARE_PATH = /^\/s\/([^/]+)$/;

@@ -70,6 +70,7 @@ export interface TokenStatus {
   lastRenewedAt: string | null;
   /** Set when the last renewal attempt failed; cleared by a successful one. */
   lastError: string | null;
+  stateUnreadable: boolean;
 }
 
 const warn = (error: string) => console.error(JSON.stringify({ level: "warn", msg: "worker token", error }));
@@ -85,6 +86,7 @@ export class WorkerTokenKeeper {
   private readonly renewUrl: string;
   private readonly fetchFn: RenewFetch;
   private lastRenewedAt: string | null = null;
+  private stateUnreadable = false;
   private lastError: string | null = null;
   private timer: NodeJS.Timeout | null = null;
   private running: Promise<void> | null = null;
@@ -108,12 +110,11 @@ export class WorkerTokenKeeper {
       const raw = await this.file.read("tg-worker-token");
       if (raw === null) return;
       saved = parseToken(raw);
-      if (!saved && this.strict) throw new Error("invalid saved worker token");
-      if (!saved) warn("saved worker token is not a readable JWT; ignored");
-    } catch (err) {
+      if (!saved) throw new Error("invalid saved worker token");
+    } catch {
       if (this.strict) throw new Error("cannot restore worker token");
-      // Not a renewal failure: the seed is still in use, so /healthz stays green.
-      if ((err as NodeJS.ErrnoException).code !== "ENOENT") warn(`saved worker token unreadable: ${(err as Error).message}`);
+      this.stateUnreadable = true;
+      warn("saved worker token unreadable; retaining seed and protecting saved state");
     }
     this.tok = newer(this.tok, saved);
   }
@@ -128,6 +129,7 @@ export class WorkerTokenKeeper {
       chainEndsAt: this.tok ? iso(this.tok.origIat + MAX_CHAIN_S) : null,
       lastRenewedAt: this.lastRenewedAt,
       lastError: this.lastError,
+      stateUnreadable: this.stateUnreadable,
     };
   }
 
@@ -167,6 +169,7 @@ export class WorkerTokenKeeper {
       // The server has issued it; without the file a restart would fall back to the
       // seed, which is still valid until its own expiry, so this is a warning, not a stop.
       try {
+        if (this.stateUnreadable) throw new Error("unreadable saved state");
         await this.file.write("tg-worker-token", next.raw + "\n");
       } catch (err) {
         saveError = `renewed jti=${next.jti ?? "-"} but cannot save it: ${(err as Error).message}`;

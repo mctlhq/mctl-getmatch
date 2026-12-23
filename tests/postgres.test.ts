@@ -14,7 +14,11 @@ import { PgState, runtimeState, stateKey } from "../src/state/postgres.ts";
 import { exportState, inventory, validate } from "../src/state/transfer.ts";
 
 test("Postgres requires deliberate selection, unambiguous storage and a valid key", async () => {
-  assert.equal(await runtimeState("/data", {}), "/data");
+  const parent = await mkdtemp(join(tmpdir(), "gm-root-"));
+  const link = join(parent, "state");
+  await assert.rejects(runtimeState(link, {}), /STATE_DIR/);
+  await symlink(parent, link);
+  assert.equal(await runtimeState(link, {}), await runtimeState(parent, {}));
   assert.equal(await runtimeState(null, {}), null);
   await assert.rejects(runtimeState(null, { STATE_BACKEND: "other" }));
   await assert.rejects(runtimeState("/data", { STATE_BACKEND: "postgres" }));
@@ -148,4 +152,9 @@ test("offline round trip, encrypted records, exclusion, restart, budgets and rol
   await assert.rejects(inventory(dir));
   await admin.query("UPDATE public.getmatch_state_v1 SET sealed = set_byte(sealed,0,get_byte(sealed,0) # 1)");
   await assert.rejects(again.snapshot());
+  await admin.query("UPDATE public.getmatch_state_v1 SET sealed = set_byte(sealed,0,get_byte(sealed,0) # 1)");
+  await again.snapshot();
+  await admin.query("INSERT INTO public.getmatch_state_v1 SELECT '',sealed FROM public.getmatch_state_v1 LIMIT 1");
+  await assert.rejects(again.snapshot());
+  assert.equal(await new ShareStore(again).load(() => {}), null);
 });

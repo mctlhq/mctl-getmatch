@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
-import { mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, readdir, rename, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { defaultSurface, type Surface } from "../src/a2ui/catalog.ts";
@@ -451,4 +451,17 @@ test("a dangling share directory is unknown, never empty", async () => {
   const store = new ShareStore(dir);
   assert.equal(await store.load(quiet), null);
   assert.ok(store.error);
+});
+
+test("removing an indexed share requires its backing file", async () => {
+  const dir = await tempDir();
+  const store = new ShareStore(dir);
+  await store.load(quiet);
+  const r = await store.create("alice", arranged());
+  assert.equal(r.kind, "ok");
+  await rename(join(dir, "shares"), join(dir, "offline"));
+  assert.equal((await store.delete(r.share.id, "alice")).kind, "error");
+  assert.deepEqual(await readdir(dir), ["offline"]);
+  await rename(join(dir, "offline"), join(dir, "shares"));
+  assert.equal((await store.get(r.share.id)).kind, "ok");
 });

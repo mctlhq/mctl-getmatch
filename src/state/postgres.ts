@@ -1,6 +1,7 @@
 // One long-lived session owns the in-memory indexes and the writer lock.
 // A replacement must reload all indexes before it can accept requests.
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from "node:crypto";
+import { realpath, stat } from "node:fs/promises";
 import { Client } from "pg";
 import type { Storage } from "./storage.ts";
 
@@ -159,10 +160,10 @@ export class PgState implements Storage {
 
   // Startup and offline export only. Bound each result batch even at the share cap.
   private async *documents(): AsyncGenerator<Document> {
-    let cursor = "";
+    let cursor: string | null = null;
     for (;;) {
       const { rows } = await this.query(
-        "SELECT id, sealed FROM public.getmatch_state_v1 WHERE id > $1 ORDER BY id LIMIT 64", [cursor],
+        "SELECT id, sealed FROM public.getmatch_state_v1 WHERE ($1::text IS NULL OR id > $1) ORDER BY id LIMIT 64", [cursor],
       );
       for (const row of rows) {
         const doc = this.decode(row);
@@ -192,7 +193,14 @@ export async function runtimeState(dir: string | null, env: NodeJS.ProcessEnv) {
   const mode = env.STATE_BACKEND ?? "file";
   if (mode === "file") {
     if (env.STATE_KEY_HEX !== undefined) throw new Error("state key requires explicit postgres backend");
-    return dir;
+    if (!dir) return null;
+    try {
+      const root = await realpath(dir);
+      if ((await stat(root)).isDirectory()) return root;
+    } catch {
+      // Keep the configured path out of logs.
+    }
+    throw new Error("STATE_DIR must be an existing directory");
   }
   if (mode !== "postgres" || dir) throw new Error("expected file or postgres without STATE_DIR");
   return PgState.open(env.DATABASE_URL ?? "", stateKey(env.STATE_KEY_HEX), () => {

@@ -1,6 +1,6 @@
 // Logical names match the portable on-disk format, including quota markers.
 import { randomBytes } from "node:crypto";
-import { lstat, mkdir, readFile, readdir, rename, rm, writeFile } from "node:fs/promises";
+import { lstat, mkdir, readFile, readdir, rename, rm, unlink, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 
 export interface Storage {
@@ -63,8 +63,10 @@ export function storage(location: Location): Storage {
     },
     async retire(id, marker) {
       // A failed unlink must never refund a share creation.
+      const path = join(root, "shares", id + ".json");
+      if (!await exists(dirname(path), true) || !await exists(path)) throw new Error("missing indexed share");
       await this.write("shares/" + id + ".deleted", marker);
-      await this.remove("shares/" + id + ".json");
+      await unlink(path);
     },
   };
 }

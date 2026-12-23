@@ -118,4 +118,5 @@ test("an opaque seed is still sent, and an unreadable state file is not a renewa
   await k2.load();
   assert.equal(k2.token(), tok(T0));
   assert.equal(k2.status().lastError, null);
+  assert.equal(k2.status().stateUnreadable, true);
 });
