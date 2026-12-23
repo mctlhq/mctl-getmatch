@@ -152,9 +152,18 @@ export class PgState implements Storage {
 
   async retire(id: string, marker: string): Promise<void> {
     const name = "shares/" + id + ".deleted";
+    const source = digest("shares/" + id + ".json");
+    const { rows } = await this.query("SELECT id, sealed FROM public.getmatch_state_v1 WHERE id=$1", [source]);
+    const row = rows[0];
+    if (!row) throw new Error("missing share");
+    const share = JSON.parse(this.decode(row).text);
+    const owner = JSON.parse(marker);
+    if (share.id !== id || share.authorSub !== owner.authorSub || share.createdAt !== owner.createdAt) {
+      throw new Error("share identity changed");
+    }
     const result = await this.query(
-      "UPDATE public.getmatch_state_v1 SET id=$1, sealed=$2 WHERE id=$3",
-      [digest(name), this.seal(name, marker), digest("shares/" + id + ".json")],
+      "UPDATE public.getmatch_state_v1 SET id=$1, sealed=$2 WHERE id=$3 AND sealed=$4",
+      [digest(name), this.seal(name, marker), source, row.sealed],
     );
     if (result.rowCount !== 1) throw new Error("missing share");
   }

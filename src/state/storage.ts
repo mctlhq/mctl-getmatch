@@ -56,7 +56,7 @@ export function storage(location: Location, initial?: { dev: bigint; ino: bigint
     if (!allowMissing) return lstat(path, { bigint: true });
     const parent = dirname(path);
     const before = await version(parent);
-    const pinned = await opendir(parent);
+    const listing = await opendir(parent);
     try {
       await verifyParent(path);
       try {
@@ -66,14 +66,17 @@ export function storage(location: Location, initial?: { dev: bigint; ino: bigint
       }
       const name = basename(path);
       if ((await readdir(parent)).includes(name)) throw new Error("inconsistent state inventory");
-      for (let entry = await pinned.read(); entry; entry = await pinned.read()) {
+      for (let entry = await listing.read(); entry; entry = await listing.read()) {
         if (entry.name === name) throw new Error("inconsistent pinned inventory");
       }
-      await verifyParent(path);
+      await pinned(path, async target => {
+        const names = await readdir(dirname(target));
+        if (names.includes(name)) throw new Error("inconsistent descriptor inventory");
+      });
       if (before !== await version(parent)) throw new Error("parent changed during lookup");
       return null;
     } finally {
-      await pinned.close();
+      await listing.close();
     }
   }
   async function directory(path: string, allowMissing = false): Promise<boolean> {
@@ -116,10 +119,19 @@ export function storage(location: Location, initial?: { dev: bigint; ino: bigint
       await handle.close();
     }
   }
-  async function removeChecked(path: string, target: string) {
+  async function checkInterrupted(path: string) {
+    if (basename(path) !== "shared-layout.json") return;
+    await pinned(path, async target => {
+      if ((await readdir(dirname(target))).some(n => n.startsWith("shared-layout.json.") && n.endsWith(".retiring"))) {
+        throw new Error("interrupted layout removal; manual recovery required");
+      }
+    });
+  }
+  async function removeChecked(path: string, target: string, expected?: string) {
     const file = await open(target, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
     try {
       const before = await file.stat({ bigint: true });
+      if (expected !== undefined && before.dev + ":" + before.ino + ":" + before.ctimeNs + ":" + before.mtimeNs !== expected) throw new Error("share changed during retirement");
       if (!before.isFile() || before.nlink !== 1n) throw new Error("unexpected file identity");
       await verifyParent(path);
       // Move the entry out of the public name first. Preserve a mismatched
@@ -139,6 +151,7 @@ export function storage(location: Location, initial?: { dev: bigint; ino: bigint
     async read(name) {
       await directory(root);
       const path = join(root, name);
+      await checkInterrupted(path);
       await verifyParent(path);
       const before = await version(dirname(path));
       if (!await exists(path)) return null;
@@ -155,6 +168,7 @@ export function storage(location: Location, initial?: { dev: bigint; ino: bigint
     async write(name, text) {
       const path = join(root, name);
       await directory(root);
+      await checkInterrupted(path);
       const parent = dirname(path);
       if (parent !== root && !directories.has(parent)) {
         await pinned(parent, async (target, handle) => {
@@ -184,6 +198,7 @@ export function storage(location: Location, initial?: { dev: bigint; ino: bigint
       await directory(root);
       const path = join(root, name);
       if (dirname(path) !== root) await directory(dirname(path));
+      await checkInterrupted(path);
       const present = await exists(path);
       await pinned(path, async (target, handle) => {
         if (present) await removeChecked(path, target);
@@ -216,6 +231,11 @@ export function storage(location: Location, initial?: { dev: bigint; ino: bigint
       await directory(root);
       await directory(dirname(path));
       if (!await exists(path)) throw new Error("missing indexed share");
+      const expected = await version(path);
+      const share = JSON.parse(await required(this, "shares/" + id + ".json"));
+      const owner = JSON.parse(marker);
+      if (share.id !== id || share.authorSub !== owner.authorSub || share.createdAt !== owner.createdAt ||
+          await version(path) !== expected) throw new Error("share identity changed");
       const markerName = "shares/" + id + ".deleted";
       const prior = await this.read(markerName);
       if (prior === null) {
@@ -227,7 +247,7 @@ export function storage(location: Location, initial?: { dev: bigint; ino: bigint
       }
       await verifyParent(path);
       await pinned(path, async (target, handle) => {
-        await removeChecked(path, target);
+        await removeChecked(path, target, expected);
         await handle.sync();
       });
       await verifyParent(path);

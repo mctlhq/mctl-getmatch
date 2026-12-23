@@ -62,9 +62,11 @@ delivery retries and live connections retain their existing in-memory lifetime.
 
 ## Rehearsal and switch
 
-1. Run `bash scripts/test-postgres.sh` as a non-root user with PostgreSQL
+1. Run `GETMATCH_CLEAN_TEST_CLUSTER=1 bash scripts/test-postgres.sh` as a non-root user with PostgreSQL
    server tools installed. It uses a new Unix-socket-only cluster with synthetic
-   data. Rehearse separately with the production role grants and TLS. Verify
+   data. The flag cleans only that run after a confirmed stop. Omit it
+   when retaining evidence or working under a no-deletion instruction.
+   Rehearse separately with the production role grants and TLS. Verify
    a restored copy in isolation before scheduling a switch. Never restore
    over other databases in the shared cluster.
 2. Keep the source PVC declared and protected from pruning. Check the bound

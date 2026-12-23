@@ -586,3 +586,16 @@ test("a failed quota marker prune leaves inventory degraded", async () => {
   assert.equal(store.loadFailed, true);
   assert.equal((await store.create("alice", arranged())).kind, "error");
 });
+
+test("a restored share with a different owner cannot be retired by the indexed owner", async () => {
+  const dir = await tempDir();
+  const store = new ShareStore(dir);
+  await store.load();
+  const saved = await store.create("alice", arranged());
+  assert.equal(saved.kind, "ok");
+  const path = join(dir, "shares", saved.share.id + ".json");
+  const changed = JSON.stringify({ ...saved.share, authorSub: "bob" });
+  await writeFile(path, changed);
+  assert.equal((await store.delete(saved.share.id, "alice")).kind, "error");
+  assert.equal(await readFile(path, "utf8"), changed);
+});

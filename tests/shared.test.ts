@@ -181,3 +181,9 @@ test("overlapping saves and clears land in call order, with no failed rename", a
     await rm(dir, { recursive: true, force: true });
   }
 });
+
+test("an interrupted layout retirement cannot masquerade as absence", async () => {
+  const dir = await tempDir();
+  await writeFile(join(dir, "shared-layout.json." + "a".repeat(32) + ".retiring"), "{}");
+  await assert.rejects(new SharedLayoutFile(dir).load(), SharedLayoutError);
+});
