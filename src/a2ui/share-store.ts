@@ -256,6 +256,7 @@ export class ShareStore {
       await this.store.write(this.file(id), text);
     } catch (e) {
       this.unavailable = "share write outcome unknown; reload required";
+      console.error(JSON.stringify({ level: "error", msg: this.unavailable }));
       return { kind: "error", message: this.unavailable };
     }
     return { kind: "ok", share: structuredClone(share) };
@@ -319,6 +320,7 @@ export class ShareStore {
         await this.store.retire(id, JSON.stringify({ authorSub: entry.authorSub, createdAt: entry.createdAt }));
       } catch (e) {
         this.unavailable = "share removal outcome unknown; reload required";
+        console.error(JSON.stringify({ level: "error", msg: this.unavailable }));
         return { kind: "error", message: this.unavailable };
       }
     }

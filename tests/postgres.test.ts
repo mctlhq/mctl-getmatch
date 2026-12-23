@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { tmpdir } from "node:os";
-import { mkdir, mkdtemp, rename, readFile, stat, symlink, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rename, realpath, readFile, stat, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { Client } from "pg";
 import { defaultSurface } from "../src/a2ui/catalog.ts";
@@ -140,6 +140,21 @@ test("offline round trip, encrypted records, exclusion, restart, budgets and rol
   assert.equal(await restored.load(), 1);
   assert.equal((await restored.get(added.share.id)).kind, "ok");
   assert.equal((await restored.create("synthetic", surface)).kind, "user-limit");
+  const { default: fs } = await import("node:fs/promises");
+  const { syncBuiltinESMExports } = await import("node:module");
+  const open = fs.open.bind(fs);
+  const failSync = t.mock.method(fs, "open", async (path, flags) => {
+    const handle = await open(path, flags);
+    if ((await handle.stat()).isDirectory()) handle.sync = async () => { throw new Error("sync failed"); };
+    return handle;
+  });
+  syncBuiltinESMExports();
+  try {
+    await assert.rejects(exportState(again, socket!), /sync failed/);
+  } finally {
+    failSync.mock.restore();
+    syncBuiltinESMExports();
+  }
   const output = await exportState(again, socket!);
   const copy = await inventory(output);
   assert.deepEqual(await inventory(dir), initial);
@@ -174,7 +189,7 @@ test("all file consumers use the mount pinned at startup", async () => {
 test("offline inventory fails if the source is replaced before enumeration", async (t) => {
   const { default: fs } = await import("node:fs/promises");
   const { syncBuiltinESMExports } = await import("node:module");
-  const dir = await mkdtemp(join(tmpdir(), "gm-transfer-"));
+  const dir = await realpath(await mkdtemp(join(tmpdir(), "gm-transfer-")));
   const list = fs.readdir.bind(fs);
   const hook = t.mock.method(fs, "readdir", async (path, opts) => {
     if (path === dir) {
@@ -190,4 +205,12 @@ test("offline inventory fails if the source is replaced before enumeration", asy
     hook.mock.restore();
     syncBuiltinESMExports();
   }
+});
+
+test("a state reader never follows a final symbolic link", async () => {
+  const { readText } = await import("../src/state/storage.ts");
+  const dir = await mkdtemp(join(tmpdir(), "gm-link-"));
+  await writeFile(join(dir, "valid"), "{}");
+  await symlink("valid", join(dir, "alias"));
+  await assert.rejects(readText(join(dir, "alias")));
 });

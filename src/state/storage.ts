@@ -1,6 +1,7 @@
 // Logical names match the portable on-disk format, including quota markers.
 import { randomBytes } from "node:crypto";
-import { lstat, mkdir, readFile, readdir, rename, rm, unlink, writeFile } from "node:fs/promises";
+import { constants } from "node:fs";
+import { lstat, mkdir, open, readdir, rename, rm, unlink, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 
 export interface Storage {
@@ -16,7 +17,28 @@ export type Location = string | Storage;
 
 // Preserve a leading BOM as data and never replace malformed bytes on import.
 export async function readText(path: string): Promise<string> {
-  return new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(await readFile(path));
+  const file = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+  try {
+    const before = await file.stat({ bigint: true });
+    if (!before.isFile()) throw new Error("expected a regular file");
+    const data = await file.readFile();
+    const after = await lstat(path, { bigint: true });
+    if (before.dev !== after.dev || before.ino !== after.ino || before.ctimeNs !== after.ctimeNs) {
+      throw new Error("changed state entry");
+    }
+    return new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(data);
+  } finally {
+    await file.close();
+  }
+}
+
+export async function syncDirectory(path: string): Promise<void> {
+  const dir = await open(path, constants.O_DIRECTORY | constants.O_RDONLY | constants.O_NOFOLLOW);
+  try {
+    await dir.sync();
+  } finally {
+    await dir.close();
+  }
 }
 
 export function storage(location: Location, initial?: { dev: bigint; ino: bigint }): Storage {
@@ -75,6 +97,7 @@ export function storage(location: Location, initial?: { dev: bigint; ino: bigint
       if (parent !== root && !await directory(parent, true)) {
         try {
           await mkdir(parent, { mode: 0o700 });
+          await syncDirectory(root);
         } catch (err) {
           if ((err as NodeJS.ErrnoException).code !== "EEXIST") throw err;
         }
@@ -82,12 +105,13 @@ export function storage(location: Location, initial?: { dev: bigint; ino: bigint
       }
       const tmp = path + "." + randomBytes(6).toString("hex") + ".tmp";
       try {
-        await writeFile(tmp, text, { mode: 0o600 });
+        await writeFile(tmp, text, { mode: 0o600, flag: "wx", flush: true });
         await verifyParent(path);
         await rename(tmp, path);
+        await syncDirectory(parent);
         await verifyParent(path);
       } catch (err) {
-        await rm(tmp, { force: true }).catch(() => undefined);
+        if ((err as NodeJS.ErrnoException).code !== "EEXIST") await rm(tmp, { force: true }).catch(() => undefined);
         throw err;
       }
     },
@@ -95,7 +119,10 @@ export function storage(location: Location, initial?: { dev: bigint; ino: bigint
       await directory(root);
       const path = join(root, name);
       if (dirname(path) !== root) await directory(dirname(path));
-      if (await exists(path)) await unlink(path);
+      if (await exists(path)) {
+        await unlink(path);
+        await syncDirectory(dirname(path));
+      }
       await verifyParent(path);
     },
     async *listShares() {
@@ -115,10 +142,16 @@ export function storage(location: Location, initial?: { dev: bigint; ino: bigint
       if (!await exists(path)) throw new Error("missing indexed share");
       const markerName = "shares/" + id + ".deleted";
       const prior = await this.read(markerName);
-      if (prior !== null && prior !== marker) throw new Error("conflicting deletion marker");
-      if (prior === null) await this.write(markerName, marker);
+      if (prior === null) {
+        await this.write(markerName, marker);
+      } else {
+        const a = JSON.parse(prior);
+        const b = JSON.parse(marker);
+        if (a.authorSub !== b.authorSub || a.createdAt !== b.createdAt) throw new Error("conflicting deletion marker");
+      }
       await verifyParent(path);
       await unlink(path);
+      await syncDirectory(dirname(path));
       await verifyParent(path);
     },
   };

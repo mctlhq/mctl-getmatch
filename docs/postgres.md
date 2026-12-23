@@ -11,7 +11,13 @@ the original file. Monitor
 `/healthz` for `events.stateUnreadable: true` even when HTTP returns 200.
 A failed write also freezes changes and deliveries. Repair storage, verify
 the last durable state, restart and retry any unacknowledged requests.
-Partial share inventories have no healthy startup count.
+Partial share inventories have no healthy startup count. Alert on
+`shares.stateUnreadable` as well. An ambiguous mutation freezes shared
+links until the volume is checked and the process restarted. Only one
+writer may access the state tree. Use a stable read-only snapshot for
+transfer, with no concurrent restores, mount changes or path rewrites.
+Require file and directory sync support. Do not use a staging directory
+after a failed export, even if a ready subdirectory is present.
 
 ## State and access
 

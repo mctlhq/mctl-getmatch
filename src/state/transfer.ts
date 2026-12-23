@@ -1,13 +1,13 @@
 // Offline only. Read the original mount without instantiating ShareStore:
 // normal startup garbage-collects old quota markers.
-import { mkdir, readdir, writeFile, rename, mkdtemp, lstat } from "node:fs/promises";
+import { mkdir, readdir, writeFile, rename, mkdtemp, lstat, realpath } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseRecord, SHARE_ID } from "../a2ui/share-store.ts";
 import { parseLayout } from "../a2ui/shared-file.ts";
 import { EventsHub } from "../events/hub.ts";
 import { parseToken } from "../feed/worker-token.ts";
-import { readText } from "./storage.ts";
+import { readText, syncDirectory } from "./storage.ts";
 import { StateOpenError, PgState, stateKey } from "./postgres.ts";
 
 export function validate(records: Map<string, string>): void {
@@ -38,6 +38,9 @@ export function validate(records: Map<string, string>): void {
 export async function inventory(dir: string): Promise<Map<string, string>> {
   // The source must remain fenced and mounted read-only. Recheck the
   // identity and change times of every observed entry before accepting it.
+  if (!(await lstat(dir)).isDirectory()) throw new Error("expected source directory");
+  const source = dir;
+  dir = await realpath(source);
   const observed = new Map<string, string>();
   async function inspect(path: string, directory: boolean): Promise<string> {
     const s = await lstat(path, { bigint: true });
@@ -71,6 +74,7 @@ export async function inventory(dir: string): Promise<Map<string, string>> {
     const s = await lstat(path, { bigint: true });
     if ([s.dev, s.ino, s.size, s.mtimeNs, s.ctimeNs].join(":") !== before) throw new Error("source changed during inventory");
   }
+  if (await realpath(source) !== dir) throw new Error("source changed during inventory");
   return records;
 }
 
@@ -78,17 +82,22 @@ export async function exportState(db: PgState, parent: string): Promise<string> 
   const records = await db.snapshot();
   validate(records);
   // A new private staging directory. Only publish the ready child after verification.
+  parent = await realpath(parent);
   const root = await mkdtemp(join(parent, "getmatch-"));
   const stage = join(root, "partial");
   await mkdir(stage, { mode: 0o700 });
   await mkdir(join(stage, "shares"), { mode: 0o700 });
   for (const [name, text] of records) {
-    await writeFile(join(stage, name), text, { flag: "wx", mode: 0o600 });
+    await writeFile(join(stage, name), text, { flag: "wx", mode: 0o600, flush: true });
   }
+  await syncDirectory(join(stage, "shares"));
+  await syncDirectory(stage);
   const copy = await inventory(stage);
   if (copy.size !== records.size || [...records].some(([k, v]) => copy.get(k) !== v)) throw new Error("export mismatch");
   const ready = join(root, "ready");
   await rename(stage, ready);
+  await syncDirectory(root);
+  await syncDirectory(parent);
   return ready;
 }
 

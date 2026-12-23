@@ -520,3 +520,16 @@ test("an ambiguous write disables the index instead of refunding capacity", asyn
   assert.equal((await store.create("alice", arranged())).kind, "error");
   assert.equal(await new ShareStore(dir).load(quiet), 1);
 });
+
+test("an interrupted delete accepts the same marker in another JSON format", async () => {
+  const dir = await tempDir();
+  const a = new ShareStore(dir);
+  await a.load(quiet);
+  const r = await a.create("alice", arranged());
+  assert.equal(r.kind, "ok");
+  const marker = { createdAt: r.share.createdAt, authorSub: "alice" };
+  await writeFile(join(dir, "shares", r.share.id + ".deleted"), JSON.stringify(marker, null, 2));
+  const b = new ShareStore(dir);
+  assert.equal(await b.load(quiet), 1);
+  assert.equal((await b.delete(r.share.id, "alice")).kind, "ok");
+});

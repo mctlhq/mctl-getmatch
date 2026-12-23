@@ -722,7 +722,7 @@ export function createApp(deps: AppDeps) {
       if (path === "/readyz") return json(res, 200, { ok: true });
       if (path === "/healthz") {
         const s = feed.get();
-        return json(res, 200, { ok: true, version: VERSION, streams: sseCount, feed: { status: s.status, fetchedAt: s.fetchedAt, lastAttemptAt: s.lastAttemptAt }, token: tokenHealth(deps.token), events: events?.status() ?? null });
+        return json(res, 200, { ok: true, version: VERSION, streams: sseCount, feed: { status: s.status, fetchedAt: s.fetchedAt, lastAttemptAt: s.lastAttemptAt }, token: tokenHealth(deps.token), shares: { stateUnreadable: shares.loadFailed }, events: events?.status() ?? null });
       }
       if (path === "/api/stream") return await stream(req, res, url);
       if (path === "/api/demo-run") {
