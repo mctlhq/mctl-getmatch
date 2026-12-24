@@ -91,6 +91,15 @@ test("the public page is English only and keeps the disclaimer short", async () 
     const script = await res.text();
     assert.doesNotMatch(script, /\p{Script=Cyrillic}|gm-lang|data-mx-lang|ru-RU/u, name);
   }
+  for (const [name, type] of [
+    ["apps-menu.js", /javascript/],
+    ["favicon.svg", /image\/svg\+xml/],
+  ] as const) {
+    assert.ok(html.includes(`/static/${name}`), name);
+    const res = await fetch(`${base}/static/${name}`);
+    assert.equal(res.status, 200, name);
+    assert.match(res.headers.get("content-type") ?? "", type, name);
+  }
   // A saved profile only fills the form again, and the checkbox promises no more.
   assert.match(html, /id="match-remember"> Remember it on this device, to fill the form next time</);
   // Static copy cannot know the feed state, so it never calls the feed live.

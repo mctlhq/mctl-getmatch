@@ -41,6 +41,8 @@ const STATIC: Record<string, string> = {
   "/static/ecosystem.css": "text/css; charset=utf-8",
   "/static/syne-OFL.txt": "text/plain; charset=utf-8",
   "/static/space-grotesk-OFL.txt": "text/plain; charset=utf-8",
+  "/static/favicon.svg": "image/svg+xml",
+  "/static/apps-menu.js": "text/javascript; charset=utf-8",
   "/static/style.css": "text/css; charset=utf-8",
   "/static/renderer.js": "text/javascript; charset=utf-8",
   "/static/app.js": "text/javascript; charset=utf-8",
