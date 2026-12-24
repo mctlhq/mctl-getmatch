@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 512 512" fill="none">
+  <!-- Baked ink hex. Favicons cannot use CSS currentColor. -->
+  <!-- Dark #f6f5f2 / light #191a1c. https://ui.mctl.ai/brand/favicon.svg -->
+  <style>
+    .brand { color: #f6f5f2; }
+    @media (prefers-color-scheme: light) {
+      .brand { color: #191a1c; }
+    }
+  </style>
+  <g class="brand">
+    <path d="M256 60L435.263 158V354L256 452L76.7372 354V158L256 60Z" stroke="currentColor" stroke-width="48" stroke-linejoin="round"/>
+    <circle cx="256" cy="256" r="64" fill="currentColor"/>
+  </g>
+</svg>
